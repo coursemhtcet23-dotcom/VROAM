@@ -17,7 +17,7 @@ on:
       rollback_count:
         description: Number of most recently applied changesets to roll back (used for rollback)
         required: true
-        default: '1'
+        default: 1
         type: number
 
 permissions:
