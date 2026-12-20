@@ -13,7 +13,12 @@ on:
         type: choice
         options:
           - update
-          - rollback_last
+          - rollback
+      rollback_count:
+        description: Number of most recently applied changesets to roll back (used for rollback)
+        required: true
+        default: '1'
+        type: number
 
 permissions:
   contents: read
@@ -96,16 +101,21 @@ jobs:
             liquibase/liquibase:4.31.1 \
             --url="$SUPABASE_DB_URL" --username="$SUPABASE_DB_USERNAME" --password="$SUPABASE_DB_PASSWORD" \
             --changelog-file=liquibase/db.changelog-master.yaml update
-      - name: Roll back the last changeset
-        if: inputs.operation == 'rollback_last'
+      - name: Roll back selected number of changesets
+        if: inputs.operation == 'rollback'
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SUPABASE_DB_USERNAME: ${{ secrets.SUPABASE_DB_USERNAME }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          ROLLBACK_COUNT: ${{ inputs.rollback_count }}
         run: |
           set -euo pipefail
+          if ! [[ "$ROLLBACK_COUNT" =~ ^[1-9][0-9]*$ ]]; then
+            echo "rollback_count must be a positive whole number" >&2
+            exit 1
+          fi
           docker run --rm -v "$GITHUB_WORKSPACE:/liquibase/workspace" -w /liquibase/workspace \
             -e SUPABASE_DB_URL -e SUPABASE_DB_USERNAME -e SUPABASE_DB_PASSWORD \
             liquibase/liquibase:4.31.1 \
             --url="$SUPABASE_DB_URL" --username="$SUPABASE_DB_USERNAME" --password="$SUPABASE_DB_PASSWORD" \
-            --changelog-file=liquibase/db.changelog-master.yaml rollback-count 1
+            --changelog-file=liquibase/db.changelog-master.yaml rollback-count "$ROLLBACK_COUNT"
