@@ -123,6 +123,20 @@ CREATE UNIQUE INDEX ride_members_one_active_user_idx ON public.ride_members (rid
 CREATE INDEX ride_members_ride_status_idx ON public.ride_members (ride_id, status);
 CREATE INDEX ride_members_user_status_idx ON public.ride_members (user_id, status);
 
+CREATE FUNCTION public.add_creator_as_ride_member()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    INSERT INTO public.ride_members (ride_id, user_id, origin, destination, status)
+    VALUES (NEW.id, NEW.creator_id, NEW.origin, NEW.destination, 'active');
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER rides_add_creator_member AFTER INSERT ON public.rides
+FOR EACH ROW EXECUTE FUNCTION public.add_creator_as_ride_member();
+
 CREATE TABLE public.ride_fares (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     ride_id uuid NOT NULL UNIQUE REFERENCES public.rides(id) ON DELETE RESTRICT,
@@ -272,7 +286,6 @@ ALTER TABLE public.admin_actions ENABLE ROW LEVEL SECURITY;
 --rollback ALTER TABLE public.admin_roles DISABLE ROW LEVEL SECURITY;
 --rollback ALTER TABLE public.user_private_details DISABLE ROW LEVEL SECURITY;
 --rollback ALTER TABLE public.profiles DISABLE ROW LEVEL SECURITY;
---rollback DROP FUNCTION public.set_updated_at();
 --rollback DROP TABLE public.admin_actions;
 --rollback DROP TABLE public.reports;
 --rollback DROP TABLE public.ratings;
@@ -289,3 +302,5 @@ ALTER TABLE public.admin_actions ENABLE ROW LEVEL SECURITY;
 --rollback DROP TABLE public.admin_roles;
 --rollback DROP TABLE public.user_private_details;
 --rollback DROP TABLE public.profiles;
+--rollback DROP FUNCTION public.add_creator_as_ride_member();
+--rollback DROP FUNCTION public.set_updated_at();
