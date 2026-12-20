@@ -5,7 +5,7 @@ VROAM uses Liquibase formatted SQL migrations against the Supabase PostgreSQL da
 ## What's included
 
 - `db.changelog-master.yaml` — ordered changelog entry point.
-- `changelog/001-initial-schema.sql` — initial profiles, private details, communities, memberships, rides, requests, ride members, fares, fare shares, payments, notifications, and future ratings/reports/admin audit tables, with keys, checks, indexes, update timestamp triggers, and RLS enabled.
+- `changelog/001-initial-schema.sql` — initial profiles, private details, communities, memberships, rides, requests, ride members, fares, fare shares, payments, notifications, and future ratings/reports/admin audit tables, with keys, checks, indexes, update timestamp triggers, and RLS enabled. The creator is automatically inserted as an active ride member by a database trigger.
 - `.github/workflows/liquibase.yml` — pull-request migration validation against disposable PostgreSQL, including apply → rollback → re-apply; manual deployment/rollback workflow for the Supabase database.
 - `liquibase.properties.example` — local connection settings template. Copy to `liquibase.properties`, fill in your project values, and keep it untracked.
 
@@ -54,7 +54,7 @@ A successful schema migration is not the same as an app-ready database. This ini
 - Phone and UPI details are separated into `user_private_details`; verification timestamps remain null until real verification exists.
 - `ride_communities` stores ride visibility; community membership alone does not grant ride visibility.
 - Ride capacity is 1–4 total people including the creator. A partial unique index prevents duplicate active memberships; cross-row seat limits require a transaction-safe workflow and cannot be guaranteed by a simple `CHECK` constraint.
-- The creator must be inserted into `ride_members` when a ride is created. This migration does not add that workflow trigger; implement it in a later reviewed changeset or transactional create-ride function before application use.
+- A database trigger inserts the creator into `ride_members` atomically when a ride is created. Capacity enforcement for concurrent join acceptances still requires a transaction-safe workflow.
 - `fare_shares` stores the immutable allocation (including creator's share); `payments` stores settlement separately for non-creator reimbursements. The schema prevents payer/receiver self-payment but the payment creation function must also verify payer and receiver against the fare share and ride creator.
 - Controlled values use `CHECK` constraints to keep early schema evolution straightforward.
 - Ratings, reports, and admin audit tables are included for the planned product model; their UI/permissions can remain out of MVP until approved.
