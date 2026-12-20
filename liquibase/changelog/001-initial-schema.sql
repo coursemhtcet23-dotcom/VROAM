@@ -123,20 +123,6 @@ CREATE UNIQUE INDEX ride_members_one_active_user_idx ON public.ride_members (rid
 CREATE INDEX ride_members_ride_status_idx ON public.ride_members (ride_id, status);
 CREATE INDEX ride_members_user_status_idx ON public.ride_members (user_id, status);
 
-CREATE FUNCTION public.add_creator_as_ride_member()
-RETURNS trigger
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    INSERT INTO public.ride_members (ride_id, user_id, origin, destination, status)
-    VALUES (NEW.id, NEW.creator_id, NEW.origin, NEW.destination, 'active');
-    RETURN NEW;
-END;
-$$;
-
-CREATE TRIGGER rides_add_creator_member AFTER INSERT ON public.rides
-FOR EACH ROW EXECUTE FUNCTION public.add_creator_as_ride_member();
-
 CREATE TABLE public.ride_fares (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     ride_id uuid NOT NULL UNIQUE REFERENCES public.rides(id) ON DELETE RESTRICT,
@@ -237,6 +223,25 @@ CREATE TABLE public.admin_actions (
 
 CREATE INDEX admin_actions_target_idx ON public.admin_actions (target_type, target_id, created_at DESC);
 
+--changeset vroam:002-add-creator-member-function splitStatements:false
+CREATE FUNCTION public.add_creator_as_ride_member()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    INSERT INTO public.ride_members (ride_id, user_id, origin, destination, status)
+    VALUES (NEW.id, NEW.creator_id, NEW.origin, NEW.destination, 'active');
+    RETURN NEW;
+END;
+$$;
+--rollback DROP FUNCTION public.add_creator_as_ride_member();
+
+--changeset vroam:003-add-creator-member-trigger
+CREATE TRIGGER rides_add_creator_member AFTER INSERT ON public.rides
+FOR EACH ROW EXECUTE FUNCTION public.add_creator_as_ride_member();
+--rollback DROP TRIGGER rides_add_creator_member ON public.rides;
+
+--changeset vroam:004-set-updated-at-function splitStatements:false
 CREATE FUNCTION public.set_updated_at()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -246,12 +251,18 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+--rollback DROP FUNCTION public.set_updated_at();
 
-CREATE TRIGGER profiles_set_updated_at BEFORE UPDATE ON public.profiles FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+--changeset vroam:005-set-updated-at-triggers
 CREATE TRIGGER user_private_details_set_updated_at BEFORE UPDATE ON public.user_private_details FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 CREATE TRIGGER communities_set_updated_at BEFORE UPDATE ON public.communities FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 CREATE TRIGGER rides_set_updated_at BEFORE UPDATE ON public.rides FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+--rollback DROP TRIGGER profiles_set_updated_at ON public.profiles;
+--rollback DROP TRIGGER user_private_details_set_updated_at ON public.user_private_details;
+--rollback DROP TRIGGER communities_set_updated_at ON public.communities;
+--rollback DROP TRIGGER rides_set_updated_at ON public.rides;
 
+--changeset vroam:006-enable-rls
 -- Keep client-facing tables fail-closed until explicit, reviewed Supabase RLS policies are added.
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.user_private_details ENABLE ROW LEVEL SECURITY;
@@ -269,7 +280,6 @@ ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ratings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admin_actions ENABLE ROW LEVEL SECURITY;
-
 --rollback ALTER TABLE public.admin_actions DISABLE ROW LEVEL SECURITY;
 --rollback ALTER TABLE public.reports DISABLE ROW LEVEL SECURITY;
 --rollback ALTER TABLE public.ratings DISABLE ROW LEVEL SECURITY;
@@ -286,21 +296,3 @@ ALTER TABLE public.admin_actions ENABLE ROW LEVEL SECURITY;
 --rollback ALTER TABLE public.admin_roles DISABLE ROW LEVEL SECURITY;
 --rollback ALTER TABLE public.user_private_details DISABLE ROW LEVEL SECURITY;
 --rollback ALTER TABLE public.profiles DISABLE ROW LEVEL SECURITY;
---rollback DROP TABLE public.admin_actions;
---rollback DROP TABLE public.reports;
---rollback DROP TABLE public.ratings;
---rollback DROP TABLE public.notifications;
---rollback DROP TABLE public.payments;
---rollback DROP TABLE public.fare_shares;
---rollback DROP TABLE public.ride_fares;
---rollback DROP TABLE public.ride_members;
---rollback DROP TABLE public.ride_requests;
---rollback DROP TABLE public.ride_communities;
---rollback DROP TABLE public.rides;
---rollback DROP TABLE public.community_members;
---rollback DROP TABLE public.communities;
---rollback DROP TABLE public.admin_roles;
---rollback DROP TABLE public.user_private_details;
---rollback DROP TABLE public.profiles;
---rollback DROP FUNCTION public.add_creator_as_ride_member();
---rollback DROP FUNCTION public.set_updated_at();
