@@ -12,7 +12,7 @@ The approved client baseline for this task sequence is **Expo + React Native + T
 
 Create/update only project foundation artifacts: app entry/config, strict TypeScript configuration, formatting/lint/test scripts, `.gitignore`, `.env.example`, and a short architecture/decision document under `docs/`. Do not add real credentials. Required client variables should be named clearly (e.g. Supabase project URL and publishable/anon key); document that the publishable key is not a secret but RLS is mandatory. Never use the service-role key in a client build. Keep `liquibase/liquibase.properties` ignored and do not place database credentials in `.env.example`.
 
-Record unresolved product decisions rather than making them up: UPI ID verification method; women-only eligibility; if creator may end with outstanding/disputed settlement; phone-number verification; maps are out of MVP; ride chat and ratings are out of MVP unless explicitly re-approved. Keep monetary units INR and group size max four including creator.
+Record unresolved product decisions rather than making them up: UPI account/ownership verification method; women-only eligibility; if creator may end with outstanding/disputed settlement; phone-number verification; maps are out of MVP; ride chat and ratings are out of MVP unless explicitly re-approved. Keep monetary units INR and group size max four including creator. **Decision already made for UPI input:** implement optional, free, basic format-only validation on the backend (with optional client-side feedback) as documented in `docs/UPI_VALIDATION.md`. It does not verify account existence, ownership, activity, or payment receipt; never set `upi_verified_at` from format validation.
 
 ## Acceptance criteria
 
@@ -20,7 +20,7 @@ Record unresolved product decisions rather than making them up: UPI ID verificat
 - TypeScript strict mode is enabled; lint, format-check, and test commands exist and run.
 - Environment template has placeholders only; actual `.env*`, Supabase secrets, and Liquibase credential file are ignored.
 - README/docs link to the new task pack and identify the chosen app framework.
-- A decision log records approved baselines and unresolved product decisions without silently turning them into features.
+- A decision log records approved baselines and unresolved product decisions without silently turning them into features, and records the UPI format-check boundary.
 - No feature workflow, schema alteration, real credential, or service-role access is added in this task.
 
 ## Verification
