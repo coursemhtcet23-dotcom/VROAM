@@ -1,4 +1,4 @@
-# SaathRide Database and Architecture Design
+# VROAM Database and Architecture Design
 
 **Status:** Proposed MVP design  
 **Database:** PostgreSQL through Supabase  
@@ -86,7 +86,7 @@ The proposal has 15 core tables, plus Supabase's managed `auth.users` table. Rat
 
 ### Why profiles and private details are separate
 
-A rider may need a display name and photo to coordinate, but other riders should not automatically see their phone number or UPI ID. Keep those private fields in `user_private_details` and expose them only to the owner or to a specifically authorized server-side payment flow. The UPI application may display payee information during payment; SaathRide should not promise that UPI identity is hidden from the payer's payment app.
+A rider may need a display name and photo to coordinate, but other riders should not automatically see their phone number or UPI ID. Keep those private fields in `user_private_details` and expose them only to the owner or to a specifically authorized server-side payment flow. The UPI application may display payee information during payment; VROAM should not promise that UPI identity is hidden from the payer's payment app.
 
 ## Ride and settlement lifecycle
 
