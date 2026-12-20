@@ -223,6 +223,23 @@ CREATE TABLE public.admin_actions (
 
 CREATE INDEX admin_actions_target_idx ON public.admin_actions (target_type, target_id, created_at DESC);
 
+--rollback DROP TABLE public.admin_actions;
+--rollback DROP TABLE public.reports;
+--rollback DROP TABLE public.ratings;
+--rollback DROP TABLE public.notifications;
+--rollback DROP TABLE public.payments;
+--rollback DROP TABLE public.fare_shares;
+--rollback DROP TABLE public.ride_fares;
+--rollback DROP TABLE public.ride_members;
+--rollback DROP TABLE public.ride_requests;
+--rollback DROP TABLE public.ride_communities;
+--rollback DROP TABLE public.rides;
+--rollback DROP TABLE public.community_members;
+--rollback DROP TABLE public.communities;
+--rollback DROP TABLE public.admin_roles;
+--rollback DROP TABLE public.user_private_details;
+--rollback DROP TABLE public.profiles;
+
 --changeset vroam:002-add-creator-member-function splitStatements:false
 CREATE FUNCTION public.add_creator_as_ride_member()
 RETURNS trigger
