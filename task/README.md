@@ -10,7 +10,7 @@ This folder breaks the VROAM MVP into small, ordered implementation prompts for 
 - Currency: **INR (₹)**.
 - The first community is NMIMS. Ride capacity is at most four people total, including the creator.
 - The app does not custody money. UPI is a direct external-app handoff; without a payment-provider integration, a rider report is not proof of payment. Creator confirmation or dispute is the MVP authority.
-- Use [Product overview](../README.md), [Figma flows and screens](../docs/USER_FLOWS.md), [database design](../docs/DATABASE_DESIGN.md), and [Liquibase guide](../liquibase/README.md) as product references.
+- Use [Product overview](../README.md), [Figma flows and screens](../docs/USER_FLOWS.md), [database design](../docs/DATABASE_DESIGN.md), [UPI ID validation and privacy](../docs/UPI_VALIDATION.md), and [Liquibase guide](../liquibase/README.md) as product references.
 - Figma file: [VROAM MVP screens](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP). The frame-specific links are in `docs/USER_FLOWS.md` and the relevant task files.
 
 ## Important current database state
@@ -22,7 +22,7 @@ The initial schema enables RLS on all app tables and deliberately has **no permi
 ## How to run each prompt
 
 1. Open the repo in Claude Code and start with `00-foundation-and-product-lock.md`.
-2. For **every** task, provide the task file plus these shared references as context: root `README.md`, `docs/USER_FLOWS.md`, `docs/DATABASE_DESIGN.md`, and `liquibase/README.md`. Also provide the prerequisite task files listed at the top of the task. The task files link directly to the relevant Figma frames; open those designs when implementing their screens. These are Figma links, not screenshots copied into the task folder.
+2. For **every** task, provide the task file plus these shared references as context: root `README.md`, `docs/USER_FLOWS.md`, `docs/DATABASE_DESIGN.md`, `docs/UPI_VALIDATION.md`, and `liquibase/README.md`. Also provide the prerequisite task files listed at the top of the task. The task files link directly to the relevant Figma frames; open those designs when implementing their screens. These are Figma links, not screenshots copied into the task folder.
 3. Ask Claude to inspect the actual repository and current branch before editing. The repo may have new implementation files by then; preserve them.
 4. Review the diff, run the stated checks, and verify acceptance criteria yourself.
 5. Commit or checkpoint the passing task before moving to the next task.
@@ -56,6 +56,7 @@ Each task defines its scope, dependencies, Figma references, implementation note
 - Database writes that span multiple rows or enforce lifecycle/capacity must be transactional and idempotent where retries are possible.
 - Test access using authenticated Supabase user contexts, not just privileged SQL/editor access.
 - Never expose another user's phone number or private UPI ID by default. Do not claim phone or UPI verification unless a real verification mechanism exists.
+- UPI input uses basic backend-authoritative format validation only; see `docs/UPI_VALIDATION.md`. Format validity is not account/ownership verification or proof of payment, and must not set `upi_verified_at`.
 - Keep ratings as future scope; do not build chat unless separately approved. The design has a ratings concept marked future scope and no dedicated ride group-chat screen.
 - `Women Only` appears in the Figma and schema but eligibility rules are unresolved. Do not enforce or advertise it as a reliable safety guarantee until the product owner approves a privacy-safe eligibility policy. If unresolved, keep the option disabled or feature-gated and document that decision.
 - No map/geospatial matching in the MVP. Route fields are labels and user-entered pickup/drop-off areas; do not fabricate route distances.
