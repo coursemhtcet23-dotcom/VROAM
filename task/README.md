@@ -11,7 +11,7 @@ This folder breaks the VROAM MVP into small, ordered implementation prompts for 
 - The first community is NMIMS. Ride capacity is at most four people total, including the creator.
 - The app does not custody money. UPI is a direct external-app handoff; without a payment-provider integration, a rider report is not proof of payment. Creator confirmation or dispute is the MVP authority.
 - Use [Product overview](../README.md), [Figma flows and screens](../docs/USER_FLOWS.md), [database design](../docs/DATABASE_DESIGN.md), and [Liquibase guide](../liquibase/README.md) as product references.
-- Figma file: [VROAM MVP screens](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP). The frame-specific links are in `docs/USER_FLOWS.md`.
+- Figma file: [VROAM MVP screens](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP). The frame-specific links are in `docs/USER_FLOWS.md` and the relevant task files.
 
 ## Important current database state
 
@@ -22,7 +22,7 @@ The initial schema enables RLS on all app tables and deliberately has **no permi
 ## How to run each prompt
 
 1. Open the repo in Claude Code and start with `00-foundation-and-product-lock.md`.
-2. Paste the task's **Claude prompt** as one implementation request. Include its prerequisite task files as context.
+2. For **every** task, provide the task file plus these shared references as context: root `README.md`, `docs/USER_FLOWS.md`, `docs/DATABASE_DESIGN.md`, and `liquibase/README.md`. Also provide the prerequisite task files listed at the top of the task. The task files link directly to the relevant Figma frames; open those designs when implementing their screens. These are Figma links, not screenshots copied into the task folder.
 3. Ask Claude to inspect the actual repository and current branch before editing. The repo may have new implementation files by then; preserve them.
 4. Review the diff, run the stated checks, and verify acceptance criteria yourself.
 5. Commit or checkpoint the passing task before moving to the next task.
