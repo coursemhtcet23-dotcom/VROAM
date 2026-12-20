@@ -183,7 +183,7 @@ The profile screen shows account summary and navigation to rides, payment histor
 
 ## Complete screen index
 
-Every current frame is listed below for convenient access and review.
+Every current frame is listed below for convenient access.
 
 ### Onboarding and discovery
 
@@ -191,57 +191,58 @@ Every current frame is listed below for convenient access and review.
 | ---: | --- | --- |
 | 1 | Splash | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-2) |
 | 2 | Sign in · Google | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-6) |
-| 3 | Profile setup | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-10) |
-| 4 | Payment setup | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-14) |
-| 5 | Community selection | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-18) |
-| 6 | You’re all set! | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-22) |
-| 7 | Home | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-26) |
-| 8 | Rides feed · NMIMS | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-30) |
-| 9 | Rides feed · No results | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-17) |
+| 3 | Google sign-in · Failed | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-13) |
+| 4 | Profile setup | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-10) |
+| 5 | Payment setup | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-14) |
+| 6 | Community selection | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-18) |
+| 7 | You’re all set! | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-22) |
+| 8 | Home | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-26) |
+| 9 | Rides feed · NMIMS | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-30) |
+| 10 | Rides feed · No results | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-17) |
 
 ### Create ride and creator controls
 
 | # | Screen | Figma |
 | ---: | --- | --- |
-| 10 | Create ride · Choose communities | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-34) |
-| 11 | Create ride · Ride details | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-38) |
-| 12 | Create ride · Review & post | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-21) |
-| 13 | Create ride · Posted | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-25) |
-| 14 | Incoming requests · Creator view | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-42) |
-| 15 | Ride lobby · Creator view | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-46) |
-| 16 | Start confirmation | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-50) |
-| 17 | Enter cab fare · Creator | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-54) |
-| 18 | Split summary | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-58) |
+| 11 | Create ride · Choose communities | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-34) |
+| 12 | Create ride · Ride details | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-38) |
+| 13 | Create ride · Review & post | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-21) |
+| 14 | Create ride · Posted | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-25) |
+| 15 | Incoming requests · Creator view | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-42) |
+| 16 | Ride lobby · Creator view | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-46) |
+| 17 | Start confirmation | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-50) |
+| 18 | Enter cab fare · Creator | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-54) |
+| 19 | Split summary | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-58) |
 
 ### Joiner and lifecycle states
 
 | # | Screen | Figma |
 | ---: | --- | --- |
-| 19 | Joiner · Ride details | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-29) |
-| 20 | Joiner · Request pending | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-33) |
-| 21 | Joiner · Withdraw request | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-37) |
-| 22 | Joiner · Request accepted | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-41) |
-| 23 | Joiner · Request declined | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-45) |
-| 24 | Joiner · Ride full | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-49) |
-| 25 | Participant · Leave ride | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-53) |
-| 26 | Creator · Remove rider | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-57) |
-| 27 | Participant · Removed | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-61) |
-| 28 | Creator · Cancel ride | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-65) |
-| 29 | Joiner · Ride cancelled | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-69) |
-| 30 | Joiner · Request withdrawn | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-73) |
+| 20 | Joiner · Ride details | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-29) |
+| 21 | Joiner · Request pending | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-33) |
+| 22 | Joiner · Withdraw request | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-37) |
+| 23 | Joiner · Request accepted | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-41) |
+| 24 | Joiner · Request declined | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-45) |
+| 25 | Joiner · Ride full | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-49) |
+| 26 | Participant · Leave ride | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-53) |
+| 27 | Creator · Remove rider | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-57) |
+| 28 | Participant · Removed | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-61) |
+| 29 | Creator · Cancel ride | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-65) |
+| 30 | Joiner · Ride cancelled | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-69) |
+| 31 | Joiner · Request withdrawn | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-73) |
 
 ### Payments, settlement, and profile
 
 | # | Screen | Figma |
 | ---: | --- | --- |
-| 31 | Payment · UPI | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-62) |
-| 32 | Payment · Cash | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-66) |
-| 33 | Payment confirmation · Creator | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-70) |
-| 34 | Payment completed | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-74) |
-| 35 | Settlement · Unpaid | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-77) |
-| 36 | Settlement · Disputed | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-81) |
-| 37 | Future scope · Ratings | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-78) |
-| 38 | Profile | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-82) |
+| 32 | Payment · UPI | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-62) |
+| 33 | Payment · Cash | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-66) |
+| 34 | Payment confirmation · Creator | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-70) |
+| 35 | Payment completed | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-74) |
+| 36 | Settlement · Unpaid | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-77) |
+| 37 | Settlement · Disputed | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-81) |
+| 38 | Future scope · Ratings | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-78) |
+| 39 | Profile | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-82) |
 
 ## Behaviors to carry into implementation
 
