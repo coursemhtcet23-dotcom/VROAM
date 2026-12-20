@@ -63,6 +63,7 @@ The product should limit exposure of phone numbers and UPI details. Authenticati
 
 ## Design and technical documentation
 
+- **[Claude-ready MVP implementation tasks](task/README.md)** — sequenced, detailed prompts for building the MVP with Expo, React Native, TypeScript, and Supabase.
 - **[VROAM app flows and Figma screens](docs/USER_FLOWS.md)** — onboarding, ride discovery and creation, joining, lifecycle, settlement, edge cases, and direct links to each design frame.
 - **[Database and Architecture Design](docs/DATABASE_DESIGN.md)** — proposed PostgreSQL/Supabase data model, ER diagram, authorization, transactions, fare allocation, and growth path.
 - **[Liquibase migrations and pipeline](liquibase/README.md)** — schema changelog, explicit rollback, local commands, credential setup, and GitHub Actions validation/deployment.
