@@ -39,7 +39,7 @@ Review generated SQL before applying it to a shared database. Roll back the most
 liquibase --defaults-file=liquibase/liquibase.properties --changelog-file=liquibase/db.changelog-master.yaml rollback-count 1
 ```
 
-Then re-apply forward migrations with `update`. Rollback removes schema objects for this initial changeset and **does not preserve application data**; only use it on an empty/test database or after an approved backup and rollback plan. Prefer forward-fix changesets for production corrections.
+Then re-apply forward migrations with `update`. `rollback-count 1` reverses only the most recently applied changeset. Rolling back all five initial changesets removes the schema objects and **does not preserve application data**; only do that on an empty/test database or after an approved backup and rollback plan. Prefer forward-fix changesets for production corrections. Prefer forward-fix changesets for production corrections.
 
 ## GitHub Actions behavior
 
