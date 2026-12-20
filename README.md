@@ -2,7 +2,7 @@
 
 **Find people going your way. Share the ride, split the fare fairly.**
 
-VROAM is a community-based ride-sharing and cost-splitting platform. It helps people who are travelling in the same general direction find one another, coordinate a shared cab, and settle each person's share transparently.
+VROAM is a community-based ride-sharing and cost-splitting platform. It helps people travelling in the same general direction find one another, coordinate a shared cab, and settle each person's share transparently.
 
 The first community will be NMIMS students. The product is designed to expand later to other colleges, universities, companies, residential areas, railway routes, and activity-based groups.
 
@@ -20,71 +20,40 @@ A rider creates a ride and shares it with one or more communities they belong to
 
 ## Communities
 
-Communities are official groups created and managed by the platform admin. Users choose which communities to join, and one user can belong to multiple communities at once.
+Communities are official groups created and managed by the platform admin. Users choose which communities to join, and one user can belong to multiple communities at once. Examples include institutions such as NMIMS and SPJIMR, workplaces, neighbourhoods such as Borivali and Bandra, railway routes such as the Western Line, and activity groups such as tennis, turf, or bowling partners.
 
-Examples include institutions such as NMIMS and SPJIMR, workplaces, neighbourhoods such as Borivali and Bandra, railway routes such as the Western Line, and activity groups such as tennis, turf, or bowling partners.
-
-For example, one user could belong to **NMIMS + Borivali + Western Line**. When creating a ride, they select which of their communities can see it. A ride shared with NMIMS and Borivali is discoverable by members of either selected community.
-
-```mermaid
-flowchart LR
-    User[User] --> NMIMS[NMIMS]
-    User --> Borivali[Borivali]
-    User --> Western[Western Line]
-    Creator[Ride creator] -->|Shares ride with selected groups| NMIMS
-    Creator -->|Shares ride with selected groups| Borivali
-    NMIMS --> Eligible[Eligible community members discover ride]
-    Borivali --> Eligible
-```
+When creating a ride, users choose which of their communities can see it. Only members of the selected communities should be able to discover it.
 
 ## Creating and joining a ride
 
-When a user taps **Create Ride**, they enter a starting point and destination, choose a group limit of up to **4 people including themselves**, select equal or distance-based fare splitting, and choose one or more communities that can see the ride.
+A ride creator enters a route and departure time, chooses a maximum group size of up to **4 people including themselves**, selects ride type and fare-split method, and chooses the audience communities. Eligible community members can request to join with their own pickup and drop-off. The creator can accept or reject a request; participants can withdraw a pending request, leave before the ride starts, or be removed by the creator.
 
-MVP discovery is community-based; sophisticated route matching and maps can come later. Eligible members submit a join request with their own pickup and drop-off. The creator can accept or reject a request, remove an accepted participant, and participants can cancel and free their seat.
-
-```mermaid
-flowchart TD
-    Create[Creator creates ride] --> Share[Select communities]
-    Share --> Discover[Members discover ride]
-    Discover --> Request[Member requests to join with their route]
-    Request --> Decision{Creator decides}
-    Decision -->|Reject| Rejected[Request rejected]
-    Decision -->|Accept| Joined[Participant joins]
-    Joined -->|Participant cancels or creator removes| SeatOpen[Seat becomes available]
-    SeatOpen --> Discover
-    Joined -->|Ride starts| Locked[Ride locks; no more joins]
-```
-
-A creator with fewer than four riders can choose **Start with current group** or **Wait**. Starting locks the ride so no one else can join; fares are split among the people who actually travelled.
+A creator with fewer than four riders can start with the current group or wait. Starting closes the remaining seat(s), and the fare is split among the people who actually travelled.
 
 ## Ride lifecycle
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Open: Create ride
-    Open --> Open: Accept or reject requests
-    Open --> Locked: Full or creator starts early
-    Open --> Cancelled: Cancel ride
+    [*] --> Open: Create ride and choose communities
+    Open --> Open: Join requests accepted or rejected
+    Open --> Open: Participant leaves; seat reopens
+    Open --> Locked: Capacity reached or creator starts early
+    Open --> Cancelled: Creator cancels before departure
     Locked --> InProgress: Ride begins
-    InProgress --> AwaitingSettlement: Creator enters actual fare
-    AwaitingSettlement --> AwaitingSettlement: Payments are settled
-    AwaitingSettlement --> Completed: Creator ends ride
-    Completed --> [*]: Add to ride history
+    InProgress --> FareEntered: Creator enters actual fare paid
+    FareEntered --> Settling: App creates transparent fare shares
+    Settling --> Settling: Participants report payment; creator confirms or disputes
+    Settling --> Completed: Creator ends ride
+    Completed --> [*]: Ride enters participants' history
 ```
 
 The creator enters the exact fare paid after the trip. The system calculates everyone's share using the selected equal or distance-based method. The calculation must be deterministic and understandable to participants.
 
 ## Fare splitting and payments
 
-For an equal split, a final fare of **₹1,000** shared by four people means **₹250 per person**. Distance-based splitting accounts for each participant's travel distance; its exact formula will be defined during technical design and shown transparently.
+For an equal split, a final fare of **₹1,000** shared by four people means **₹250 per person**. Distance-based splitting accounts for each participant's travel distance; its exact formula and rounding policy must be defined and shown transparently.
 
-VROAM does **not** hold money in the MVP. Participants pay the creator directly:
-
-- **UPI:** The app opens an appropriate UPI payment flow using the creator's privately stored UPI details.
-- **Cash:** The creator can confirm when cash has been received.
-
-The creator's dashboard shows each participant, their share, selected method, and settlement status. UPI app handoff alone does not prove a payment succeeded; the MVP must communicate whether payment is self-reported or confirmed. VROAM never stores UPI PINs, banking passwords, or card credentials.
+VROAM does **not** hold money in the MVP. Participants pay the creator directly by UPI or cash. Opening a UPI app or uploading a receipt does not prove a transfer cleared, so payment status must distinguish payer-reported from creator-confirmed or disputed. VROAM never stores UPI PINs, banking passwords, or card credentials.
 
 ## Profiles, sign-in, and privacy
 
@@ -92,19 +61,10 @@ The MVP uses **Google authentication** as its only sign-in method; SMS and email
 
 The product should limit exposure of phone numbers and UPI details. Authentication identity belongs to Google/Supabase Auth; private contact and payment details are protected separately from public profile information.
 
-## Notifications and administration
+## Design and technical documentation
 
-Notifications cover join requests, decisions, cancellations, ride start, final fare, amounts due, payment updates, and cash confirmation.
-
-The admin panel supports official community management, user management, report investigation, suspension or banning, and platform monitoring. Ratings, reporting, blocking, and stronger verification are important future safety features and should not over-expand the MVP.
-
-## MVP and expansion
-
-The MVP focuses on Google sign-in, community-based ride discovery, ride coordination for up to four people, fare splitting, notifications, and direct settlement. Maps and advanced route matching can come later. The same community model can expand to other educational institutions, workplaces, neighbourhoods, transit routes, and activity groups.
-
-## Technical design
-
-The product overview above describes the idea and intended user experience. The proposed relational model, security boundaries, transactional rules, and scale-up path are documented in **[Database and Architecture Design](docs/DATABASE_DESIGN.md)**.
+- **[VROAM app flows and Figma screens](docs/USER_FLOWS.md)** — onboarding, ride discovery and creation, joining, lifecycle, settlement, edge cases, and direct links to each design frame.
+- **[Database and Architecture Design](docs/DATABASE_DESIGN.md)** — proposed PostgreSQL/Supabase data model, ER diagram, authorization, transactions, fare allocation, and growth path.
 
 ## Guiding principle
 

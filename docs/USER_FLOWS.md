@@ -1,0 +1,272 @@
+# VROAM App Flows and Figma Screens
+
+**Product:** VROAM  
+**Design file:** [SaathRide · MVP in Figma](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP)  
+**Purpose:** Document the current designed MVP journeys and provide direct links to each screen/frame.
+
+> The Figma file title still uses the earlier project name, while the in-product brand is VROAM. The screen links below point to the current file and frame IDs. Figma remains the source of truth for visual design and interaction prototypes; this document summarizes the intended product behavior and flags open implementation decisions.
+
+## Design overview
+
+![VROAM Figma screen overview](https://www.figma.com/api/mcp/asset/02a453fa-bbcc-44e5-a98a-1137daf126f6.png)
+
+*This image is a Figma-rendered overview preview and may expire. The links in the screen index are the durable references to the individual frames.*
+
+## At a glance
+
+The current file contains **39 screen frames** covering:
+
+1. First launch, Google sign-in, profile completion, UPI setup, and community selection
+2. Home, community rides feed, ride search, and empty search results
+3. Ride creation, audience selection, review, posting, and creator request management
+4. Joiner request states, seat availability, leaving/removal, and ride cancellation
+5. Actual fare entry, distance-based share breakdown, UPI/cash reporting, confirmation, and dispute states
+6. Profile and a ratings concept marked as future scope
+
+```mermaid
+flowchart TD
+    A[Splash] --> B[Google sign-in]
+    B -->|Success| C[Complete profile]
+    B -->|Failure| B1[Retry sign-in]
+    C --> D[Add UPI details]
+    D --> E[Join or apply to communities]
+    E --> F[Home and community feed]
+    F --> G[Create ride: select audience]
+    G --> H[Enter ride details]
+    H --> I[Review and post]
+    I --> J[Creator accepts or rejects requests]
+    J --> K[Ride lobby: wait or start]
+    K --> L[Enter actual fare]
+    L --> M[Review calculated shares]
+    M --> N[Participants pay by UPI or cash]
+    N --> O[Creator confirms or disputes settlement]
+    O --> P[End ride and retain ride history]
+```
+
+## 1. First-time onboarding and account setup
+
+**Flow:** Splash → Google sign-in → profile details → UPI details → community selection → completion → Home.
+
+- **Splash:** Introduces VROAM and its community travel proposition.
+- **Google sign-in:** Supabase Auth provides Google sign-in. There is no phone OTP, email OTP, or password-creation screen in the MVP. A failed sign-in has a retry path and should not modify the profile.
+- **Profile setup:** Collect a display name and phone number after authentication; email comes from Google. The current frame says the phone number is not verified. Do not treat it as verified unless a verification process is implemented.
+- **UPI setup:** Collect the user's UPI ID for receiving direct payments. The design includes a “Verify” action and a verified state; the verification mechanism and provider must be specified before representing this as production verification.
+- **Communities:** Communities can be open (instant join) or restricted (apply and wait for approval). The user can join or apply to multiple communities. Membership approval and verification criteria are community-specific and must be enforced server-side.
+- **Completion:** Confirms setup and takes the user to Home.
+
+### Onboarding screens
+
+| Screen | Figma frame |
+| --- | --- |
+| Splash | [Open Splash](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-2) |
+| Sign in · Google | [Open Google sign-in](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-6) |
+| Google sign-in · Failed | [Open sign-in failure](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-13) |
+| Profile setup | [Open profile setup](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-10) |
+| Payment setup | [Open UPI setup](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-14) |
+| Community selection | [Open community selection](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-18) |
+| You’re all set! | [Open onboarding completion](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-22) |
+
+## 2. Home, communities, and ride discovery
+
+Home shows the user's communities and provides a primary **Create Ride** action. A community page has a ride feed, members, and announcements tabs. The NMIMS ride feed includes search/filter controls and ride cards with route, departure time, host, rating, and remaining seats. An empty-results screen offers ways to adjust or clear the search.
+
+MVP discovery is community-based. A user should only see a ride if they are an active member of at least one community selected as that ride's audience, subject to the creator/participant access rules. Search filters do not replace authorization checks.
+
+### Discovery screens
+
+| Screen | Figma frame |
+| --- | --- |
+| Home | [Open Home](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-26) |
+| Rides feed · NMIMS | [Open NMIMS rides feed](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-30) |
+| Rides feed · No results | [Open no-results state](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-17) |
+
+## 3. Create and publish a ride
+
+The design uses a three-step creation flow:
+
+1. **Audience:** Choose all communities or specific communities. The review step summarizes exactly which groups can see the ride.
+2. **Ride details:** Enter origin, destination, departure time, total group capacity, ride type, split method, optional gender preference, and a meeting-point landmark.
+3. **Review and post:** Review the route, time, capacity, split method, and audience; then publish. Posting makes the ride visible to eligible members and does not automatically reserve seats for requesters.
+
+The design includes **Everyone / Women Only** as a gender preference. Confirm whether this is in the MVP. If retained, specify eligibility, account/profile requirements, privacy-safe enforcement, and what happens when a participant's eligibility cannot be established. Do not rely on an unverified client-side toggle.
+
+Seats are the **total people including the creator**, capped at four. Keep copy clear between total capacity, occupied seats, and remaining seats. A request reserves no seat until the creator accepts it.
+
+### Creator creation and posting screens
+
+| Screen | Figma frame |
+| --- | --- |
+| Create ride · Choose communities | [Open audience selection](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-34) |
+| Create ride · Ride details | [Open ride details form](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-38) |
+| Create ride · Review & post | [Open review and post](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-21) |
+| Create ride · Posted | [Open published state](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-25) |
+
+## 4. Request to join and creator decisions
+
+A community member opens ride details, checks the route/time/host/audience and their own pickup/drop-off, and submits a request. Pending requests do not reserve a seat and do not create a payment obligation. The creator sees requests separately from accepted members and can accept or reject them. Acceptance adds the person as a ride member only if the ride is still open and a seat remains.
+
+The designs cover a race outcome where a ride fills before the request is submitted. The app should reject the late request cleanly, without creating an accepted membership or payment. Creator accept operations must enforce capacity atomically to prevent two simultaneous acceptances from exceeding the limit.
+
+### Joiner request and creator inbox screens
+
+| Screen | Figma frame |
+| --- | --- |
+| Joiner · Ride details | [Open joiner ride details](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-29) |
+| Incoming requests · Creator view | [Open creator request inbox](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-42) |
+| Joiner · Request pending | [Open pending request](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-33) |
+| Joiner · Withdraw request | [Open withdraw confirmation](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-37) |
+| Joiner · Request accepted | [Open accepted state](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-41) |
+| Joiner · Request declined | [Open declined state](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-45) |
+| Joiner · Ride full | [Open ride-full state](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-49) |
+| Joiner · Request withdrawn | [Open withdrawn state](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-73) |
+
+A withdrawn request can be submitted again if there is still room, as stated in the current design. The data model should retain request history while preventing duplicate pending requests.
+
+## 5. Ride lobby, start, leave, remove, and cancel
+
+The creator lobby lists accepted members, total capacity, remaining seats, and ride details. The creator can remove a member before the ride begins. A participant can leave before start; this releases their seat and excludes them from the fare. The creator can cancel before departure; accepted riders and pending requesters are notified, and no fare is due. These operations need explicit confirmation and a transaction-safe state/capacity update.
+
+When the creator starts early, remaining seats close and the fare is allocated across the actual group. After start, new requests and pre-start leave/remove/cancel actions should no longer be allowed; the exact exception policy should be agreed and reflected in the UI.
+
+### Ride lobby and lifecycle edge-case screens
+
+| Screen | Figma frame |
+| --- | --- |
+| Ride lobby · Creator view | [Open ride lobby](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-46) |
+| Start confirmation | [Open start confirmation](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-50) |
+| Participant · Leave ride | [Open leave confirmation](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-53) |
+| Creator · Remove rider | [Open remove confirmation](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-57) |
+| Participant · Removed | [Open removed state](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-61) |
+| Creator · Cancel ride | [Open cancellation confirmation](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-65) |
+| Joiner · Ride cancelled | [Open cancelled state](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-69) |
+
+## 6. Fare entry, calculation, and settlement
+
+After the ride, the creator enters the actual amount paid to the driver. The fare screen explicitly identifies the creator as the person who paid the driver in full. The creator reviews the resulting fare split before confirming it.
+
+The current distance-split design illustrates a **₹684** total fare and a total participant distance of **20.95 km**:
+
+| Rider | Distance | Displayed calculation | Share |
+| --- | ---: | --- | ---: |
+| Creator (Dhruvesh) | 7.23 km | 7.23 ÷ 20.95 × ₹684 | ₹236 |
+| Akanksha | 8.21 km | 8.21 ÷ 20.95 × ₹684 | ₹268 |
+| Mahir | 5.51 km | 5.51 ÷ 20.95 × ₹684 | ₹180 |
+| **Total fare allocation** | **20.95 km** |  | **₹684** |
+
+This produces **₹448 owed to the creator** by the other riders (₹268 + ₹180); the creator's own ₹236 share is part of the fare allocation but is not a payment due to themselves. The implementation must preserve each input distance, calculation version, and share; define deterministic rounding and ensure allocations add exactly to the actual fare.
+
+Participants choose UPI or cash. The UPI flow opens an external UPI app and returns to report payment; a receipt may be uploaded. Cash is reported by the participant and confirmed by the creator. Neither a UPI app handoff nor an uploaded receipt is, by itself, proof that funds cleared. The current design includes unpaid and disputed states; disputed amounts should not count as collected until resolved. Creator confirmation of self-reported payments is the MVP authority unless a trusted payment-provider integration is added.
+
+### Fare and settlement screens
+
+| Screen | Figma frame |
+| --- | --- |
+| Enter cab fare · Creator | [Open actual fare entry](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-54) |
+| Split summary | [Open split calculation](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-58) |
+| Payment · UPI | [Open UPI payment instructions](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-62) |
+| Payment · Cash | [Open cash payment instructions](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-66) |
+| Settlement · Unpaid | [Open unpaid state](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-77) |
+| Settlement · Disputed | [Open disputed state](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-81) |
+| Payment confirmation · Creator | [Open creator settlement dashboard](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-70) |
+| Payment completed | [Open settled state](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-74) |
+
+The creator can end the ride once the designed settlement conditions are met. Define whether unpaid or disputed balances block ending the ride, or whether the creator can end it with outstanding balances clearly recorded.
+
+## 7. Profile and future scope
+
+The profile screen shows account summary and navigation to rides, payment history, saved places, communities, and settings. Ratings appear in a frame explicitly marked **Future scope** and unavailable in the MVP. Keep the rating UI out of MVP acceptance criteria unless that scope changes.
+
+| Screen | Figma frame |
+| --- | --- |
+| Profile | [Open profile](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-82) |
+| Future scope · Ratings | [Open future ratings concept](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-78) |
+
+## Complete screen index
+
+Every current frame is listed below for convenient access and review.
+
+### Onboarding and discovery
+
+| # | Screen | Figma |
+| ---: | --- | --- |
+| 1 | Splash | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-2) |
+| 2 | Sign in · Google | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-6) |
+| 3 | Profile setup | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-10) |
+| 4 | Payment setup | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-14) |
+| 5 | Community selection | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-18) |
+| 6 | You’re all set! | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-22) |
+| 7 | Home | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-26) |
+| 8 | Rides feed · NMIMS | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-30) |
+| 9 | Rides feed · No results | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-17) |
+
+### Create ride and creator controls
+
+| # | Screen | Figma |
+| ---: | --- | --- |
+| 10 | Create ride · Choose communities | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-34) |
+| 11 | Create ride · Ride details | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-38) |
+| 12 | Create ride · Review & post | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-21) |
+| 13 | Create ride · Posted | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-25) |
+| 14 | Incoming requests · Creator view | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-42) |
+| 15 | Ride lobby · Creator view | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-46) |
+| 16 | Start confirmation | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-50) |
+| 17 | Enter cab fare · Creator | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-54) |
+| 18 | Split summary | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-58) |
+
+### Joiner and lifecycle states
+
+| # | Screen | Figma |
+| ---: | --- | --- |
+| 19 | Joiner · Ride details | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-29) |
+| 20 | Joiner · Request pending | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-33) |
+| 21 | Joiner · Withdraw request | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-37) |
+| 22 | Joiner · Request accepted | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-41) |
+| 23 | Joiner · Request declined | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-45) |
+| 24 | Joiner · Ride full | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-49) |
+| 25 | Participant · Leave ride | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-53) |
+| 26 | Creator · Remove rider | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-57) |
+| 27 | Participant · Removed | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-61) |
+| 28 | Creator · Cancel ride | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-65) |
+| 29 | Joiner · Ride cancelled | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-69) |
+| 30 | Joiner · Request withdrawn | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-73) |
+
+### Payments, settlement, and profile
+
+| # | Screen | Figma |
+| ---: | --- | --- |
+| 31 | Payment · UPI | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-62) |
+| 32 | Payment · Cash | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-66) |
+| 33 | Payment confirmation · Creator | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-70) |
+| 34 | Payment completed | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-74) |
+| 35 | Settlement · Unpaid | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-77) |
+| 36 | Settlement · Disputed | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-81) |
+| 37 | Future scope · Ratings | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-78) |
+| 38 | Profile | [Frame](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-82) |
+
+## Behaviors to carry into implementation
+
+- Google is the only MVP sign-in provider; profile completion is a separate step, not a second password registration flow.
+- A ride is visible only to authorized users in its selected communities.
+- A pending join request does not reserve a seat; an accepted request creates an active ride membership.
+- Concurrent acceptances cannot exceed the ride's total capacity (maximum four, creator included).
+- Withdrawing, declining, cancellation, leaving, and removal preserve meaningful history and do not create an amount owed.
+- Starting the ride closes unused seats; only actual riders are included in fare allocation.
+- Fare shares sum to the exact final fare. The creator share is not owed to the creator; the creator's collection total is only other riders' shares.
+- A UPI handoff or receipt upload is not treated as independently verified payment. Keep payer-reported, creator-confirmed, unpaid, and disputed states distinct.
+- Phone number and UPI ID are private profile fields; do not expose them broadly in community feeds.
+
+## Open product/design decisions
+
+1. Is **Women Only** a committed MVP feature? If yes, what eligibility and privacy policy governs it?
+2. What actual process validates the UPI ID before the UI says **UPI Verified**?
+3. Is UPI confirmation always manual in MVP, or will a payment provider provide trusted status?
+4. Can a creator end a ride while amounts remain unpaid or disputed? If so, how are balances surfaced in history?
+5. Which profile fields, meeting details, and joiner route details are visible to whom, and at what point in the request lifecycle?
+6. Are open/restricted community join and student verification flows fully covered, including pending approval and rejection states?
+7. Does the product require ride chat in the MVP? The current screen index has community chat/navigation, but no dedicated ride group-chat frame.
+8. The designed travel state between **Start ride** and **Enter actual fare** is not shown as a separate screen; confirm whether a ride-in-progress view is needed.
+
+## Related documentation
+
+- [Product overview](../README.md)
+- [Database and Architecture Design](DATABASE_DESIGN.md)
