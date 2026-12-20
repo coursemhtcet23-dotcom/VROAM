@@ -41,6 +41,7 @@ Never put a Supabase service-role key in the client. A privileged server functio
 erDiagram
     AUTH_USERS ||--|| PROFILES : has
     PROFILES ||--o| USER_PRIVATE_DETAILS : has
+    PROFILES ||--o| ADMIN_ROLES : authorized_as
     PROFILES ||--o{ COMMUNITY_MEMBERS : joins
     COMMUNITIES ||--o{ COMMUNITY_MEMBERS : includes
     PROFILES ||--o{ RIDES : creates
@@ -79,7 +80,7 @@ The proposed schema has 16 application tables, plus Supabase's managed `auth.use
 | `ride_members` | Accepted participants, including the creator: `ride_id`, `user_id`, origin/destination, optional distance, `status`, joined/left timestamps. A database trigger inserts the creator as an active member when the ride is created. Keep cancelled/removed rows as history. |
 | `ride_fares` | Authoritative final fare: `id`, unique `ride_id`, `actual_fare`, `split_method`, `calculation_version`, `created_by`, `calculated_at`. Treat the finalized record as immutable once settlement begins. |
 | `fare_shares` | Immutable per-member allocation snapshot: `fare_id`, `ride_member_id`, `amount`, and calculation inputs such as `distance_km`/weight when applicable. Includes the creator's share; only non-creator shares create amounts payable to the creator. |
-| `payments` | Settlement state for a non-creator share: unique `fare_share_id`, `payer_id`, `receiver_id` (creator), `method` (`upi`/`cash`), status, optional reference, timestamps. This tracks settlement, not the fare calculation. |
+| `payments` | Settlement state for a non-creator share: unique `fare_share_id`, `payer_id`, `receiver_id` (creator), `method` (`upi`/`cash`), status (`pending`, `payer_reported`, `confirmed`, `disputed`, `cancelled`), optional reference, report/confirmation timestamps. This tracks settlement, not the fare calculation. |
 | `notifications` | In-app notifications: recipient, event type, title/message, optional entity reference, `read_at`, `created_at`. |
 | `ratings` | Future/optional post-ride rating: ride, rater, rated user, score, optional review. |
 | `reports` | Future/optional safety report: reporter, reported user, optional ride, reason, description, status and resolution timestamps. |
@@ -114,7 +115,7 @@ On accepting a request, one transaction should verify the ride is open, verify t
 
 For distance splitting, preserve the distance/weight inputs used in the calculation. Define how invalid or missing distances are handled before enabling the method. Any future route-provider distance should include its source and version if it affects the calculation.
 
-A payment is a separate settlement record for a participant's share payable to the creator; the creator does not pay themselves. Suggested MVP statuses are `pending`, `payer_reported`, `confirmed`, and `cancelled`. For cash, the participant can report handing over cash and the creator confirms receipt. For UPI, opening or returning from a UPI app does not prove that the transfer cleared. Unless a payment provider supplies a trusted confirmation, label the status as self-reported until confirmed. Keep UPI retries/attempt history in a separate `payment_attempts` table only if the product later needs it.
+A payment is a separate settlement record for a participant's share payable to the creator; the creator does not pay themselves. Suggested statuses are `pending`, `payer_reported`, `confirmed`, `disputed`, and `cancelled`. For cash, the participant can report handing over cash and the creator confirms receipt. For UPI, opening or returning from a UPI app does not prove that the transfer cleared. Unless a payment provider supplies a trusted confirmation, label the status as self-reported until confirmed. Keep UPI retries/attempt history in a separate `payment_attempts` table only if the product later needs it.
 
 For the MVP, create one final fare per ride and freeze the fare/share snapshot once a payment is reported or confirmed. If fare corrections are allowed, record an audited replacement or adjustment rather than silently overwriting historical allocations; implement a full adjustment ledger only when needed.
 
