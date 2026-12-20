@@ -39,12 +39,12 @@ Review generated SQL before applying it to a shared database. Roll back the most
 liquibase --defaults-file=liquibase/liquibase.properties --changelog-file=liquibase/db.changelog-master.yaml rollback-count 1
 ```
 
-Then re-apply forward migrations with `update`. `rollback-count 1` reverses only the most recently applied changeset. Rolling back all five initial changesets removes the schema objects and **does not preserve application data**; only do that on an empty/test database or after an approved backup and rollback plan. Prefer forward-fix changesets for production corrections. Prefer forward-fix changesets for production corrections.
+Use a larger count to reverse that many most-recent changesets. `rollback-count 1` reverses only the last changeset; rolling back all five initial changesets removes the schema objects and **does not preserve application data**. Only do a full rollback on an empty/test database or after an approved backup and rollback plan. Prefer forward-fix changesets for production corrections.
 
 ## GitHub Actions behavior
 
 - **Pull request:** Starts a temporary PostgreSQL instance, creates a minimal `auth.users` stub for CI only, validates the changelog, applies all five changesets, rolls them all back, and applies them again. It does not need production credentials and never connects to Supabase.
-- **Manual dispatch:** Choose `update` or `rollback_last`. The job targets the protected `supabase-production` GitHub environment and uses its three database secrets. Require a human reviewer for that environment before enabling it for a live project.
+- **Manual dispatch:** Choose `update` or `rollback`, then provide `rollback_count` (defaults to `1`). For rollback, the workflow reverses that many **most recently applied** changesets. The count must be a positive whole number and cannot exceed the number of changesets currently applied. The job targets the protected `supabase-production` GitHub environment and uses its three database secrets. Require a human reviewer for that environment before enabling it for a live project.
 
 A successful schema migration is not the same as an app-ready database. This initial migration enables RLS on every application table and adds **no permissive policies**, so client access fails closed until reviewed RLS policies and trusted workflow functions are added in later migrations. Do not expose a service-role key to the client to work around this. Also, the migration creates the schema and constraints; transaction-safe workflows for accepting requests, locking seats, and finalizing fares must be implemented and tested before production use.
 
