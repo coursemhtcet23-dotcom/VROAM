@@ -64,18 +64,19 @@ erDiagram
 
 ## Tables and responsibilities
 
-The proposal has 15 core tables, plus Supabase's managed `auth.users` table. Ratings, reports, and admin actions can be deferred from the first ride-sharing release if those features are not in the MVP, but the model leaves room for them.
+The proposed schema has 16 application tables, plus Supabase's managed `auth.users` table. Ratings, reports, and admin actions can be deferred from the first ride-sharing release if those features are not in the MVP, but the model leaves room for them.
 
 | Table | Responsibility and key fields |
 | --- | --- |
 | `profiles` | Public/minimal profile: `id` (FK to `auth.users.id`), `display_name`, `profile_photo_url`, `status`, timestamps. Email is obtained from Auth where possible; avoid a second unsynchronized email source. |
 | `user_private_details` | Restricted fields: `user_id`, `phone`, `phone_verified_at`, `upi_id`, `upi_verified_at`. A phone collected after Google sign-in is not verified unless a separate verification process exists. |
-| `communities` | Admin-created group: `id`, `name`, `type`, `description`, `status`, `created_by`, timestamps. |
-| `community_members` | User/community association and membership state: `community_id`, `user_id`, `status`, `joined_at`, optional `left_at`. |
-| `rides` | Ride facts: `id`, `creator_id`, origin/destination, `departure_time`, `seats_limit` (1–4, including creator), `ride_type`, `split_method`, `status`, timestamps, `started_at`, `completed_at`. |
+| `admin_roles` | Trusted admin/moderator role assignment: `user_id`, role, grantor, timestamp. This is the authorization source; `admin_actions` is only the audit trail. |
+| `communities` | Admin-created group: `id`, `name`, `type`, `description`, `access_type` (`open`/`restricted`), `status`, `created_by`, timestamps. |
+| `community_members` | User/community association and membership state: `community_id`, `user_id`, `status` (`pending`, `active`, `rejected`, `left`, `removed`), `joined_at`, optional `left_at`. |
+| `rides` | Ride facts: `id`, `creator_id`, origin/destination, `departure_time`, `seats_limit` (1–4, including creator), `ride_type`, `split_method`, `gender_preference`, `status`, timestamps, `started_at`, `completed_at`. `women_only` remains subject to a product decision and cannot be considered safely enforced until eligibility policy is defined. |
 | `ride_communities` | Visibility association: `ride_id`, `community_id`. A ride is discoverable to an active member of at least one selected community. |
 | `ride_requests` | Join request history: `ride_id`, `user_id`, requested origin/destination, `status`, request/response timestamps. |
-| `ride_members` | Accepted participants, including the creator: `ride_id`, `user_id`, origin/destination, optional distance, `status`, joined/left timestamps. Keep cancelled/removed rows as history. |
+| `ride_members` | Accepted participants, including the creator: `ride_id`, `user_id`, origin/destination, optional distance, `status`, joined/left timestamps. A database trigger inserts the creator as an active member when the ride is created. Keep cancelled/removed rows as history. |
 | `ride_fares` | Authoritative final fare: `id`, unique `ride_id`, `actual_fare`, `split_method`, `calculation_version`, `created_by`, `calculated_at`. Treat the finalized record as immutable once settlement begins. |
 | `fare_shares` | Immutable per-member allocation snapshot: `fare_id`, `ride_member_id`, `amount`, and calculation inputs such as `distance_km`/weight when applicable. Includes the creator's share; only non-creator shares create amounts payable to the creator. |
 | `payments` | Settlement state for a non-creator share: unique `fare_share_id`, `payer_id`, `receiver_id` (creator), `method` (`upi`/`cash`), status, optional reference, timestamps. This tracks settlement, not the fare calculation. |
@@ -173,3 +174,8 @@ PostgreSQL is suitable for the expected MVP and can scale substantially with goo
 - What is the admin-role source of truth and how are admin actions audited?
 
 Resolve these decisions before finalizing migrations and RLS policies; they affect both user experience and data access rules.
+
+
+## Liquibase implementation
+
+The schema is managed by the versioned Liquibase changelog in [`liquibase/`](../liquibase/README.md). The initial migration creates the tables and constraints described here, inserts the ride creator into `ride_members`, and enables RLS with no permissive policies (fail-closed). Application access remains unavailable until reviewed RLS policies and transaction-safe ride/fare operations are added through later migrations.
