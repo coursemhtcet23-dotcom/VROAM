@@ -223,6 +223,24 @@ CREATE TABLE public.admin_actions (
 
 CREATE INDEX admin_actions_target_idx ON public.admin_actions (target_type, target_id, created_at DESC);
 
+-- Keep client-facing tables fail-closed until explicit, reviewed Supabase RLS policies are added.
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.user_private_details ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.admin_roles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.communities ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.community_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.rides ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ride_communities ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ride_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ride_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ride_fares ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.fare_shares ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ratings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.reports ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.admin_actions ENABLE ROW LEVEL SECURITY;
+
 --rollback DROP TABLE public.admin_actions;
 --rollback DROP TABLE public.reports;
 --rollback DROP TABLE public.ratings;
@@ -280,7 +298,6 @@ CREATE TRIGGER rides_set_updated_at BEFORE UPDATE ON public.rides FOR EACH ROW E
 --rollback DROP TRIGGER communities_set_updated_at ON public.communities;
 --rollback DROP TRIGGER rides_set_updated_at ON public.rides;
 
---changeset vroam:006-enable-rls
 -- Keep client-facing tables fail-closed until explicit, reviewed Supabase RLS policies are added.
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.user_private_details ENABLE ROW LEVEL SECURITY;
@@ -298,19 +315,3 @@ ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ratings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admin_actions ENABLE ROW LEVEL SECURITY;
---rollback ALTER TABLE public.admin_actions DISABLE ROW LEVEL SECURITY;
---rollback ALTER TABLE public.reports DISABLE ROW LEVEL SECURITY;
---rollback ALTER TABLE public.ratings DISABLE ROW LEVEL SECURITY;
---rollback ALTER TABLE public.notifications DISABLE ROW LEVEL SECURITY;
---rollback ALTER TABLE public.payments DISABLE ROW LEVEL SECURITY;
---rollback ALTER TABLE public.fare_shares DISABLE ROW LEVEL SECURITY;
---rollback ALTER TABLE public.ride_fares DISABLE ROW LEVEL SECURITY;
---rollback ALTER TABLE public.ride_members DISABLE ROW LEVEL SECURITY;
---rollback ALTER TABLE public.ride_requests DISABLE ROW LEVEL SECURITY;
---rollback ALTER TABLE public.ride_communities DISABLE ROW LEVEL SECURITY;
---rollback ALTER TABLE public.rides DISABLE ROW LEVEL SECURITY;
---rollback ALTER TABLE public.community_members DISABLE ROW LEVEL SECURITY;
---rollback ALTER TABLE public.communities DISABLE ROW LEVEL SECURITY;
---rollback ALTER TABLE public.admin_roles DISABLE ROW LEVEL SECURITY;
---rollback ALTER TABLE public.user_private_details DISABLE ROW LEVEL SECURITY;
---rollback ALTER TABLE public.profiles DISABLE ROW LEVEL SECURITY;
