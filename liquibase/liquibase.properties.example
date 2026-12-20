@@ -1,0 +1,8 @@
+# Copy this file to liquibase/liquibase.properties and replace the placeholders.
+# Never commit the populated liquibase.properties file or put credentials in the repo.
+changeLogFile: db.changelog-master.yaml
+url: jdbc:postgresql://<SUPABASE_DB_HOST>:5432/postgres?sslmode=require
+username: <SUPABASE_DB_USER>
+password: <SUPABASE_DB_PASSWORD>
+driver: org.postgresql.Driver
+liquibase.hub.mode: off

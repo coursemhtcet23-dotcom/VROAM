@@ -1,0 +1,111 @@
+name: Liquibase
+
+on:
+  pull_request:
+    paths:
+      - 'liquibase/**'
+      - '.github/workflows/liquibase.yml'
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Database operation
+        required: true
+        type: choice
+        options:
+          - update
+          - rollback_last
+
+permissions:
+  contents: read
+
+jobs:
+  migration-check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.4
+        env:
+          POSTGRES_DB: vroam_liquibase_test
+          POSTGRES_USER: vroam_ci
+          POSTGRES_PASSWORD: vroam_ci_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U vroam_ci -d vroam_liquibase_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create Supabase Auth stub for migration tests
+        run: >-
+          docker run --rm --network host -e PGPASSWORD=vroam_ci_only postgres:16.4
+          psql -h 127.0.0.1 -U vroam_ci -d vroam_liquibase_test
+          -v ON_ERROR_STOP=1
+          -c "CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY);"
+      - name: Validate, apply, rollback, and re-apply changelog
+        run: |
+          set -euo pipefail
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/liquibase/workspace" -w /liquibase/workspace liquibase/liquibase:4.31.1 \
+            --url='jdbc:postgresql://127.0.0.1:5432/vroam_liquibase_test?sslmode=disable' \
+            --username=vroam_ci --password=vroam_ci_only \
+            --changelog-file=liquibase/db.changelog-master.yaml validate
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/liquibase/workspace" -w /liquibase/workspace liquibase/liquibase:4.31.1 \
+            --url='jdbc:postgresql://127.0.0.1:5432/vroam_liquibase_test?sslmode=disable' \
+            --username=vroam_ci --password=vroam_ci_only \
+            --changelog-file=liquibase/db.changelog-master.yaml update
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/liquibase/workspace" -w /liquibase/workspace liquibase/liquibase:4.31.1 \
+            --url='jdbc:postgresql://127.0.0.1:5432/vroam_liquibase_test?sslmode=disable' \
+            --username=vroam_ci --password=vroam_ci_only \
+            --changelog-file=liquibase/db.changelog-master.yaml rollback-count 1
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/liquibase/workspace" -w /liquibase/workspace liquibase/liquibase:4.31.1 \
+            --url='jdbc:postgresql://127.0.0.1:5432/vroam_liquibase_test?sslmode=disable' \
+            --username=vroam_ci --password=vroam_ci_only \
+            --changelog-file=liquibase/db.changelog-master.yaml update
+
+  supabase-deploy:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: supabase-production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate production changelog
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_DB_USERNAME: ${{ secrets.SUPABASE_DB_USERNAME }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$SUPABASE_DB_URL" && test -n "$SUPABASE_DB_USERNAME" && test -n "$SUPABASE_DB_PASSWORD"
+          docker run --rm -v "$GITHUB_WORKSPACE:/liquibase/workspace" -w /liquibase/workspace \
+            -e SUPABASE_DB_URL -e SUPABASE_DB_USERNAME -e SUPABASE_DB_PASSWORD \
+            liquibase/liquibase:4.31.1 \
+            --url="$SUPABASE_DB_URL" --username="$SUPABASE_DB_USERNAME" --password="$SUPABASE_DB_PASSWORD" \
+            --changelog-file=liquibase/db.changelog-master.yaml validate
+      - name: Apply forward migrations
+        if: inputs.operation == 'update'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_DB_USERNAME: ${{ secrets.SUPABASE_DB_USERNAME }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$GITHUB_WORKSPACE:/liquibase/workspace" -w /liquibase/workspace \
+            -e SUPABASE_DB_URL -e SUPABASE_DB_USERNAME -e SUPABASE_DB_PASSWORD \
+            liquibase/liquibase:4.31.1 \
+            --url="$SUPABASE_DB_URL" --username="$SUPABASE_DB_USERNAME" --password="$SUPABASE_DB_PASSWORD" \
+            --changelog-file=liquibase/db.changelog-master.yaml update
+      - name: Roll back the last changeset
+        if: inputs.operation == 'rollback_last'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_DB_USERNAME: ${{ secrets.SUPABASE_DB_USERNAME }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$GITHUB_WORKSPACE:/liquibase/workspace" -w /liquibase/workspace \
+            -e SUPABASE_DB_URL -e SUPABASE_DB_USERNAME -e SUPABASE_DB_PASSWORD \
+            liquibase/liquibase:4.31.1 \
+            --url="$SUPABASE_DB_URL" --username="$SUPABASE_DB_USERNAME" --password="$SUPABASE_DB_PASSWORD" \
+            --changelog-file=liquibase/db.changelog-master.yaml rollback-count 1
