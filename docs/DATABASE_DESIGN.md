@@ -1,0 +1,175 @@
+# SaathRide Database and Architecture Design
+
+**Status:** Proposed MVP design  
+**Database:** PostgreSQL through Supabase  
+**Scope:** Community-based ride sharing, join coordination, fare allocation, and direct settlement
+
+This document is the working source of truth for the MVP data model. It is intentionally a relational design: ride, membership, fare, and settlement rules depend on relationships and transactional consistency. The design supports more communities and users without requiring a microservice architecture.
+
+## Design principles
+
+- Use Supabase Auth as the identity provider; `profiles.id` is the same UUID as `auth.users.id`.
+- Keep private contact/payment data separate from fields that can be shown to other riders.
+- Store each relationship once and use explicit join tables for many-to-many relationships.
+- Preserve ride, fare, payment, and moderation history; avoid destructive cascades.
+- Enforce critical invariants in PostgreSQL, not only in application code.
+- Make fare calculations reproducible and preserve the inputs and version used.
+- Use Supabase Row Level Security (RLS) as a required authorization layer, not an optional frontend feature.
+
+## System architecture
+
+For the MVP, use a single application with clear modules rather than splitting services prematurely. The client authenticates with Google through Supabase Auth. It reads and writes only data allowed by RLS; sensitive or multi-row workflows use trusted server-side code or database functions that run transactionally. PostgreSQL remains the source of truth. Notifications can be inserted in the same transaction as the event and delivered asynchronously.
+
+```mermaid
+flowchart LR
+    Client[Web or mobile client] -->|Google OAuth| Auth[Supabase Auth]
+    Client -->|Authenticated requests| RLS[Supabase API + Row Level Security]
+    RLS --> DB[(PostgreSQL)]
+    Client -->|Sensitive / multi-step operation| Functions[Trusted server function or Postgres RPC]
+    Functions --> DB
+    DB -->|Transactional event records| Notifications[Notification records]
+    Notifications --> Worker[Optional async delivery worker]
+    Worker --> Push[Push or email provider, when added]
+    Functions -->|UPI payment handoff data| UPI[External UPI app]
+```
+
+Never put a Supabase service-role key in the client. A privileged server function should validate the caller and requested action, and only then perform an operation that needs elevated access. The MVP can use Supabase-managed services; add independently deployed services only when measured load or operational needs justify them.
+
+## Entity relationship diagram
+
+```mermaid
+erDiagram
+    AUTH_USERS ||--|| PROFILES : has
+    PROFILES ||--o| USER_PRIVATE_DETAILS : has
+    PROFILES ||--o{ COMMUNITY_MEMBERS : joins
+    COMMUNITIES ||--o{ COMMUNITY_MEMBERS : includes
+    PROFILES ||--o{ RIDES : creates
+    RIDES ||--|{ RIDE_COMMUNITIES : visible_in
+    COMMUNITIES ||--o{ RIDE_COMMUNITIES : exposes
+    RIDES ||--o{ RIDE_REQUESTS : receives
+    PROFILES ||--o{ RIDE_REQUESTS : submits
+    RIDES ||--|{ RIDE_MEMBERS : contains
+    PROFILES ||--o{ RIDE_MEMBERS : participates
+    RIDES ||--o| RIDE_FARES : has_final_fare
+    RIDE_FARES ||--|{ FARE_SHARES : allocates
+    RIDE_MEMBERS ||--o{ FARE_SHARES : receives_share
+    FARE_SHARES ||--o| PAYMENTS : settled_by
+    PROFILES ||--o{ NOTIFICATIONS : receives
+    RIDES ||--o{ RATINGS : relates_to
+    PROFILES ||--o{ REPORTS : reports
+    PROFILES ||--o{ ADMIN_ACTIONS : performs
+```
+
+`ride_communities` is essential: it records the communities selected by a creator and allows discovery to be restricted to active members of those communities. Community membership alone does not imply ride visibility.
+
+## Tables and responsibilities
+
+The proposal has 15 core tables, plus Supabase's managed `auth.users` table. Ratings, reports, and admin actions can be deferred from the first ride-sharing release if those features are not in the MVP, but the model leaves room for them.
+
+| Table | Responsibility and key fields |
+| --- | --- |
+| `profiles` | Public/minimal profile: `id` (FK to `auth.users.id`), `display_name`, `profile_photo_url`, `status`, timestamps. Email is obtained from Auth where possible; avoid a second unsynchronized email source. |
+| `user_private_details` | Restricted fields: `user_id`, `phone`, `phone_verified_at`, `upi_id`, `upi_verified_at`. A phone collected after Google sign-in is not verified unless a separate verification process exists. |
+| `communities` | Admin-created group: `id`, `name`, `type`, `description`, `status`, `created_by`, timestamps. |
+| `community_members` | User/community association and membership state: `community_id`, `user_id`, `status`, `joined_at`, optional `left_at`. |
+| `rides` | Ride facts: `id`, `creator_id`, origin/destination, `departure_time`, `seats_limit` (1–4, including creator), `ride_type`, `split_method`, `status`, timestamps, `started_at`, `completed_at`. |
+| `ride_communities` | Visibility association: `ride_id`, `community_id`. A ride is discoverable to an active member of at least one selected community. |
+| `ride_requests` | Join request history: `ride_id`, `user_id`, requested origin/destination, `status`, request/response timestamps. |
+| `ride_members` | Accepted participants, including the creator: `ride_id`, `user_id`, origin/destination, optional distance, `status`, joined/left timestamps. Keep cancelled/removed rows as history. |
+| `ride_fares` | Authoritative final fare: `id`, unique `ride_id`, `actual_fare`, `split_method`, `calculation_version`, `created_by`, `calculated_at`. Treat the finalized record as immutable once settlement begins. |
+| `fare_shares` | Immutable per-member allocation snapshot: `fare_id`, `ride_member_id`, `amount`, and calculation inputs such as `distance_km`/weight when applicable. Includes the creator's share; only non-creator shares create amounts payable to the creator. |
+| `payments` | Settlement state for a non-creator share: unique `fare_share_id`, `payer_id`, `receiver_id` (creator), `method` (`upi`/`cash`), status, optional reference, timestamps. This tracks settlement, not the fare calculation. |
+| `notifications` | In-app notifications: recipient, event type, title/message, optional entity reference, `read_at`, `created_at`. |
+| `ratings` | Future/optional post-ride rating: ride, rater, rated user, score, optional review. |
+| `reports` | Future/optional safety report: reporter, reported user, optional ride, reason, description, status and resolution timestamps. |
+| `admin_actions` | Audit trail for moderation and administrative operations: admin, action, target, reason, metadata, timestamp. It is an audit table, not an authorization mechanism. |
+
+### Why profiles and private details are separate
+
+A rider may need a display name and photo to coordinate, but other riders should not automatically see their phone number or UPI ID. Keep those private fields in `user_private_details` and expose them only to the owner or to a specifically authorized server-side payment flow. The UPI application may display payee information during payment; SaathRide should not promise that UPI identity is hidden from the payer's payment app.
+
+## Ride and settlement lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> open: Create ride and creator membership
+    open --> open: Request accepted/rejected or participant cancels
+    open --> locked: Capacity reached or creator starts early
+    open --> cancelled: Creator cancels under allowed rules
+    locked --> in_progress: Creator starts ride
+    in_progress --> awaiting_settlement: Enter actual fare and create shares
+    awaiting_settlement --> awaiting_settlement: Settlement pending or confirmed
+    awaiting_settlement --> completed: Creator ends ride
+    completed --> [*]
+```
+
+Use a small, documented state machine. A suggested ride status set is `open`, `locked`, `in_progress`, `awaiting_settlement`, `completed`, and `cancelled`. Define which actor may make each transition and whether it is allowed after departure. Do not treat accepting a request as starting a ride: accepted members occupy seats while the ride remains open.
+
+On accepting a request, one transaction should verify the ride is open, verify the requester is eligible through a selected community, lock the ride row, check capacity, accept the request, add the member, and write notifications. On cancellation/removal, update membership history and release the seat atomically. Starting locks the ride and prevents new joins. Finalizing the fare creates the fare and all share rows in one transaction.
+
+## Fare allocation and settlement rules
+
+`ride_fares` records the final actual cab fare and the algorithm version. `fare_shares` records what each actual ride member owes as their portion of that fare. The shares must sum exactly to the final fare, including the creator's share. Because currency amounts have two decimal places, define a deterministic rounding rule that distributes any remainder (for example, in stable participant-ID order) and test it.
+
+For distance splitting, preserve the distance/weight inputs used in the calculation. Define how invalid or missing distances are handled before enabling the method. Any future route-provider distance should include its source and version if it affects the calculation.
+
+A payment is a separate settlement record for a participant's share payable to the creator; the creator does not pay themselves. Suggested MVP statuses are `pending`, `payer_reported`, `confirmed`, and `cancelled`. For cash, the participant can report handing over cash and the creator confirms receipt. For UPI, opening or returning from a UPI app does not prove that the transfer cleared. Unless a payment provider supplies a trusted confirmation, label the status as self-reported until confirmed. Keep UPI retries/attempt history in a separate `payment_attempts` table only if the product later needs it.
+
+For the MVP, create one final fare per ride and freeze the fare/share snapshot once a payment is reported or confirmed. If fare corrections are allowed, record an audited replacement or adjustment rather than silently overwriting historical allocations; implement a full adjustment ledger only when needed.
+
+## Constraints, indexes, and transaction rules
+
+Use UUID primary keys, `timestamptz` timestamps, `numeric(10,2)` for money (never floating point), and `CHECK` constraints or carefully managed PostgreSQL enums for controlled values. `CHECK` constraints are often simpler to evolve during early product development.
+
+Recommended constraints and indexes:
+
+- `community_members`: unique `(community_id, user_id)`; indexes `(community_id, status)` and `(user_id, status)`.
+- `ride_communities`: unique `(ride_id, community_id)`; index `(community_id, ride_id)` for discovery.
+- `rides`: check `seats_limit BETWEEN 1 AND 4`; check positive fare only where applicable; index `(status, departure_time)` for the ride feed and `(creator_id, created_at)` for creator history.
+- `ride_requests`: index `(ride_id, status)`; partial unique index on `(ride_id, user_id) WHERE status = 'pending'` to prevent simultaneous pending duplicates while retaining request history.
+- `ride_members`: partial unique index on `(ride_id, user_id) WHERE status = 'active'` so cancellation and later rejoining can retain history; index `(ride_id, status)` for capacity/member queries.
+- `ride_fares`: unique `ride_id` for the one-final-fare MVP.
+- `fare_shares`: unique `(fare_id, ride_member_id)`; check `amount >= 0`.
+- `payments`: unique `fare_share_id`; indexes `(payer_id, status)`, `(receiver_id, status)`, and `fare_id` only if directly stored/queryable.
+- `ratings`: unique `(ride_id, rater_id, rated_user_id)` and score check `BETWEEN 1 AND 5`.
+- `notifications`: index `(user_id, read_at, created_at DESC)`.
+
+Use composite foreign keys or a database function/trigger where necessary to guarantee a fare share references a member of the same ride as its fare. Foreign-key deletion behavior should preserve financial and audit records; prefer soft deletion/status changes for users and communities, and restrictive deletes for rides with history.
+
+Multi-step operations—accept request, cancel/remove member, start ride, finalize fare, and confirm settlement—must be atomic. For seat allocation, lock the ride row (or use an equivalent serializable/conditional update strategy), count active members inside the same transaction, enforce the seat limit, and update request/member state together. Application-side count checks alone are not safe under concurrent requests.
+
+## Supabase authorization and privacy
+
+Enable RLS on every exposed table and test policies using real user sessions. Baseline policy intent:
+
+- A signed-in user can read/update their own profile and private details; other users receive only explicitly approved profile fields.
+- Community membership and admin operations are not writable by arbitrary clients.
+- A ride is readable only if the viewer is an active member of a community in `ride_communities`, or is already an authorized participant/creator under the product rules.
+- A user can create a request only for themselves, and the creator can respond only for their own ride.
+- Ride membership changes are performed through a transaction-safe function that validates identity, community eligibility, status, and capacity.
+- Fare shares and payment records are visible only to the relevant participant(s) and creator, according to product policy.
+- Admin access is granted through trusted server-verified roles/claims or a protected admin-role table; `admin_actions` only records what an authorized admin did.
+
+Do not rely on hiding UI elements for authorization. Never ship service-role credentials to a browser/mobile bundle. Minimize logging of phone numbers, UPI IDs, route details, and other personal data.
+
+## Future growth without premature complexity
+
+PostgreSQL is suitable for the expected MVP and can scale substantially with good query plans, indexes, connection pooling, and operational monitoring. Add capacity based on measurements, not anticipated scale:
+
+- Add latitude/longitude and later PostGIS indexes when map/radius or route matching is introduced; retain suitable display labels and carefully control location access.
+- Add notification delivery/outbox or attempt tables when push/email delivery needs retries and observability.
+- Add payment attempt/provider tables only if reliable external confirmation or retries become a supported feature.
+- Add partitioning or read replicas only after data volume and query metrics demonstrate a need.
+- Keep activity-specific models separate if tennis/turf/bowling evolve into bookings or events; the community membership model can still be reused.
+- Revisit service boundaries only when team ownership, traffic, or reliability requirements justify separate services.
+
+## Open decisions before implementation
+
+- Which profile fields are required at first login, and is phone verification deferred?
+- What is the approved distance-based split formula, input source, and rounding policy?
+- What exact evidence changes UPI payment from payer-reported to confirmed?
+- Can creators cancel after accepting participants or after ride start?
+- Which profile fields are visible to community members, requesters, and accepted participants?
+- What is the admin-role source of truth and how are admin actions audited?
+
+Resolve these decisions before finalizing migrations and RLS policies; they affect both user experience and data access rules.

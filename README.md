@@ -8,7 +8,7 @@ The first community will be NMIMS students. The product is designed to expand la
 
 > **Currency for this concept:** All examples use Indian rupees (INR, ₹).
 
-## The idea
+## Product concept
 
 Imagine an NMIMS student travelling from Borivali to Andheri. They book an Uber, Rapido, or another cab alone and pay around **₹800**. At the same time, two or three other NMIMS students may be taking separate cabs in the same direction. They do not know about one another, so everyone pays separately.
 
@@ -22,13 +22,7 @@ A rider creates a ride and shares it with one or more communities they belong to
 
 Communities are official groups created and managed by the platform admin. Users choose which communities to join, and one user can belong to multiple communities at once.
 
-Examples include:
-
-- **Institutions:** NMIMS, SPJIMR, and other colleges or universities
-- **Workplaces:** companies and offices
-- **Neighbourhoods:** Borivali, Bandra, and other residential areas
-- **Routes:** railway routes such as the Western Line
-- **Activities:** people looking for a tennis partner, turf partner, bowling group, and more
+Examples include institutions such as NMIMS and SPJIMR, workplaces, neighbourhoods such as Borivali and Bandra, railway routes such as the Western Line, and activity groups such as tennis, turf, or bowling partners.
 
 For example, one user could belong to **NMIMS + Borivali + Western Line**. When creating a ride, they select which of their communities can see it. A ride shared with NMIMS and Borivali is discoverable by members of either selected community.
 
@@ -45,18 +39,9 @@ flowchart LR
 
 ## Creating and joining a ride
 
-When a user wants to travel, they tap **Create Ride** and enter:
+When a user taps **Create Ride**, they enter a starting point and destination, choose a group limit of up to **4 people including themselves**, select equal or distance-based fare splitting, and choose one or more communities that can see the ride.
 
-- Starting point and destination
-- Maximum group size, up to **4 people total, including the creator**
-- Fare split preference: **Equal Split** or **Distance-Based Split**
-- One or more communities that should be able to see the ride
-
-For the MVP, ride discovery is community-based. Sophisticated route matching and maps are not required yet.
-
-Other members of the selected communities can view the ride and submit a request to join. A requester enters their own starting point and destination—for example, Akanksha travelling from Malad to Andheri. The creator can **accept** or **reject** each request, and can later **remove** an accepted participant.
-
-A participant can cancel after joining. Their seat then becomes available again to another eligible person.
+MVP discovery is community-based; sophisticated route matching and maps can come later. Eligible members submit a join request with their own pickup and drop-off. The creator can accept or reject a request, remove an accepted participant, and participants can cancel and free their seat.
 
 ```mermaid
 flowchart TD
@@ -66,136 +51,60 @@ flowchart TD
     Request --> Decision{Creator decides}
     Decision -->|Reject| Rejected[Request rejected]
     Decision -->|Accept| Joined[Participant joins]
-    Joined -->|Participant cancels| SeatOpen[Seat becomes available]
-    Joined -->|Creator removes participant| SeatOpen
+    Joined -->|Participant cancels or creator removes| SeatOpen[Seat becomes available]
     SeatOpen --> Discover
     Joined -->|Ride starts| Locked[Ride locks; no more joins]
 ```
 
-## Ride size and starting early
-
-A ride can have at most **4 people total**, counting its creator. For example, if the creator accepts Akanksha and Mihir, the ride has **3 of 4 seats filled**.
-
-The creator should not have to wait indefinitely for the last seat. When the group is below capacity, the creator can choose to:
-
-- **Start with the current group**, which locks the ride so nobody else can join; or
-- **Wait** for more eligible participants, until the group reaches capacity or the creator chooses to start
-
-If the creator starts with three people, the fare is shared between those actual three participants—not four.
+A creator with fewer than four riders can choose **Start with current group** or **Wait**. Starting locks the ride so no one else can join; fares are split among the people who actually travelled.
 
 ## Ride lifecycle
 
-The complete ride lifecycle is:
-
 ```mermaid
 stateDiagram-v2
-    [*] --> Open: Creator creates ride
-    Open --> Open: Requests accepted / rejected
-    Open --> Open: Participant cancels; seat reopens
-    Open --> Locked: Group reaches 4, or creator starts early
+    [*] --> Open: Create ride
+    Open --> Open: Accept or reject requests
+    Open --> Locked: Full or creator starts early
+    Open --> Cancelled: Cancel ride
     Locked --> InProgress: Ride begins
-    InProgress --> FareEntered: Creator enters actual fare paid
-    FareEntered --> Settling: App calculates each share
-    Settling --> Settling: Participants pay by UPI or cash
-    Settling --> Completed: Creator ends ride
-    Completed --> [*]: Ride appears in participant histories
+    InProgress --> AwaitingSettlement: Creator enters actual fare
+    AwaitingSettlement --> AwaitingSettlement: Payments are settled
+    AwaitingSettlement --> Completed: Creator ends ride
+    Completed --> [*]: Add to ride history
 ```
 
-In plain terms: **create ride → choose communities → discover → request to join → accept or reject → cancel or fill seats → start and lock → enter final fare → calculate shares → settle payments → end ride → save to history**.
+The creator enters the exact fare paid after the trip. The system calculates everyone's share using the selected equal or distance-based method. The calculation must be deterministic and understandable to participants.
 
-## Fare splitting
+## Fare splitting and payments
 
-The creator pays the cab driver the full fare during the ride. Once the ride is finished, the creator enters the **exact amount actually paid**, since the estimated fare may differ from the final fare.
+For an equal split, a final fare of **₹1,000** shared by four people means **₹250 per person**. Distance-based splitting accounts for each participant's travel distance; its exact formula will be defined during technical design and shown transparently.
 
-The ride supports two split options:
+SaathRide does **not** hold money in the MVP. Participants pay the creator directly:
 
-### Equal Split
+- **UPI:** The app opens an appropriate UPI payment flow using the creator's privately stored UPI details.
+- **Cash:** The creator can confirm when cash has been received.
 
-The actual fare is divided equally between the people who took the ride. For example, if the final fare is **₹1,000** and four people travelled, each person's share is **₹250**.
-
-### Distance-Based Split
-
-People may travel different distances, so they may owe different amounts. For example:
-
-- The creator travels from Borivali to Andheri.
-- Akanksha joins from Malad and travels to Andheri.
-- Mihir travels only from Malad to Goregaon.
-
-The system uses each participant's travel distance to calculate a fair share of the final fare. The exact mathematical formula will be defined during technical design. It must be deterministic and transparent: participants should be able to see how their amount was calculated rather than blindly trusting a number.
-
-## Payments: UPI or cash
-
-SaathRide does **not** hold money in the MVP. Payments go directly from a participant to the ride creator.
-
-- **UPI:** A participant sees the amount they owe and a **Pay via UPI** option. The app uses the creator's UPI details stored privately in their account to initiate the appropriate UPI payment flow. The participant should not need to ask the creator for their phone number or UPI ID.
-- **Cash:** A participant can choose cash and give the creator the amount in person. The creator sees a prompt such as **“Did you receive Mihir's cash?”** and can mark **Cash Received**.
-
-The creator gets a payment dashboard showing each participant, their calculated amount, payment method, and receipt status. For example:
-
-| Participant | Amount | Method | Status |
-| --- | ---: | --- | --- |
-| Akanksha | ₹250 | UPI | Paid |
-| Mihir | ₹300 | Cash | Received |
-| Rahul | ₹200 | UPI | Pending |
-
-Once payments are handled, the creator can tap **End Ride**. The ride is then completed and appears in everyone's ride history.
+The creator's dashboard shows each participant, their share, selected method, and settlement status. UPI app handoff alone does not prove a payment succeeded; the MVP must communicate whether payment is self-reported or confirmed. SaathRide never stores UPI PINs, banking passwords, or card credentials.
 
 ## Profiles, sign-in, and privacy
 
-The MVP will use **Google authentication** as the only sign-in method. There will be no SMS OTP or email OTP service in the MVP, keeping authentication simple and avoiding OTP delivery costs.
+The MVP uses **Google authentication** as its only sign-in method; SMS and email OTP are not used. After Google sign-in, users complete their profile details, which may include a phone number, name, profile photo, UPI ID, and community memberships. A phone number is not considered verified unless a verification step is added.
 
-After a user successfully signs in with Google, they complete a profile-details step. This can collect:
+The product should limit exposure of phone numbers and UPI details. Authentication identity belongs to Google/Supabase Auth; private contact and payment details are protected separately from public profile information.
 
-- Phone number
-- Name, when it needs updating or is not available from Google
-- Profile picture
-- UPI ID
-- Relevant community memberships
+## Notifications and administration
 
-Google supplies the account email and basic identity details. The phone number is collected in the profile after authentication, not used as the sign-in mechanism.
+Notifications cover join requests, decisions, cancellations, ride start, final fare, amounts due, payment updates, and cash confirmation.
 
-Each user profile includes:
+The admin panel supports official community management, user management, report investigation, suspension or banning, and platform monitoring. Ratings, reporting, blocking, and stronger verification are important future safety features and should not over-expand the MVP.
 
-- Name
-- Email address from Google
-- Profile picture
-- Phone number
-- UPI ID, stored privately
-- Communities they have joined
-- Ride history
+## MVP and expansion
 
-Privacy is important: riders should not have to reveal their phone numbers or UPI IDs to one another just to complete a ride. The platform must **never store UPI PINs, banking passwords, or card credentials**.
+The MVP focuses on Google sign-in, community-based ride discovery, ride coordination for up to four people, fare splitting, notifications, and direct settlement. Maps and advanced route matching can come later. The same community model can expand to other educational institutions, workplaces, neighbourhoods, transit routes, and activity groups.
 
-## Notifications
+## Technical design
 
-Users receive notifications for important ride and payment events, including:
-
-- A request to join a ride
-- A join request being accepted or rejected
-- A participant cancelling
-- A ride starting
-- The final fare being entered
-- An amount becoming due
-- Payment status changing
-- Cash being marked as received
-
-## Admin panel and safety roadmap
-
-The platform admin needs an admin panel to:
-
-- Create and manage official communities
-- Manage users
-- Investigate reports
-- Suspend or ban users
-- Monitor the platform
-
-Ratings, reporting, blocking, and stronger verification are important future needs because people are travelling with others. They are part of the longer-term safety direction, but should not make the MVP unnecessarily large.
-
-## MVP scope and later expansion
-
-The MVP uses Google authentication, community-based ride discovery, joining coordination, rides of up to four people, fare splitting, and direct settlement between participants. It does **not** require SMS or email OTP services, sophisticated route matching, or maps at the start; these can be added later.
-
-The same community model can grow beyond NMIMS to other colleges such as SPJIMR, universities, companies, residential areas such as Borivali and Bandra, railway routes such as the Western Line, and activity-based groups such as tennis, turf, or bowling partners.
+The product overview above describes the idea and intended user experience. The proposed relational model, security boundaries, transactional rules, and scale-up path are documented in **[Database and Architecture Design](docs/DATABASE_DESIGN.md)**.
 
 ## Guiding principle
 
