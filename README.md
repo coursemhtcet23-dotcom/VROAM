@@ -1,8 +1,8 @@
-# SaathRide
+# VROAM
 
 **Find people going your way. Share the ride, split the fare fairly.**
 
-SaathRide is a community-based ride-sharing and cost-splitting platform. It helps people who are travelling in the same general direction find one another, coordinate a shared cab, and settle each person's share transparently.
+VROAM is a community-based ride-sharing and cost-splitting platform. It helps people who are travelling in the same general direction find one another, coordinate a shared cab, and settle each person's share transparently.
 
 The first community will be NMIMS students. The product is designed to expand later to other colleges, universities, companies, residential areas, railway routes, and activity-based groups.
 
@@ -12,7 +12,7 @@ The first community will be NMIMS students. The product is designed to expand la
 
 Imagine an NMIMS student travelling from Borivali to Andheri. They book an Uber, Rapido, or another cab alone and pay around **₹800**. At the same time, two or three other NMIMS students may be taking separate cabs in the same direction. They do not know about one another, so everyone pays separately.
 
-SaathRide answers one simple question:
+VROAM answers one simple question:
 
 > **“I am going somewhere—who else is going my way?”**
 
@@ -79,12 +79,12 @@ The creator enters the exact fare paid after the trip. The system calculates eve
 
 For an equal split, a final fare of **₹1,000** shared by four people means **₹250 per person**. Distance-based splitting accounts for each participant's travel distance; its exact formula will be defined during technical design and shown transparently.
 
-SaathRide does **not** hold money in the MVP. Participants pay the creator directly:
+VROAM does **not** hold money in the MVP. Participants pay the creator directly:
 
 - **UPI:** The app opens an appropriate UPI payment flow using the creator's privately stored UPI details.
 - **Cash:** The creator can confirm when cash has been received.
 
-The creator's dashboard shows each participant, their share, selected method, and settlement status. UPI app handoff alone does not prove a payment succeeded; the MVP must communicate whether payment is self-reported or confirmed. SaathRide never stores UPI PINs, banking passwords, or card credentials.
+The creator's dashboard shows each participant, their share, selected method, and settlement status. UPI app handoff alone does not prove a payment succeeded; the MVP must communicate whether payment is self-reported or confirmed. VROAM never stores UPI PINs, banking passwords, or card credentials.
 
 ## Profiles, sign-in, and privacy
 
