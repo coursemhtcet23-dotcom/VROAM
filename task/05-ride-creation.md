@@ -6,17 +6,18 @@
 
 ## Claude prompt
 
-Implement the three-step ride creation flow against the existing schema: (1) choose audience communities, (2) enter ride facts, (3) review and post. Require one or more active communities. Ride details include origin/destination labels, departure timestamp with timezone-aware conversion, total seats including creator (1–4), ride type, split method, optional note and meeting landmark only if it can be represented without inventing fields. The existing schema has `notes` but no separate landmark column; if a field needs persistence, add a new Liquibase migration rather than dropping it or abusing an unrelated column.
+Implement the three-step ride creation flow against the existing schema: (1) choose audience communities, (2) enter ride facts, (3) review and post. Require one or more active communities. Ride details include origin/destination labels, departure timestamp with timezone-aware conversion, total seats including creator (1–4), ride type, split method, optional note and meeting-point landmark. The already-applied schema does not contain a dedicated meeting-point column. Add it with a new Liquibase changeset (for example `meeting_point text` on `rides`) and explicit rollback. Do not edit the applied initial migration or put the meeting point into an unrelated field.
 
 The `rides` and `ride_communities` insert plus creator membership must be coherent. The existing DB trigger adds the creator as a `ride_members` record when a ride is inserted; verify and account for that. Implement posting as a trusted transactional RPC/server function or another demonstrably atomic approach: validate active audience memberships, insert ride and audience associations, and ensure the creator member exists. A ride must not be visible without audience links. Do not allow arbitrary users to create a ride for another `creator_id`.
 
-Add field-level validation, date/time constraints, duplicate-submit protection, retry-safe behavior, and review screen that accurately summarizes audience, route, time, capacity, vehicle and split. A pending join request does not reserve a seat. The design's Women Only option is unresolved: keep disabled/feature-gated pending written eligibility/privacy rules; do not represent it as a safety guarantee. Do not implement route maps or distance estimates.
+Add field-level validation, date/time constraints, duplicate-submit protection, retry-safe behavior, and review screen that accurately summarizes audience, route, time, meeting point, capacity, vehicle and split. A pending join request does not reserve a seat. The design's Women Only option is unresolved: keep disabled/feature-gated pending written eligibility/privacy rules; do not represent it as a safety guarantee. Do not implement route maps or distance estimates.
 
 ## Acceptance criteria
 
 - All required fields validate and errors are attached to the appropriate controls.
 - Creating a ride writes ride, `ride_communities`, and creator member coherently; failures leave no partial/orphan visible ride.
 - Audience can contain multiple communities but only communities the creator actively belongs to.
+- Meeting point has its own persisted field and new migration; it is shown in review and ride details.
 - Capacity means total people including creator and is bounded by 1–4.
 - A successful post is shown only after the backend confirms commit; retry does not duplicate rides.
 - Women-only behavior is gated/deferred, not silently enforced with unverified profile data.
