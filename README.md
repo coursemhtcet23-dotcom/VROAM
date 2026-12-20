@@ -55,6 +55,8 @@ For an equal split, a final fare of **₹1,000** shared by four people means **�
 
 VROAM does **not** hold money in the MVP. Participants pay the creator directly by UPI or cash. Opening a UPI app or uploading a receipt does not prove a transfer cleared, so payment status must distinguish payer-reported from creator-confirmed or disputed. VROAM never stores UPI PINs, banking passwords, or card credentials.
 
+A user's optional UPI ID receives a basic, free, backend-authoritative format check. This only checks the text's shape; it does not verify the account, ownership, ability to receive funds, or payment. UPI IDs remain private, and format validation must not be presented as account verification. See [UPI ID format validation and privacy](docs/UPI_VALIDATION.md).
+
 ## Profiles, sign-in, and privacy
 
 The MVP uses **Google authentication** as its only sign-in method; SMS and email OTP are not used. After Google sign-in, users complete their profile details, which may include a phone number, name, profile photo, UPI ID, and community memberships. A phone number is not considered verified unless a verification step is added.
@@ -66,6 +68,7 @@ The product should limit exposure of phone numbers and UPI details. Authenticati
 - **[Claude-ready MVP implementation tasks](task/README.md)** — sequenced, detailed prompts for building the MVP with Expo, React Native, TypeScript, and Supabase.
 - **[VROAM app flows and Figma screens](docs/USER_FLOWS.md)** — onboarding, ride discovery and creation, joining, lifecycle, settlement, edge cases, and direct links to each design frame.
 - **[Database and Architecture Design](docs/DATABASE_DESIGN.md)** — proposed PostgreSQL/Supabase data model, ER diagram, authorization, transactions, fare allocation, and growth path.
+- **[UPI ID format validation and privacy](docs/UPI_VALIDATION.md)** — MVP input-check policy, limitations, privacy rules, and tests.
 - **[Liquibase migrations and pipeline](liquibase/README.md)** — schema changelog, explicit rollback, local commands, credential setup, and GitHub Actions validation/deployment.
 
 ## Guiding principle
