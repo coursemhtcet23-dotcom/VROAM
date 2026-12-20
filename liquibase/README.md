@@ -43,7 +43,7 @@ Then re-apply forward migrations with `update`. Rollback removes schema objects 
 
 ## GitHub Actions behavior
 
-- **Pull request:** Starts a temporary PostgreSQL instance, creates a minimal `auth.users` stub for CI only, validates the changelog, applies it, rolls back one changeset, and applies it again. It does not need production credentials and never connects to Supabase.
+- **Pull request:** Starts a temporary PostgreSQL instance, creates a minimal `auth.users` stub for CI only, validates the changelog, applies all six changesets, rolls them all back, and applies them again. It does not need production credentials and never connects to Supabase.
 - **Manual dispatch:** Choose `update` or `rollback_last`. The job targets the protected `supabase-production` GitHub environment and uses its three database secrets. Require a human reviewer for that environment before enabling it for a live project.
 
 A successful schema migration is not the same as an app-ready database. This initial migration enables RLS on every application table and adds **no permissive policies**, so client access fails closed until reviewed RLS policies and trusted workflow functions are added in later migrations. Do not expose a service-role key to the client to work around this. Also, the migration creates the schema and constraints; transaction-safe workflows for accepting requests, locking seats, and finalizing fares must be implemented and tested before production use.
