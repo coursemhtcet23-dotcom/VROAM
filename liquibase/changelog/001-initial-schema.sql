@@ -74,8 +74,8 @@ CREATE TABLE public.rides (
     updated_at timestamptz NOT NULL DEFAULT now(),
     started_at timestamptz,
     completed_at timestamptz,
-    CHECK (completed_at IS NULL OR status = 'completed'),
-    CHECK (started_at IS NULL OR status IN ('in_progress', 'awaiting_settlement', 'completed'))
+    CHECK ((status = 'completed') = (completed_at IS NOT NULL)),
+    CHECK ((status IN ('in_progress', 'awaiting_settlement', 'completed') AND started_at IS NOT NULL) OR (status IN ('open', 'locked', 'cancelled') AND started_at IS NULL))
 );
 
 CREATE INDEX rides_status_departure_idx ON public.rides (status, departure_time);
@@ -163,7 +163,8 @@ CREATE TABLE public.payments (
     reported_at timestamptz,
     confirmed_at timestamptz,
     CHECK (payer_id <> receiver_id),
-    CHECK (status <> 'confirmed' OR confirmed_at IS NOT NULL)
+    CHECK (status <> 'confirmed' OR confirmed_at IS NOT NULL),
+    CHECK (status NOT IN ('payer_reported', 'confirmed', 'disputed') OR reported_at IS NOT NULL)
 );
 
 CREATE INDEX payments_payer_status_idx ON public.payments (payer_id, status);
