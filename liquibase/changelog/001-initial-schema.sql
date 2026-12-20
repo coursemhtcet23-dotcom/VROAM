@@ -254,6 +254,7 @@ $$;
 --rollback DROP FUNCTION public.set_updated_at();
 
 --changeset vroam:005-set-updated-at-triggers
+CREATE TRIGGER profiles_set_updated_at BEFORE UPDATE ON public.profiles FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 CREATE TRIGGER user_private_details_set_updated_at BEFORE UPDATE ON public.user_private_details FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 CREATE TRIGGER communities_set_updated_at BEFORE UPDATE ON public.communities FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 CREATE TRIGGER rides_set_updated_at BEFORE UPDATE ON public.rides FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
