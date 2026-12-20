@@ -142,16 +142,29 @@ Once payments are handled, the creator can tap **End Ride**. The ride is then co
 
 ## Profiles, sign-in, and privacy
 
-Each user has a profile with basic information such as:
+The MVP will use **Google authentication** as the only sign-in method. There will be no SMS OTP or email OTP service in the MVP, keeping authentication simple and avoiding OTP delivery costs.
 
-- Name, email, and profile picture
+After a user successfully signs in with Google, they complete a profile-details step. This can collect:
+
+- Phone number
+- Name, when it needs updating or is not available from Google
+- Profile picture
+- UPI ID
+- Relevant community memberships
+
+Google supplies the account email and basic identity details. The phone number is collected in the profile after authentication, not used as the sign-in mechanism.
+
+Each user profile includes:
+
+- Name
+- Email address from Google
+- Profile picture
+- Phone number
 - UPI ID, stored privately
 - Communities they have joined
 - Ride history
 
-Initial authentication options are **Google sign-in** and **email OTP/verification**, rather than SMS OTP.
-
-Privacy is important: riders should not have to reveal their phone numbers or UPI IDs to one another just to complete a ride. The platform must **never store UPI PINs, bank passwords, or card credentials**.
+Privacy is important: riders should not have to reveal their phone numbers or UPI IDs to one another just to complete a ride. The platform must **never store UPI PINs, banking passwords, or card credentials**.
 
 ## Notifications
 
@@ -180,7 +193,7 @@ Ratings, reporting, blocking, and stronger verification are important future nee
 
 ## MVP scope and later expansion
 
-The MVP focuses on community-based ride discovery, joining coordination, rides of up to four people, fare splitting, and direct settlement between participants. It does **not** require sophisticated route matching or maps at the start; those can be improved later.
+The MVP uses Google authentication, community-based ride discovery, joining coordination, rides of up to four people, fare splitting, and direct settlement between participants. It does **not** require SMS or email OTP services, sophisticated route matching, or maps at the start; these can be added later.
 
 The same community model can grow beyond NMIMS to other colleges such as SPJIMR, universities, companies, residential areas such as Borivali and Bandra, railway routes such as the Western Line, and activity-based groups such as tennis, turf, or bowling partners.
 
