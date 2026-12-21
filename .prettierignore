@@ -1,0 +1,12 @@
+node_modules
+.expo
+coverage
+dist
+liquibase
+.github
+package-lock.json
+assets
+CLAUDE.md
+README.md
+task
+docs

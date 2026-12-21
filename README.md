@@ -66,6 +66,7 @@ The product should limit exposure of phone numbers and UPI details. Authenticati
 ## Design and technical documentation
 
 - **[Claude-ready MVP implementation tasks](task/README.md)** — sequenced, detailed prompts for building the MVP with Expo, React Native, TypeScript, and Supabase.
+- **[Architecture and decision log](docs/DECISION_LOG.md)** — approved baselines (Expo + React Native + TypeScript client), environment rules, and unresolved product decisions.
 - **[VROAM app flows and Figma screens](docs/USER_FLOWS.md)** — onboarding, ride discovery and creation, joining, lifecycle, settlement, edge cases, and direct links to each design frame.
 - **[Database and Architecture Design](docs/DATABASE_DESIGN.md)** — proposed PostgreSQL/Supabase data model, ER diagram, authorization, transactions, fare allocation, and growth path.
 - **[UPI ID format validation and privacy](docs/UPI_VALIDATION.md)** — MVP input-check policy, limitations, privacy rules, and tests.
@@ -74,3 +75,13 @@ The product should limit exposure of phone numbers and UPI details. Authenticati
 ## Guiding principle
 
 **Help people who already share a community find others going their way, travel together, and split the actual cost fairly—with clear calculations and privacy-conscious payments.**
+
+## Local development
+
+The client is an Expo + React Native + TypeScript app (npm). Copy `.env.example` to `.env.local` and fill in the Supabase URL and publishable key, then:
+
+```sh
+npm install
+npm start            # Expo dev server (Expo Go / simulator)
+npm run format:check && npm run lint && npm run typecheck && npm test
+```

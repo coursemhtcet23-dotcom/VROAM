@@ -1,0 +1,42 @@
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+/ios
+/android
+
+# Metro / debug
+.metro-health-check*
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.pem
+
+# Environment files: only the placeholder template is committed
+.env
+.env.*
+!.env.example
+
+# Liquibase database credentials (also ignored in liquibase/.gitignore)
+liquibase/liquibase.properties
+
+# TypeScript / test output
+*.tsbuildinfo
+coverage/

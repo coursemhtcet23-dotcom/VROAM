@@ -1,0 +1,36 @@
+# VROAM Architecture and Decision Log
+
+Status of decisions as of Task 00 (Jira [VROAM-2](https://coursemhtcet23-dotcom.atlassian.net/browse/VROAM-2)). Unresolved items are **not** implemented; gated behavior must stay disabled or feature-flagged until the product owner decides.
+
+## Approved baselines
+
+| Area                | Decision                                                                                                                               |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Client              | Expo + React Native + TypeScript (strict), single app at the repository root, product code in `src/`                                   |
+| Package manager     | npm (`package-lock.json` committed)                                                                                                    |
+| Backend             | Supabase Auth (Google OAuth) + PostgreSQL; no extra backend framework or microservices                                                 |
+| Migrations          | Liquibase. `liquibase/changelog/001-initial-schema.sql` is deployed and immutable; changes go in new changesets with explicit rollback |
+| Currency / capacity | INR; at most 4 people per ride including the creator                                                                                   |
+| Maps                | Out of MVP. No route-distance data is invented                                                                                         |
+| Money               | VROAM does not hold money. UPI is an external handoff; payment states are payer-reported, creator-confirmed, or disputed               |
+| Chat / ratings      | Out of MVP unless explicitly re-approved                                                                                               |
+| Tooling             | `npm run lint`, `format:check`, `typecheck`, `test`; ESLint (eslint-config-expo), Prettier, Jest (jest-expo)                           |
+
+## Environment and secrets
+
+- `.env.example` holds placeholders only; real `.env*` files and `liquibase/liquibase.properties` are git-ignored.
+- Client variables: `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. The publishable key is not a secret, **but Row Level Security is mandatory** on every exposed table. The initial schema enables RLS with no permissive policies, so client access fails closed until reviewed policies are added.
+- The service-role key, database passwords, and OAuth secrets must never be in the client, source, or examples.
+
+## UPI format-check boundary
+
+Per [UPI_VALIDATION.md](UPI_VALIDATION.md): UPI input gets optional, free, basic format-only validation (backend-authoritative, optional client mirror). It does not verify account existence, ownership, activity, or payment receipt, and must never set `upi_verified_at`. Not implemented in Task 00.
+
+## Unresolved product decisions (not implemented)
+
+1. **UPI account/ownership verification method**: no mechanism chosen; the Figma "Verify"/"UPI Verified" wording cannot be used until one exists.
+2. **Women Only eligibility**: no eligibility or privacy policy; keep the option disabled/feature-gated and do not advertise it as a safety guarantee.
+3. **Ending a ride with outstanding or disputed settlement**: undecided whether a creator may do so and how balances appear in history.
+4. **Phone-number verification**: undecided; phone numbers are treated as unverified.
+5. **Distance-based split**: formula, input source, and rounding policy are not approved; do not fabricate distances.
+6. Other open items remain tracked in [USER_FLOWS.md](USER_FLOWS.md#open-productdesign-decisions) and [DATABASE_DESIGN.md](DATABASE_DESIGN.md#open-decisions-before-implementation).
