@@ -5,7 +5,11 @@
 
 export const DISPLAY_NAME_MAX_LENGTH = 80;
 
-/** Same shape rule as docs/UPI_VALIDATION.md and constraint user_private_details_upi_id_format. */
+/**
+ * Same shape rule as docs/UPI_VALIDATION.md. The database constraint
+ * (user_private_details_upi_id_format, changeset 011) expresses it without the {2,256}
+ * quantifier because PostgreSQL limits repetition bounds to 255.
+ */
 const UPI_ID_PATTERN = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z0-9.-]+$/;
 
 /** Indian mobile number: 10 digits starting 6–9, as entered after the +91 prefix. */
