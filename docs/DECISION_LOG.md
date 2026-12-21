@@ -1,6 +1,6 @@
 # VROAM Architecture and Decision Log
 
-Status of decisions as of Task 00 (Jira VROAM-2). Unresolved items are **not** implemented; gated behavior must stay disabled or feature-flagged until the product owner decides.
+Status of decisions as of Task 02 (Task 00: VROAM-2; Tasks 01–02: VROAM-3). Unresolved items are **not** implemented; gated behavior must stay disabled or feature-flagged until the product owner decides.
 
 ## Approved baselines
 
@@ -17,6 +17,8 @@ Status of decisions as of Task 00 (Jira VROAM-2). Unresolved items are **not** i
 | Tooling             | `npm run lint`, `format:check`, `typecheck`, `test`; ESLint (eslint-config-expo), Prettier, Jest (jest-expo)                           |
 | Line endings        | LF enforced by `.gitattributes` so format checks behave the same on Windows                                                            |
 | Navigation (Task 01) | React Navigation 7 (native stack + bottom tabs), typed param lists; tabs Home / Rides / Profile; deep-link scheme `vroam`            |
+| Auth (Task 02) | Google via Supabase Auth only (PKCE, expo-web-browser), session in expo-secure-store; see [AUTH_SETUP.md](AUTH_SETUP.md) |
+| Profile data (Task 02) | Changelog `002-auth-onboarding.sql`: owner-only RLS, column-limited grants, onboarding RPCs, UPI/phone/name checks |
 | UI foundation (Task 01) | Inter font, tokens from Figma, shared components in `src/components`; see [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)                  |
 
 ## Environment and secrets
@@ -27,13 +29,15 @@ Status of decisions as of Task 00 (Jira VROAM-2). Unresolved items are **not** i
 
 ## UPI format-check boundary
 
-Per [UPI_VALIDATION.md](UPI_VALIDATION.md): UPI input gets optional, free, basic format-only validation (backend-authoritative, optional client mirror). It does not verify account existence, ownership, activity, or payment receipt, and must never set `upi_verified_at`. Not implemented in Task 00.
+Per [UPI_VALIDATION.md](UPI_VALIDATION.md): UPI input gets optional, free, basic format-only validation (backend-authoritative, optional client mirror). It does not verify account existence, ownership, activity, or payment receipt, and must never set `upi_verified_at`. Implemented in Task 02: client mirror in `src/features/onboarding/validation.ts`, authoritative `user_private_details_upi_id_format` constraint in changelog 002. Clients have no privilege to write `upi_verified_at`, and changing the UPI ID clears it.
 
 ## Unresolved product decisions (not implemented)
 
 1. **UPI account/ownership verification method**: no mechanism chosen; the Figma "Verify"/"UPI Verified" wording cannot be used until one exists.
 2. **Women Only eligibility**: no eligibility or privacy policy; keep the option disabled/feature-gated and do not advertise it as a safety guarantee.
 3. **Ending a ride with outstanding or disputed settlement**: undecided whether a creator may do so and how balances appear in history.
-4. **Phone-number verification**: undecided; phone numbers are treated as unverified.
+4. **Phone-number verification**: undecided; phone numbers are treated as unverified (labelled as such in profile setup).
+   **Interim choices in Task 02, to confirm:** phone is **optional** at onboarding and accepted only as an Indian mobile number stored in E.164 (`+91XXXXXXXXXX`); the DB check allows any E.164 number. Change these if the product owner decides otherwise.
+7. **Profile visibility to other users**: Task 02 policies allow users to read only their own profile. Which fields community members, requesters and accepted riders may see is still open and must be added with later tasks.
 5. **Distance-based split**: formula, input source, and rounding policy are not approved; do not fabricate distances.
 6. Other open items remain tracked in [USER_FLOWS.md](USER_FLOWS.md#open-productdesign-decisions) and [DATABASE_DESIGN.md](DATABASE_DESIGN.md#open-decisions-before-implementation).

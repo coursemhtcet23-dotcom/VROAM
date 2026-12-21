@@ -6,12 +6,16 @@ import { AppText } from './AppText';
 
 export interface AppBarProps {
   title: string;
+  /**
+   * Optional second line. With a subtitle the bar uses the larger setup-step title style
+   * (Figma 2:10 / 2:14); without one it uses the compact state-screen style (14:13).
+   */
+  subtitle?: string;
   /** When provided, a back button is shown. Android hardware back is handled by navigation. */
   onBack?: () => void;
 }
 
-/** Centred-title app bar used by the state/detail frames (e.g. 14:13, 14:17). */
-export function AppBar({ title, onBack }: AppBarProps) {
+export function AppBar({ title, subtitle, onBack }: AppBarProps) {
   return (
     <View style={styles.bar}>
       {onBack ? (
@@ -27,9 +31,16 @@ export function AppBar({ title, onBack }: AppBarProps) {
       ) : (
         <View style={styles.side} />
       )}
-      <AppText variant="label" align="center" accessibilityRole="header" style={styles.title}>
-        {title}
-      </AppText>
+      <View style={styles.titles} accessible accessibilityRole="header">
+        <AppText variant={subtitle ? 'appBarTitle' : 'label'} align="center">
+          {title}
+        </AppText>
+        {subtitle ? (
+          <AppText variant="subtitle" color="secondary" align="center">
+            {subtitle}
+          </AppText>
+        ) : null}
+      </View>
       <View style={styles.side} />
     </View>
   );
@@ -49,5 +60,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { flex: 1 },
+  titles: { flex: 1, gap: spacing.xxs },
 });

@@ -6,6 +6,7 @@ export { CommunityRow } from './CommunityRow';
 export { ConfirmationSheet } from './ConfirmationSheet';
 export { Divider } from './Divider';
 export { ListRow, type IconName } from './ListRow';
+export { InfoPanel } from './InfoPanel';
 export { LoadingState } from './LoadingState';
 export { RideCard } from './RideCard';
 export { Screen } from './Screen';

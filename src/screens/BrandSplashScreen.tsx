@@ -1,26 +1,19 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AppText } from '../../components';
-import type { OnboardingScreenProps } from '../../navigation/types';
-import { colors, spacing } from '../../theme';
-
-/** How long the brand splash shows before moving to sign-in. */
-export const SPLASH_DURATION_MS = 1500;
+import { AppText } from '../components';
+import { colors, spacing } from '../theme';
 
 const ILLUSTRATION_ASPECT_RATIO = 390 / 336;
 
-/** Splash (Figma 2:2). Presentational: advances to sign-in after a short brand moment. */
-export function SplashScreen({ navigation }: OnboardingScreenProps<'Splash'>) {
+/**
+ * Splash (Figma 2:2). Shown while the stored Supabase session is restored and the
+ * onboarding state loads, so the brand moment covers real work instead of a timer.
+ */
+export function BrandSplashScreen() {
   const insets = useSafeAreaInsets();
-
-  useEffect(() => {
-    const timer = setTimeout(() => navigation.replace('SignIn'), SPLASH_DURATION_MS);
-    return () => clearTimeout(timer);
-  }, [navigation]);
 
   return (
     <LinearGradient
@@ -34,10 +27,10 @@ export function SplashScreen({ navigation }: OnboardingScreenProps<'Splash'>) {
         style={[styles.brand, { paddingTop: insets.top + spacing.xxxl }]}
         accessible
         accessibilityRole="header"
-        accessibilityLabel="VROAM. Travel together. Save more. Trust your community."
+        accessibilityLabel="VROAM. Travel together. Save more. Trust your community. Loading."
       >
         <Image
-          source={require('../../../assets/images/vroam-pin.png')}
+          source={require('../../assets/images/vroam-pin.png')}
           style={styles.pin}
           resizeMode="contain"
         />
@@ -47,10 +40,11 @@ export function SplashScreen({ navigation }: OnboardingScreenProps<'Splash'>) {
         <AppText variant="tagline" color="onPrimary" align="center">
           {'Travel together.\nSave more.\nTrust your community.'}
         </AppText>
+        <ActivityIndicator color={colors.textOnPrimary} style={styles.spinner} />
       </View>
       <View style={styles.illustrationArea}>
         <Image
-          source={require('../../../assets/images/splash-community.png')}
+          source={require('../../assets/images/splash-community.png')}
           style={styles.illustration}
           resizeMode="cover"
           accessibilityIgnoresInvertColors
@@ -68,6 +62,7 @@ const styles = StyleSheet.create({
     gap: spacing.xl,
   },
   pin: { width: 101, height: 110, marginBottom: spacing.xs },
+  spinner: { marginTop: spacing.xs },
   illustrationArea: { flex: 1, justifyContent: 'flex-end', overflow: 'hidden' },
   illustration: { width: '100%', aspectRatio: ILLUSTRATION_ASPECT_RATIO },
 });

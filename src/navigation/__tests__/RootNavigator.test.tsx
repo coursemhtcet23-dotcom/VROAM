@@ -1,70 +1,246 @@
 import { getStateFromPath, NavigationContainer } from '@react-navigation/native';
-import { act, render, screen, userEvent } from '@testing-library/react-native';
+import type { Session } from '@supabase/supabase-js';
+import { render, screen, userEvent } from '@testing-library/react-native';
+import type { ReactElement } from 'react';
 
-import { SPLASH_DURATION_MS } from '../../screens/onboarding/SplashScreen';
+import {
+  AuthContextProvider,
+  type AuthContextValue,
+  type AuthState,
+} from '../../features/auth/AuthProvider';
+import type { OnboardingSnapshot } from '../../features/onboarding/onboardingRepository';
+import { deriveOnboardingStage } from '../../features/onboarding/onboardingStage';
+import {
+  OnboardingContextProvider,
+  type OnboardingContextValue,
+  type OnboardingState,
+} from '../../features/onboarding/OnboardingProvider';
 import { linkingConfig } from '../linkingConfig';
 import { RootNavigator } from '../RootNavigator';
-import type { SessionStatus } from '../session';
 
-const renderNavigator = (sessionStatus: SessionStatus) =>
-  render(
-    <NavigationContainer>
-      <RootNavigator sessionStatus={sessionStatus} />
-    </NavigationContainer>,
+const session: Session = {
+  access_token: 'test-access-token',
+  refresh_token: 'test-refresh-token',
+  expires_in: 3600,
+  token_type: 'bearer',
+  user: {
+    id: '00000000-0000-4000-8000-00000000000a',
+    aud: 'authenticated',
+    app_metadata: {},
+    user_metadata: { full_name: 'Test User', avatar_url: 'https://example.invalid/a.png' },
+    created_at: '2026-01-01T00:00:00Z',
+    email: 'test.user@example.invalid',
+  },
+};
+
+const ok = { ok: true as const, data: null };
+
+const renderWith = async (
+  auth: AuthState,
+  onboarding: OnboardingState,
+  overrides: Partial<AuthContextValue> = {},
+) => {
+  const authValue: AuthContextValue = {
+    state: auth,
+    signInWithGoogle: jest.fn().mockResolvedValue({ kind: 'cancelled' }),
+    completeSignInFromCallback: jest.fn().mockResolvedValue({ kind: 'completed' }),
+    signOut: jest.fn().mockResolvedValue({ ok: true }),
+    ...overrides,
+  };
+  const onboardingValue: OnboardingContextValue = {
+    state: onboarding,
+    reload: jest.fn().mockResolvedValue(undefined),
+    saveProfile: jest.fn().mockResolvedValue(ok),
+    saveUpiId: jest.fn().mockResolvedValue(ok),
+    completeOnboarding: jest.fn().mockResolvedValue({ ok: true, data: '2026-01-01T00:00:00Z' }),
+  };
+  const tree: ReactElement = (
+    <AuthContextProvider value={authValue}>
+      <OnboardingContextProvider value={onboardingValue}>
+        <NavigationContainer>
+          <RootNavigator />
+        </NavigationContainer>
+      </OnboardingContextProvider>
+    </AuthContextProvider>
   );
+  await render(tree);
+  return { authValue, onboardingValue };
+};
+
+const ready = (snapshot: OnboardingSnapshot): OnboardingState => ({
+  status: 'ready',
+  snapshot,
+  stage: deriveOnboardingStage(snapshot),
+});
+
+const completedProfile: OnboardingSnapshot = {
+  profile: {
+    id: session.user.id,
+    displayName: 'Test User',
+    profilePhotoUrl: null,
+    onboardingCompletedAt: '2026-01-01T00:00:00Z',
+  },
+  privateDetails: { phone: null, upiId: null },
+};
 
 describe('RootNavigator', () => {
-  afterEach(() => {
-    jest.useRealTimers();
+  it('shows the brand splash while the session is restored', async () => {
+    await renderWith({ status: 'initializing' }, { status: 'idle' });
+    expect(await screen.findByTestId('splash-screen')).toBeOnTheScreen();
   });
 
-  it('starts signed-out users on the splash, then the sign-in placeholder', async () => {
-    jest.useFakeTimers();
-    await renderNavigator('signedOut');
+  it('shows a setup error instead of crashing when Supabase is not configured', async () => {
+    await renderWith({ status: 'misconfigured', message: 'Missing env' }, { status: 'idle' });
+    expect(await screen.findByText('Missing env')).toBeOnTheScreen();
+  });
 
-    expect(screen.getByTestId('splash-screen')).toBeOnTheScreen();
-    await act(async () => {
-      jest.advanceTimersByTime(SPLASH_DURATION_MS);
-    });
+  it('starts signed-out users on sign-in and never shows signed-in tabs', async () => {
+    const user = userEvent.setup();
+    const { authValue } = await renderWith({ status: 'signedOut' }, { status: 'idle' });
 
     expect(await screen.findByTestId('sign-in-screen')).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeDisabled();
-    expect(screen.queryByTestId('tab-Home')).not.toBeOnTheScreen();
+    expect(screen.queryByRole('tab', { name: 'Home' })).not.toBeOnTheScreen();
+
+    await user.press(screen.getByRole('button', { name: 'Continue with Google' }));
+    expect(authValue.signInWithGoogle).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Sign-in was cancelled/)).toBeOnTheScreen();
   });
 
-  it('renders the signed-in tab placeholders and navigates between them', async () => {
+  it('routes a failed Google sign-in to the recoverable failure screen', async () => {
     const user = userEvent.setup();
-    await renderNavigator('signedIn');
+    await renderWith(
+      { status: 'signedOut' },
+      { status: 'idle' },
+      {
+        signInWithGoogle: jest.fn().mockResolvedValue({ kind: 'failed', reason: 'offline' }),
+      },
+    );
 
-    expect(screen.getByTestId('home-screen')).toBeOnTheScreen();
-    expect(screen.getByRole('tab', { name: 'Home' })).toBeSelected();
+    await user.press(await screen.findByRole('button', { name: 'Continue with Google' }));
+
+    expect(await screen.findByTestId('sign-in-failed-screen')).toBeOnTheScreen();
+    expect(screen.getByText(/You seem to be offline/)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Try Google sign-in again' })).toBeOnTheScreen();
+  });
+
+  it('shows the expired-session notice on sign-in', async () => {
+    await renderWith(
+      { status: 'signedOut', notice: 'Your session has expired. Please sign in again.' },
+      { status: 'idle' },
+    );
+    expect(await screen.findByText(/Your session has expired/)).toBeOnTheScreen();
+  });
+
+  it('sends a new user to profile setup prefilled from Google', async () => {
+    await renderWith(
+      { status: 'signedIn', session },
+      ready({ profile: null, privateDetails: null }),
+    );
+
+    expect(await screen.findByTestId('profile-setup-screen')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Full Name').props.value).toBe('Test User');
+    expect(screen.getByLabelText('Email from Google').props.value).toBe(
+      'test.user@example.invalid',
+    );
+  });
+
+  it('resumes an interrupted onboarding at the optional UPI step', async () => {
+    await renderWith(
+      { status: 'signedIn', session },
+      ready({
+        profile: { ...completedProfile.profile!, onboardingCompletedAt: null },
+        privateDetails: null,
+      }),
+    );
+    expect(await screen.findByTestId('payment-setup-screen')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Skip for now' })).toBeOnTheScreen();
+    expect(screen.queryByText(/verified/i)).toBeNull();
+  });
+
+  it('blocks invalid profile input before calling the backend', async () => {
+    const user = userEvent.setup();
+    const { onboardingValue } = await renderWith(
+      { status: 'signedIn', session },
+      ready({ profile: null, privateDetails: null }),
+    );
+
+    await user.type(await screen.findByLabelText('Phone number (optional)'), '12345');
+    await user.press(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByText('Enter a 10-digit Indian mobile number.')).toBeOnTheScreen();
+    expect(onboardingValue.saveProfile).not.toHaveBeenCalled();
+  });
+
+  it('saves a valid profile and moves to the UPI step', async () => {
+    const user = userEvent.setup();
+    const { onboardingValue } = await renderWith(
+      { status: 'signedIn', session },
+      ready({ profile: null, privateDetails: null }),
+    );
+
+    await user.type(await screen.findByLabelText('Phone number (optional)'), '98765 43210');
+    await user.press(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(onboardingValue.saveProfile).toHaveBeenCalledWith({
+      displayName: 'Test User',
+      profilePhotoUrl: 'https://example.invalid/a.png',
+      phone: '+919876543210',
+    });
+    expect(await screen.findByTestId('payment-setup-screen')).toBeOnTheScreen();
+  });
+
+  it('shows the account error with retry when the profile cannot load', async () => {
+    const user = userEvent.setup();
+    const { onboardingValue } = await renderWith(
+      { status: 'signedIn', session },
+      { status: 'error', error: { kind: 'offline', message: 'You seem to be offline.' } },
+    );
+
+    expect(await screen.findByTestId('account-error-screen')).toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(onboardingValue.reload).toHaveBeenCalled();
+  });
+
+  it('shows the tab shell after onboarding and navigates between placeholders', async () => {
+    const user = userEvent.setup();
+    await renderWith({ status: 'signedIn', session }, ready(completedProfile));
+
+    expect(await screen.findByTestId('home-screen')).toBeOnTheScreen();
+    expect(screen.getByText(/Test$/)).toBeOnTheScreen();
     expect(screen.queryByRole('tab', { name: 'Chats' })).not.toBeOnTheScreen();
-
-    await user.press(screen.getByRole('tab', { name: 'Rides' }));
-    expect(await screen.findByTestId('rides-screen')).toBeOnTheScreen();
 
     await user.press(screen.getByRole('tab', { name: 'Profile' }));
     expect(await screen.findByTestId('profile-screen')).toBeOnTheScreen();
+    expect(screen.getByText('test.user@example.invalid')).toBeOnTheScreen();
 
     await user.press(screen.getByRole('button', { name: 'Payment History' }));
     expect(await screen.findByTestId('coming-soon-screen')).toBeOnTheScreen();
-
     await user.press(screen.getByRole('button', { name: 'Go back' }));
     expect(await screen.findByTestId('profile-screen')).toBeOnTheScreen();
   });
 
-  it('routes Create Ride to a placeholder instead of a workflow', async () => {
+  it('asks for confirmation before signing out', async () => {
     const user = userEvent.setup();
-    await renderNavigator('signedIn');
+    const { authValue } = await renderWith(
+      { status: 'signedIn', session },
+      ready(completedProfile),
+    );
 
-    await user.press(screen.getByRole('button', { name: 'Create Ride' }));
+    await user.press(await screen.findByRole('tab', { name: 'Profile' }));
+    await user.press(await screen.findByRole('button', { name: 'Sign out' }));
+    expect(authValue.signOut).not.toHaveBeenCalled();
 
-    expect(await screen.findByTestId('coming-soon-screen')).toBeOnTheScreen();
+    const buttons = await screen.findAllByRole('button', { name: 'Sign out' });
+    await user.press(buttons[buttons.length - 1]!);
+    expect(authValue.signOut).toHaveBeenCalledTimes(1);
   });
+});
 
-  it('maps the Supabase OAuth callback deep link to a reserved route', () => {
-    const state = getStateFromPath('auth/callback', linkingConfig);
+describe('deep links', () => {
+  it('maps the Supabase OAuth callback with its code to the callback route', () => {
+    const state = getStateFromPath('auth/callback?code=abc123', linkingConfig);
     expect(state?.routes[0]?.name).toBe('AuthCallback');
+    expect(state?.routes[0]?.params).toEqual({ code: 'abc123' });
   });
 
   it('maps tab deep links into the signed-in area', () => {

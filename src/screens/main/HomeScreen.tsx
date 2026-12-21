@@ -2,14 +2,21 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText, Button, Divider, EmptyState, Screen } from '../../components';
+import { firstNameOf, greetingFor } from '../../features/onboarding/greeting';
+import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
 import type { MainTabScreenProps } from '../../navigation/types';
 import { colors, spacing } from '../../theme';
 
 /**
- * Home (Figma 2:26) shell. Community data and the personalised greeting arrive with
- * Tasks 02–04; until then the list shows an empty state instead of sample communities.
+ * Home (Figma 2:26). The greeting uses the signed-in user's profile. Community membership
+ * arrives with Task 03, so the list shows an empty state rather than sample communities.
  */
 export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
+  const { state } = useOnboarding();
+  const name =
+    state.status === 'ready' ? firstNameOf(state.snapshot.profile?.displayName ?? '') : '';
+  const greeting = `${greetingFor(new Date())} 👋`;
+
   return (
     <Screen
       testID="home-screen"
@@ -23,7 +30,7 @@ export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
       }
     >
       <AppText variant="greeting" accessibilityRole="header" style={styles.greeting}>
-        Welcome to VROAM
+        {name ? `${greeting}\n${name}` : greeting}
       </AppText>
       <View style={styles.section}>
         <AppText variant="section" accessibilityRole="header">

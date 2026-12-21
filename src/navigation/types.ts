@@ -2,13 +2,24 @@ import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps, NavigatorScreenParams } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
+import type { SignInFailureReason } from '../features/auth/googleSignIn';
+
 /** Features reachable from the shell that later tasks will implement. */
 export type ComingSoonFeature =
   'createRide' | 'myRides' | 'paymentHistory' | 'savedPlaces' | 'myCommunities' | 'settings';
 
+/** Signed-out screens. */
 export type OnboardingStackParamList = {
-  Splash: undefined;
   SignIn: undefined;
+  SignInFailed: { reason: SignInFailureReason };
+};
+
+/** Signed-in onboarding steps (Figma 2:10 → 2:14 → 2:18 → 2:22). */
+export type SetupStackParamList = {
+  ProfileSetup: undefined;
+  PaymentSetup: undefined;
+  CommunitiesHandoff: undefined;
+  SetupComplete: undefined;
 };
 
 /** Bottom tabs from the Figma Home/Profile frames: Home, Rides, Profile (no Chats tab). */
@@ -18,10 +29,20 @@ export type MainTabParamList = {
   Profile: undefined;
 };
 
+/** Query parameters Supabase appends to the OAuth redirect (`vroam://auth/callback?…`). */
+export type AuthCallbackRouteParams = {
+  code?: string;
+  error?: string;
+  error_description?: string;
+};
+
 export type RootStackParamList = {
+  Loading: undefined;
+  ConfigError: undefined;
+  AccountError: undefined;
   Onboarding: NavigatorScreenParams<OnboardingStackParamList> | undefined;
-  /** Supabase OAuth redirect target. Task 02 implements the session exchange. */
-  AuthCallback: undefined;
+  AuthCallback: AuthCallbackRouteParams | undefined;
+  Setup: NavigatorScreenParams<SetupStackParamList> | undefined;
   Main: NavigatorScreenParams<MainTabParamList> | undefined;
   ComingSoon: { feature: ComingSoonFeature };
 };
@@ -33,6 +54,11 @@ export type RootStackScreenProps<T extends keyof RootStackParamList> = NativeSta
 
 export type OnboardingScreenProps<T extends keyof OnboardingStackParamList> = CompositeScreenProps<
   NativeStackScreenProps<OnboardingStackParamList, T>,
+  RootStackScreenProps<keyof RootStackParamList>
+>;
+
+export type SetupScreenProps<T extends keyof SetupStackParamList> = CompositeScreenProps<
+  NativeStackScreenProps<SetupStackParamList, T>,
   RootStackScreenProps<keyof RootStackParamList>
 >;
 

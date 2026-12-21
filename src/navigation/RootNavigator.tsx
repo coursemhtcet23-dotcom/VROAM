@@ -1,16 +1,25 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
+import { useAuth } from '../features/auth/AuthProvider';
+import { useOnboarding } from '../features/onboarding/OnboardingProvider';
 import { AuthCallbackScreen } from '../screens/AuthCallbackScreen';
+import { BrandSplashScreen } from '../screens/BrandSplashScreen';
 import { ComingSoonScreen } from '../screens/ComingSoonScreen';
+import { SignInFailedScreen } from '../screens/onboarding/SignInFailedScreen';
 import { SignInScreen } from '../screens/onboarding/SignInScreen';
-import { SplashScreen } from '../screens/onboarding/SplashScreen';
+import { CommunitiesHandoffScreen } from '../screens/setup/CommunitiesHandoffScreen';
+import { PaymentSetupScreen } from '../screens/setup/PaymentSetupScreen';
+import { ProfileSetupScreen } from '../screens/setup/ProfileSetupScreen';
+import { SetupCompleteScreen } from '../screens/setup/SetupCompleteScreen';
+import { AccountErrorScreen, ConfigErrorScreen } from '../screens/SystemStateScreens';
 import { colors } from '../theme';
 import { MainTabs } from './MainTabs';
-import type { SessionStatus } from './session';
-import type { OnboardingStackParamList, RootStackParamList } from './types';
+import { resolveRootArea } from './rootArea';
+import type { OnboardingStackParamList, RootStackParamList, SetupStackParamList } from './types';
 
 const Root = createNativeStackNavigator<RootStackParamList>();
 const Onboarding = createNativeStackNavigator<OnboardingStackParamList>();
+const Setup = createNativeStackNavigator<SetupStackParamList>();
 
 const screenOptions = {
   headerShown: false,
@@ -20,32 +29,58 @@ const screenOptions = {
 function OnboardingNavigator() {
   return (
     <Onboarding.Navigator screenOptions={screenOptions}>
-      <Onboarding.Screen name="Splash" component={SplashScreen} />
-      <Onboarding.Screen name="SignIn" component={SignInScreen} options={{ animation: 'fade' }} />
+      <Onboarding.Screen name="SignIn" component={SignInScreen} />
+      <Onboarding.Screen name="SignInFailed" component={SignInFailedScreen} />
     </Onboarding.Navigator>
   );
 }
 
-export interface RootNavigatorProps {
-  sessionStatus: SessionStatus;
+function SetupNavigator({ initialRouteName }: { initialRouteName: keyof SetupStackParamList }) {
+  return (
+    <Setup.Navigator screenOptions={screenOptions} initialRouteName={initialRouteName}>
+      <Setup.Screen name="ProfileSetup" component={ProfileSetupScreen} />
+      <Setup.Screen name="PaymentSetup" component={PaymentSetupScreen} />
+      <Setup.Screen name="CommunitiesHandoff" component={CommunitiesHandoffScreen} />
+      <Setup.Screen name="SetupComplete" component={SetupCompleteScreen} />
+    </Setup.Navigator>
+  );
 }
 
 /**
- * Signed-out and signed-in areas are separate screen groups, so signed-in routes do not
- * exist while signed out (and Android back cannot return to onboarding after sign-in).
+ * Mounts exactly one area at a time based on the Supabase session and onboarding state:
+ * routes of other areas don't exist, so Android back can't cross between them and no
+ * signed-in screen can render without a session.
  */
-export function RootNavigator({ sessionStatus }: RootNavigatorProps) {
+export function RootNavigator() {
+  const { state: authState } = useAuth();
+  const { state: onboardingState } = useOnboarding();
+  const area = resolveRootArea(authState, onboardingState);
+
   return (
     <Root.Navigator screenOptions={screenOptions}>
-      {sessionStatus === 'signedIn' ? (
-        <Root.Group>
-          <Root.Screen name="Main" component={MainTabs} />
-          <Root.Screen name="ComingSoon" component={ComingSoonScreen} />
-        </Root.Group>
-      ) : (
+      {area.kind === 'loading' ? (
+        <Root.Screen name="Loading" component={BrandSplashScreen} />
+      ) : area.kind === 'misconfigured' ? (
+        <Root.Screen name="ConfigError" component={ConfigErrorScreen} />
+      ) : area.kind === 'signedOut' ? (
         <Root.Group>
           <Root.Screen name="Onboarding" component={OnboardingNavigator} />
           <Root.Screen name="AuthCallback" component={AuthCallbackScreen} />
+        </Root.Group>
+      ) : area.kind === 'accountError' ? (
+        <Root.Screen name="AccountError" component={AccountErrorScreen} />
+      ) : area.kind === 'setup' ? (
+        <Root.Screen name="Setup">
+          {() => (
+            <SetupNavigator
+              initialRouteName={area.resumeAt === 'profile' ? 'ProfileSetup' : 'PaymentSetup'}
+            />
+          )}
+        </Root.Screen>
+      ) : (
+        <Root.Group>
+          <Root.Screen name="Main" component={MainTabs} />
+          <Root.Screen name="ComingSoon" component={ComingSoonScreen} />
         </Root.Group>
       )}
     </Root.Navigator>

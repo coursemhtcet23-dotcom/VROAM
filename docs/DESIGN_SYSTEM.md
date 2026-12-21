@@ -28,19 +28,23 @@ Components are presentational: they take pre-formatted strings (dates, capacity 
 
 ## Navigation (`src/navigation`)
 
-- **Signed out:** `Onboarding` stack (`Splash` → `SignIn`) and `AuthCallback`.
+- **Loading:** brand splash while the session restores. **Signed out:** `Onboarding` stack (`SignIn` → `SignInFailed`) and `AuthCallback`. **Setup:** `ProfileSetup` → `PaymentSetup` → `CommunitiesHandoff` → `SetupComplete`.
 - **Signed in:** `Main` tabs **Home / Rides / Profile** (the Figma bottom navigation has no Chats tab, so none is added) and an internal `ComingSoon` placeholder route.
 - The two areas are separate screen groups, so signed-in routes don't exist while signed out, and Android back can't return to onboarding after sign-in. Tab back behaviour returns to Home first.
-- Deep links: scheme `vroam` (plus Expo Go's `exp://…/--/` prefix). Paths: `welcome`, `sign-in`, `auth/callback`, `home`, `rides`, `profile`. `vroam://auth/callback` is reserved for the Supabase OAuth redirect; **Task 02** implements the session exchange. In this task the route only explains that sign-in isn't available.
-- The app always starts signed out. For layout review only, a development build with `EXPO_PUBLIC_NAV_PREVIEW=signedIn` opens the empty signed-in tabs. It creates no user, token, or data and is ignored in production builds.
+- Deep links: scheme `vroam` (plus Expo Go's `exp://…/--/` prefix). Paths: `sign-in`, `auth/callback`, `home`, `rides`, `profile`. `vroam://auth/callback?code=…` is the Supabase OAuth redirect; the `AuthCallback` route exchanges the code (Task 02).
+- Since Task 02 the area is chosen from the real Supabase session and onboarding state: loading (splash) → signed out (sign-in) → profile setup → main tabs. See [AUTH_SETUP.md](AUTH_SETUP.md).
 
 ## Deviations from Figma (intentional)
 
 | Area                     | Figma                                           | Implementation and reason                                                                                                       |
 | ------------------------ | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | Status bar               | Drawn inside each frame                         | Real OS status bar and safe-area insets                                                                                         |
-| Splash                   | Static frame                                    | Auto-advances to sign-in after 1.5 s; native splash uses the same pin on `#352C94`                                              |
-| Sign-in                  | Active "Continue with Google", back arrow       | Button disabled with an explanatory note until Task 02; no back arrow because the splash is replaced                            |
+| Sign-in                  | Back arrow                                      | No back arrow: sign-in is the first signed-out screen                                                                           |
+| Splash                   | Static frame                                    | Shown while the stored session restores (with a spinner), not on a timer                                                        |
+| UPI setup (2:14)         | "Verify" button and "UPI ID Verified" banner    | Omitted: only a format check exists, so nothing may claim verification. Adds "Skip for now" because UPI is optional             |
+| Profile setup (2:10)     | Camera icon on photo                            | Photo comes from Google; changing it isn’t in scope. Adds "Use a different Google account" (sign out)                           |
+| Communities (2:18)       | Community list                                  | Hand-off screen until Task 03                                                                                                   |
+| Profile (2:82)           | Stats, "•••" menu                               | Email shown under name; Sign out button with confirmation sheet. Stats need ride history (later tasks)                          |
 | Home greeting / list     | "Good Morning 👋 Dhruvesh", sample communities, bell | "Welcome to VROAM" and an empty state; no sample data. Bell (notifications, Task 10) and "See All" are omitted until they have destinations |
 | Profile                  | Avatar photo, name, stats, "•••" menu           | Placeholder avatar and "Your profile"; stats need real data. Menu rows open the Coming Soon placeholder                         |
 | Rides tab                | No dedicated frame                              | Title + empty state using the shared state pattern                                                                              |

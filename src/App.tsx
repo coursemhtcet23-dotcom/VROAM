@@ -8,12 +8,15 @@ import {
 import { DefaultTheme, NavigationContainer, type Theme } from '@react-navigation/native';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { AuthProvider, useAuth } from './features/auth/AuthProvider';
+import { createOnboardingRepository } from './features/onboarding/onboardingRepository';
+import { OnboardingProvider } from './features/onboarding/OnboardingProvider';
+import { getSupabaseClient } from './lib/supabase';
 import { linking } from './navigation/linking';
 import { RootNavigator } from './navigation/RootNavigator';
-import { resolveNavigationPreview } from './navigation/session';
 import { colors } from './theme';
 
 void SplashScreen.preventAutoHideAsync();
@@ -30,9 +33,23 @@ const navigationTheme: Theme = {
   },
 };
 
-// Auth is not implemented yet (Task 02): the app always starts signed out, except for the
-// development-only layout preview documented in .env.example.
-const sessionStatus = resolveNavigationPreview(process.env.EXPO_PUBLIC_NAV_PREVIEW, __DEV__);
+/** Connects onboarding data to the current Supabase user. */
+function SessionScopedOnboarding({ children }: { children: ReactNode }) {
+  const { state } = useAuth();
+  const userId = state.status === 'signedIn' ? state.session.user.id : null;
+  const signedIn = state.status === 'signedIn';
+  // A session only exists when the client was created successfully, so this cannot throw here.
+  const repository = useMemo(
+    () => (signedIn ? createOnboardingRepository(getSupabaseClient()) : null),
+    [signedIn],
+  );
+
+  return (
+    <OnboardingProvider userId={repository ? userId : null} repository={repository}>
+      {children}
+    </OnboardingProvider>
+  );
+}
 
 export default function App() {
   const [fontsLoaded, fontError] = useFonts({
@@ -59,9 +76,13 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <NavigationContainer linking={linking} theme={navigationTheme}>
-        <RootNavigator sessionStatus={sessionStatus} />
-      </NavigationContainer>
+      <AuthProvider getClient={getSupabaseClient}>
+        <SessionScopedOnboarding>
+          <NavigationContainer linking={linking} theme={navigationTheme}>
+            <RootNavigator />
+          </NavigationContainer>
+        </SessionScopedOnboarding>
+      </AuthProvider>
       <StatusBar style="dark" />
     </SafeAreaProvider>
   );
