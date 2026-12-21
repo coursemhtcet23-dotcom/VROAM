@@ -9,6 +9,7 @@ export { CommunitySelectRow } from './CommunitySelectRow';
 export { ConfirmationSheet } from './ConfirmationSheet';
 export { Divider } from './Divider';
 export { ListRow, type IconName } from './ListRow';
+export { MemberRow } from './MemberRow';
 export { InfoPanel } from './InfoPanel';
 export { LoadingState } from './LoadingState';
 export { PickerField } from './PickerField';

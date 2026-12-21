@@ -15,6 +15,14 @@ import {
   type RideRequest,
 } from './joinRequests';
 import { dayWindow, normalizedSearch, type RideFilters } from './rideFilters';
+import {
+  isRideMemberStatus,
+  parseLobbyMember,
+  parseMyRideMembership,
+  type LobbyMember,
+  type MyRideMembership,
+  type RideMemberStatus,
+} from './rideLifecycle';
 import type { StoredRideType } from './rideSummary';
 
 export type RideStatus =
@@ -113,6 +121,11 @@ export type RideErrorKind =
   | 'alreadyDecided'
   | 'ineligible'
   | 'requestNotFound'
+  | 'rideStarted'
+  | 'creatorSeat'
+  | 'notRider'
+  | 'riderLeft'
+  | 'removed'
   | 'offline'
   | 'sessionExpired'
   | 'profileMissing'
@@ -149,6 +162,12 @@ const messages: Record<RideErrorKind, string> = {
   alreadyDecided: 'This request already has a different outcome.',
   ineligible: 'This rider is no longer a member of any community the ride is shared with.',
   requestNotFound: 'This request couldn’t be found.',
+  rideStarted:
+    'This ride has already started, ended or been cancelled, so that isn’t possible now.',
+  creatorSeat: 'As the creator you can’t leave or remove yourself. Cancel the ride instead.',
+  notRider: 'You’re not a rider on this ride.',
+  riderLeft: 'This rider already left the ride.',
+  removed: 'The host removed you from this ride, so you can’t request it again.',
   offline: 'You seem to be offline. Check your connection and try again.',
   sessionExpired: 'Your session has expired. Please sign in again.',
   profileMissing: 'Finish setting up your profile before posting a ride.',
@@ -156,7 +175,10 @@ const messages: Record<RideErrorKind, string> = {
   unknown: 'Something went wrong. Please try again.',
 };
 
-/** Error codes raised by changelogs 005 (creation), 006 (discovery) and 007 (join requests). */
+/**
+ * Error codes raised by changelogs 005 (creation), 006 (discovery), 007 (join requests) and
+ * 008 (lifecycle).
+ */
 const rideCodes: Record<string, RideErrorKind> = {
   VRR01: 'route',
   VRR02: 'departure',
@@ -178,6 +200,11 @@ const rideCodes: Record<string, RideErrorKind> = {
   VRQ08: 'alreadyDecided',
   VRQ09: 'ineligible',
   VRQ10: 'requestNotFound',
+  VRQ11: 'removed',
+  VRL01: 'rideStarted',
+  VRL02: 'creatorSeat',
+  VRL03: 'notRider',
+  VRL04: 'riderLeft',
 };
 
 /** Exported for tests. */
@@ -372,12 +399,24 @@ export interface RidesRepository {
   listRideRequests(rideId: string): Promise<RideResult<RideRequest[]>>;
   /** The caller's latest request on the ride, or null if they never requested it. */
   getMyJoinRequest(rideId: string): Promise<RideResult<MyJoinRequest | null>>;
+  /** Creator only: open or locked → in_progress. Retrying an earlier start resolves again. */
+  startRide(rideId: string): Promise<RideResult<'in_progress'>>;
+  /** Rider only, before start. Resolves with the caller's persisted seat status. */
+  leaveRide(rideId: string): Promise<RideResult<RideMemberStatus>>;
+  /** Creator only, before start. */
+  removeRideMember(memberId: string): Promise<RideResult<'removed'>>;
+  /** Creator only, while open or locked. */
+  cancelRide(rideId: string): Promise<RideResult<'cancelled'>>;
+  /** Creator only: active members, creator first. */
+  listRideMembers(rideId: string): Promise<RideResult<LobbyMember[]>>;
+  /** The caller's own latest seat on the ride (any status), or null if they never had one. */
+  getMyRideMembership(rideId: string): Promise<RideResult<MyRideMembership | null>>;
 }
 
 /**
  * Ride data access. All writes go through create_ride (changelog 005); discovery reads go
  * through list_community_rides/get_ride (changelog 006), which enforce visibility; join
- * requests go through the changelog 007 functions.
+ * requests go through the changelog 007 functions and lifecycle changes through changelog 008.
  */
 export function createRidesRepository(client: SupabaseClient): RidesRepository {
   return {
@@ -499,6 +538,52 @@ export function createRidesRepository(client: SupabaseClient): RidesRepository {
       if (data.length === 0) return { ok: true, data: null };
       const request = parseMyJoinRequest(data[0]);
       return request ? { ok: true, data: request } : unexpected();
+    },
+
+    async startRide(rideId) {
+      const { data, error } = await client.rpc('start_ride', { p_ride_id: rideId });
+      if (error) return fail(error);
+      return data === 'in_progress' ? { ok: true, data } : unexpected();
+    },
+
+    async leaveRide(rideId) {
+      const { data, error } = await client.rpc('leave_ride', { p_ride_id: rideId });
+      if (error) return fail(error);
+      return isRideMemberStatus(data) ? { ok: true, data } : unexpected();
+    },
+
+    async removeRideMember(memberId) {
+      const { data, error } = await client.rpc('remove_ride_member', { p_member_id: memberId });
+      if (error) return fail(error);
+      return data === 'removed' ? { ok: true, data } : unexpected();
+    },
+
+    async cancelRide(rideId) {
+      const { data, error } = await client.rpc('cancel_ride', { p_ride_id: rideId });
+      if (error) return fail(error);
+      return data === 'cancelled' ? { ok: true, data } : unexpected();
+    },
+
+    async listRideMembers(rideId) {
+      const { data, error } = await client.rpc('list_ride_members', { p_ride_id: rideId });
+      if (error) return fail(error);
+      if (!Array.isArray(data)) return unexpected();
+      const members: LobbyMember[] = [];
+      for (const row of data) {
+        const member = parseLobbyMember(row);
+        if (!member) return unexpected();
+        members.push(member);
+      }
+      return { ok: true, data: members };
+    },
+
+    async getMyRideMembership(rideId) {
+      const { data, error } = await client.rpc('get_my_ride_membership', { p_ride_id: rideId });
+      if (error) return fail(error);
+      if (!Array.isArray(data) || data.length > 1) return unexpected();
+      if (data.length === 0) return { ok: true, data: null };
+      const membership = parseMyRideMembership(data[0]);
+      return membership ? { ok: true, data: membership } : unexpected();
     },
   };
 }

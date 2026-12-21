@@ -1,6 +1,6 @@
 // Real-PostgreSQL checks that PGlite (single connection) cannot do: concurrent last-seat
-// acceptances and concurrent duplicate requests (Task 06), plus the full changelog round trip
-// on a real server. Run with `npm run test:db:pg`.
+// acceptances and concurrent duplicate requests (Task 06), start racing acceptance and leave
+// racing acceptance (Task 07), plus the full changelog round trip on a real server. Run with `npm run test:db:pg`.
 //
 // Uses locally installed PostgreSQL binaries (initdb, pg_ctl, psql; found on PATH or in
 // PG_BIN) to create a throwaway cluster in the OS temp directory on a free localhost port,
@@ -236,5 +236,116 @@ describe('real PostgreSQL (disposable cluster)', { skip: binDir ? false : 'Postg
       sql(`SELECT count(*) FROM public.ride_requests WHERE ride_id = '${ride}' AND user_id = '${riders[5]}'`),
       ['1'],
     );
+  });
+  const rideState = (ride) =>
+    sql(`SELECT status || '|' || (started_at IS NOT NULL) FROM public.rides WHERE id = '${ride}'`)[0];
+
+  it('an acceptance waiting behind an early start finds the ride started and the request closed', async () => {
+    const { ride, requests } = rideWithRequests(4, [riders[0]]);
+    const starting = session(asUser(ids.cara, `SELECT public.start_ride('${ride}');\nSELECT pg_sleep(1.5);`));
+    await sleep(400); // start now holds the ride row lock
+    const accept = await session(
+      asUser(ids.cara, `SELECT public.respond_to_join_request('${requests[0]}', true);`),
+    );
+    const started = await starting;
+
+    assert.equal(started.code, 0, started.stderr);
+    assert.notEqual(accept.code, 0);
+    assert.match(accept.stderr, /VRQ03/);
+    assert.ok(accept.ms >= 900, `acceptance should have waited, took ${accept.ms} ms`);
+    assert.equal(rideState(ride), 'in_progress|true');
+    assert.equal(activeMembers(ride), 1);
+    assert.deepEqual(sql(`SELECT status FROM public.ride_requests WHERE id = '${requests[0]}'`), ['cancelled']);
+  });
+
+  it('a start waiting behind an acceptance keeps the new rider and starts with them', async () => {
+    const { ride, requests } = rideWithRequests(4, [riders[0]]);
+    const accepting = session(
+      asUser(ids.cara, `SELECT public.respond_to_join_request('${requests[0]}', true);\nSELECT pg_sleep(1.5);`),
+    );
+    await sleep(400);
+    const started = await session(asUser(ids.cara, `SELECT public.start_ride('${ride}');`));
+    const accepted = await accepting;
+
+    assert.equal(accepted.code, 0, accepted.stderr);
+    assert.equal(started.code, 0, started.stderr);
+    assert.ok(started.ms >= 900, `start should have waited, took ${started.ms} ms`);
+    assert.equal(rideState(ride), 'in_progress|true');
+    assert.equal(activeMembers(ride), 2);
+    assert.deepEqual(
+      sql(`SELECT count(*) FROM public.notifications WHERE type = 'ride_started' AND entity_id = '${ride}'`),
+      ['1'],
+    );
+  });
+
+  it('simultaneous start and acceptances: every rider joined before start, nothing accepted after', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const { ride, requests } = rideWithRequests(4, riders.slice(0, 3));
+      const results = await Promise.all([
+        session(asUser(ids.cara, `SELECT public.start_ride('${ride}');`)),
+        ...requests.map((request) =>
+          session(asUser(ids.cara, `SELECT public.respond_to_join_request('${request}', true);`)),
+        ),
+      ]);
+      const [start, ...accepts] = results;
+      assert.equal(start.code, 0, start.stderr);
+      for (const a of accepts) if (a.code !== 0) assert.match(a.stderr, /VRQ03/);
+      const accepted = accepts.filter((a) => a.code === 0).length;
+
+      assert.equal(rideState(ride), 'in_progress|true');
+      assert.equal(activeMembers(ride), 1 + accepted);
+      // Every accepted rider joined no later than the start; every other request was closed.
+      assert.deepEqual(
+        sql(`SELECT count(*) FROM public.ride_members m JOIN public.rides r ON r.id = m.ride_id
+             WHERE m.ride_id = '${ride}' AND m.joined_at > r.started_at`),
+        ['0'],
+      );
+      assert.deepEqual(
+        sql(`SELECT count(*) FROM public.ride_requests WHERE ride_id = '${ride}' AND status = 'accepted'`),
+        [String(accepted)],
+      );
+      assert.deepEqual(
+        sql(`SELECT count(*) FROM public.ride_requests WHERE ride_id = '${ride}' AND status NOT IN ('accepted', 'cancelled')`),
+        ['0'],
+      );
+    }
+  });
+
+  it('a start waiting behind a cancellation is refused and the ride stays cancelled', async () => {
+    const { ride } = rideWithRequests(4, [riders[0]]);
+    const cancelling = session(asUser(ids.cara, `SELECT public.cancel_ride('${ride}');\nSELECT pg_sleep(1.5);`));
+    await sleep(400);
+    const started = await session(asUser(ids.cara, `SELECT public.start_ride('${ride}');`));
+    const cancelled = await cancelling;
+
+    assert.equal(cancelled.code, 0, cancelled.stderr);
+    assert.notEqual(started.code, 0);
+    assert.match(started.stderr, /VRL01/);
+    assert.equal(rideState(ride), 'cancelled|false');
+    assert.deepEqual(
+      sql(`SELECT count(*) FROM public.notifications WHERE type = 'ride_started' AND entity_id = '${ride}'`),
+      ['0'],
+    );
+  });
+
+  it('a rider leaving a locked ride while the creator accepts the waiting request never overbooks', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const { ride, requests } = rideWithRequests(2, [riders[0], riders[1]]);
+      sql(asUser(ids.cara, `SELECT public.respond_to_join_request('${requests[0]}', true);`));
+      assert.equal(rideState(ride), 'locked|false');
+      const [left, accept] = await Promise.all([
+        session(asUser(riders[0], `SELECT public.leave_ride('${ride}');`)),
+        session(asUser(ids.cara, `SELECT public.respond_to_join_request('${requests[1]}', true);`)),
+      ]);
+      assert.equal(left.code, 0, left.stderr);
+      if (accept.code === 0) {
+        // The leave went first and reopened the seat; the acceptance filled and re-locked it.
+        assert.equal(rideState(ride), 'locked|false');
+      } else {
+        assert.match(accept.stderr, /VRQ06/);
+        assert.equal(rideState(ride), 'open|false');
+      }
+      assert.ok(activeMembers(ride) <= 2);
+    }
   });
 });

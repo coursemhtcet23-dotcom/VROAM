@@ -19,8 +19,8 @@ import {
   REQUEST_LABEL_MAX,
   validateJoinLabels,
   type JoinLabelErrors,
-  type MyJoinRequest,
 } from '../../features/rides/joinRequests';
+import { seatState, type SeatState } from '../../features/rides/rideLifecycle';
 import { newRequestKey } from '../../features/rides/requestKey';
 import type { RideAvailability, RideDetail, RideError } from '../../features/rides/ridesRepository';
 import {
@@ -43,11 +43,8 @@ const availabilityCopy: Record<
 > = {
   full: { pill: 'Full', tone: 'brand', reason: 'Every seat on this ride is taken.' },
   departed: { pill: 'Departed', tone: 'danger', reason: 'This ride has already left.' },
-  locked: {
-    pill: 'Locked',
-    tone: 'brand',
-    reason: 'The host has locked this ride, so it isn’t taking new riders.',
-  },
+  // locked: every seat is taken and the ride hasn't started (Task 07).
+  locked: { pill: 'Full', tone: 'brand', reason: 'Every seat on this ride is taken.' },
   in_progress: { pill: 'In progress', tone: 'brand', reason: 'This ride has already started.' },
   awaiting_settlement: {
     pill: 'Settling up',
@@ -58,16 +55,16 @@ const availabilityCopy: Record<
   cancelled: { pill: 'Cancelled', tone: 'danger', reason: 'The host cancelled this ride.' },
 };
 
-const seatCopy: Record<MyJoinRequest['status'], string> = {
+const seatCopy: Partial<Record<SeatState, string>> = {
   pending: 'Awaiting approval',
   accepted: 'Confirmed',
-  rejected: 'Not reserved',
-  cancelled: 'Not reserved',
+  removed: 'Removed by the host',
 };
 
-/** A request still shapes this screen unless it was withdrawn (the user may request again). */
-const activeRequest = (request: MyJoinRequest | null) =>
-  request && request.status !== 'cancelled' ? request : null;
+/** Seat states in which the user may (again) ask to join, if the ride is joinable. */
+const canAskFrom: readonly SeatState[] = ['none', 'withdrawn', 'left'];
+/** Seat states with a persisted outcome screen to open. */
+const seatOutcomes: readonly SeatState[] = ['accepted', 'removed', 'rideCancelled', 'left'];
 
 /**
  * Ride details (Figma 14:29), from a community feed, history or a deep link. get_ride only
@@ -93,9 +90,16 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
     navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Main', { screen: 'Home' });
 
   const ride = state.status === 'ready' && state.ride.ok ? state.ride.data : null;
-  const myRequest =
-    state.status === 'ready' && state.request.ok ? activeRequest(state.request.data) : null;
-  const canRequest = Boolean(ride?.joinable) && !myRequest;
+  const seat: SeatState =
+    state.status === 'ready' && state.request.ok && state.membership.ok
+      ? seatState(ride?.status ?? null, state.request.data, state.membership.data)
+      : 'none';
+  const canRequest =
+    Boolean(ride?.joinable) &&
+    state.status === 'ready' &&
+    state.request.ok &&
+    state.membership.ok &&
+    canAskFrom.includes(seat);
   // The pickup and drop-off start as the ride's own route until the user edits them.
   const pickup = origin ?? ride?.origin ?? '';
   const dropOff = destination ?? ride?.destination ?? '';
@@ -139,19 +143,26 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
   };
 
   const footer = !ride ? undefined : ride.viewerRole === 'creator' ? (
-    <Button
-      label="Manage join requests"
-      onPress={() => navigation.navigate('RideRequests', { rideId: ride.id })}
-    />
+    <View style={styles.actions}>
+      <Button
+        label="Open ride lobby"
+        onPress={() => navigation.navigate('RideLobby', { rideId: ride.id })}
+      />
+      <Button
+        label="Manage join requests"
+        variant="secondary"
+        onPress={() => navigation.navigate('RideRequests', { rideId: ride.id })}
+      />
+    </View>
   ) : canRequest ? (
     <View style={styles.actions}>
       <Button label="Request to join" onPress={() => void submit()} loading={submitting} />
       <Button label="Back to rides" variant="secondary" onPress={() => backToRides(navigation)} />
     </View>
-  ) : myRequest && ride.viewerRole === 'community' ? (
+  ) : !canAskFrom.includes(seat) || seat === 'left' ? (
     <View style={styles.actions}>
       <Button
-        label="View your request"
+        label={seatOutcomes.includes(seat) ? 'View your seat' : 'View your request'}
         onPress={() => navigation.navigate('JoinRequest', { rideId: ride.id })}
       />
       <Button label="Back to rides" variant="secondary" onPress={() => backToRides(navigation)} />
@@ -187,7 +198,7 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
           <SummaryCard
             title="Ride details"
             testID="ride-detail-summary"
-            rows={detailRows(state.ride.data, myRequest)}
+            rows={detailRows(state.ride.data, seat)}
           />
           {canRequest ? (
             <View style={styles.form}>
@@ -224,14 +235,21 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
               testID="join-request-error"
             />
           ) : null}
-          {!state.request.ok && state.ride.data.viewerRole === 'community' ? (
+          {state.ride.data.viewerRole !== 'creator' &&
+          (!state.request.ok || !state.membership.ok) ? (
             <InfoPanel
               tone="danger"
               title="Couldn’t check your request"
-              message={state.request.error.message}
+              message={
+                !state.request.ok
+                  ? state.request.error.message
+                  : !state.membership.ok
+                    ? state.membership.error.message
+                    : ''
+              }
             />
           ) : null}
-          <RideGuidance ride={state.ride.data} request={myRequest} />
+          <RideGuidance ride={state.ride.data} seat={seat} />
         </>
       )}
     </Screen>
@@ -263,7 +281,7 @@ function RideHeading({ ride }: { ride: RideDetail }) {
   );
 }
 
-function detailRows(ride: RideDetail, request: MyJoinRequest | null) {
+function detailRows(ride: RideDetail, seat: SeatState) {
   return [
     ...(ride.audienceNames.length > 0
       ? [
@@ -277,12 +295,12 @@ function detailRows(ride: RideDetail, request: MyJoinRequest | null) {
     ...(ride.meetingPoint ? [{ label: 'Meeting point', value: ride.meetingPoint }] : []),
     ...(ride.notes ? [{ label: 'Note', value: ride.notes }] : []),
     ...(ride.viewerRole === 'community'
-      ? [{ label: 'Your seat', value: request ? seatCopy[request.status] : 'Not reserved' }]
+      ? [{ label: 'Your seat', value: seatCopy[seat] ?? 'Not reserved' }]
       : []),
   ];
 }
 
-function RideGuidance({ ride, request }: { ride: RideDetail; request: MyJoinRequest | null }) {
+function RideGuidance({ ride, seat }: { ride: RideDetail; seat: SeatState }) {
   if (ride.viewerRole === 'creator') {
     return (
       <InfoPanel
@@ -294,7 +312,16 @@ function RideGuidance({ ride, request }: { ride: RideDetail; request: MyJoinRequ
   if (ride.viewerRole === 'rider') {
     return <InfoPanel title="You’re riding" message="You’ve been accepted on this ride." />;
   }
-  if (request?.status === 'pending') {
+  if (seat === 'removed') {
+    return (
+      <InfoPanel
+        tone="danger"
+        title="Removed from this ride"
+        message="The host removed you before the ride started, so you can’t request it again. You won’t be charged."
+      />
+    );
+  }
+  if (seat === 'pending') {
     return (
       <InfoPanel
         title="Request sent"
@@ -302,7 +329,7 @@ function RideGuidance({ ride, request }: { ride: RideDetail; request: MyJoinRequ
       />
     );
   }
-  if (request?.status === 'rejected') {
+  if (seat === 'rejected') {
     return (
       <InfoPanel
         tone="danger"

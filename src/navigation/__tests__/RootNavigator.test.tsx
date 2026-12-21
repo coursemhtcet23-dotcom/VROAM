@@ -7,7 +7,9 @@ import { community, fakeCommunitiesRepository } from '../../../jest/communityFix
 import {
   fakeRidesRepository,
   feedRide,
+  lobbyMember,
   myJoinRequest,
+  myRideMembership,
   rideDetail,
   rideRequest,
 } from '../../../jest/rideFixtures';
@@ -794,7 +796,8 @@ describe('RootNavigator', () => {
     it.each([
       ['full', 'Full', 'Every seat on this ride is taken.'],
       ['cancelled', 'Cancelled', 'The host cancelled this ride.'],
-      ['locked', 'Locked', 'The host has locked this ride, so it isn’t taking new riders.'],
+      // locked = every seat taken before start (Task 07).
+      ['locked', 'Full', 'Every seat on this ride is taken.'],
       ['departed', 'Departed', 'This ride has already left.'],
     ] as const)('shows a %s ride as not joinable', async (availability, pill, reason) => {
       const rides = fakeRidesRepository({
@@ -977,7 +980,11 @@ describe('RootNavigator', () => {
         const user = await openRide(rides);
 
         expect(screen.queryByRole('button', { name: 'Request to join' })).toBeNull();
-        await user.press(await screen.findByRole('button', { name: 'View your request' }));
+        await user.press(
+          await screen.findByRole('button', {
+            name: status === 'accepted' ? 'View your seat' : 'View your request',
+          }),
+        );
         expect(await screen.findByTestId(testID)).toBeOnTheScreen();
         expect(screen.getByText(title)).toBeOnTheScreen();
         if (status === 'accepted') {
@@ -1069,6 +1076,210 @@ describe('RootNavigator', () => {
         rides.listRideRequests.mockResolvedValue({ ok: true, data: [] });
         await openInbox(rides);
         expect(await screen.findByText('No pending requests')).toBeOnTheScreen();
+      });
+    });
+
+    describe('creator lobby', () => {
+      const lobbyFake = () => {
+        let detail = rideDetail({
+          isCreator: true,
+          viewerRole: 'creator',
+          joinable: false,
+          filledSeats: 2,
+        });
+        let members = [
+          lobbyMember({ id: 'm-c', name: 'Dhruv Shah', isCreator: true, origin: 'Borivali West' }),
+          lobbyMember({ id: 'm-a', name: 'Akanksha Iyer' }),
+        ];
+        const rides = fakeRidesRepository({
+          listCommunityRides: jest.fn().mockResolvedValue(page([feedRide({ isCreator: true })])),
+          getRide: jest.fn().mockImplementation(async () => ({ ok: true, data: detail })),
+          listRideMembers: jest.fn().mockImplementation(async () => ({ ok: true, data: members })),
+          startRide: jest.fn().mockImplementation(async () => {
+            detail = { ...detail, status: 'in_progress', availability: 'in_progress' };
+            return { ok: true, data: 'in_progress' };
+          }),
+          removeRideMember: jest.fn().mockImplementation(async (id: string) => {
+            members = members.filter((m) => m.id !== id);
+            detail = { ...detail, filledSeats: detail.filledSeats - 1 };
+            return { ok: true, data: 'removed' };
+          }),
+          cancelRide: jest.fn().mockImplementation(async () => {
+            detail = { ...detail, status: 'cancelled', availability: 'cancelled' };
+            return { ok: true, data: 'cancelled' };
+          }),
+        });
+        return rides;
+      };
+
+      const openLobby = async (rides: jest.Mocked<RidesRepository>) => {
+        const user = await openFeed(rides);
+        await user.press(await screen.findByText('Dhruv Shah · Your ride'));
+        await user.press(await screen.findByRole('button', { name: 'Open ride lobby' }));
+        expect(await screen.findByTestId('ride-lobby-screen')).toBeOnTheScreen();
+        return user;
+      };
+
+      it('shows members, the creator label and capacity, and starts the ride early', async () => {
+        const rides = lobbyFake();
+        const user = await openLobby(rides);
+
+        expect(await screen.findByLabelText('Dhruv Shah, creator')).toBeOnTheScreen();
+        expect(screen.getByText('Akanksha Iyer')).toBeOnTheScreen();
+        expect(screen.getAllByText('2 of 4 filled · 2 left').length).toBeGreaterThanOrEqual(1);
+        expect(screen.getByText('The creator counts as one person.')).toBeOnTheScreen();
+        expect(screen.queryByRole('button', { name: 'Remove Dhruv Shah' })).toBeNull();
+
+        await user.press(screen.getByRole('button', { name: 'Start Ride Now' }));
+        expect(await screen.findByText('Start this ride with\n2 people?')).toBeOnTheScreen();
+        expect(screen.getByText(/The 2 remaining seats will close/)).toBeOnTheScreen();
+        await user.press(screen.getByRole('button', { name: 'Yes, Start Ride' }));
+
+        expect(await screen.findByTestId('ride-lobby-state')).toBeOnTheScreen();
+        expect(screen.getByText('Ride started')).toBeOnTheScreen();
+        expect(rides.startRide).toHaveBeenCalledWith('ride-1');
+        expect(rides.startRide).toHaveBeenCalledTimes(1);
+        expect(screen.queryByRole('button', { name: 'Start Ride Now' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Remove Akanksha Iyer' })).toBeNull();
+      });
+
+      it('removes a rider only after confirmation', async () => {
+        const rides = lobbyFake();
+        const user = await openLobby(rides);
+
+        await user.press(await screen.findByRole('button', { name: 'Remove Akanksha Iyer' }));
+        expect(await screen.findByText('Remove Akanksha Iyer?')).toBeOnTheScreen();
+        expect(screen.getByText(/Akanksha will see that they were removed/)).toBeOnTheScreen();
+        expect(screen.getByLabelText('Capacity: 1 of 4 filled · 3 left')).toBeOnTheScreen();
+        expect(screen.getByLabelText('Fare split: Akanksha won’t be included')).toBeOnTheScreen();
+        expect(rides.removeRideMember).not.toHaveBeenCalled();
+        await user.press(screen.getByRole('button', { name: 'Remove rider' }));
+
+        expect(await screen.findByTestId('ride-lobby-screen')).toBeOnTheScreen();
+        expect(rides.removeRideMember).toHaveBeenCalledWith('m-a');
+        expect(await screen.findAllByText('1 of 4 filled · 3 left')).not.toHaveLength(0);
+        expect(screen.queryByText('Akanksha Iyer')).toBeNull();
+      });
+
+      it('cancels the ride before start', async () => {
+        const rides = lobbyFake();
+        const user = await openLobby(rides);
+
+        await user.press(await screen.findByRole('button', { name: 'Cancel ride' }));
+        expect(await screen.findByText('Cancel this ride?')).toBeOnTheScreen();
+        expect(screen.getByLabelText('Capacity: 2 of 4 filled · 2 left')).toBeOnTheScreen();
+        await user.press(screen.getByRole('button', { name: 'Cancel ride' }));
+
+        expect(await screen.findByText('Ride cancelled')).toBeOnTheScreen();
+        expect(rides.cancelRide).toHaveBeenCalledWith('ride-1');
+        expect(screen.queryByRole('button', { name: 'Start Ride Now' })).toBeNull();
+      });
+
+      it('explains a refused start and keeps the lobby unchanged', async () => {
+        const rides = lobbyFake();
+        rides.startRide.mockResolvedValueOnce({
+          ok: false,
+          error: { kind: 'rideStarted', message: 'This ride has already started.' },
+        });
+        const user = await openLobby(rides);
+        await user.press(await screen.findByRole('button', { name: 'Start Ride Now' }));
+        await user.press(await screen.findByRole('button', { name: 'Yes, Start Ride' }));
+        expect(await screen.findByText('Ride not started')).toBeOnTheScreen();
+        expect(screen.getByText('This ride has already started.')).toBeOnTheScreen();
+      });
+    });
+
+    describe('rider lifecycle', () => {
+      const riderFake = ({
+        membership = myRideMembership(),
+        detail = rideDetail({ viewerRole: 'rider', joinable: false, filledSeats: 2 }),
+      } = {}) => {
+        let seat = membership;
+        let ride = detail;
+        return fakeRidesRepository({
+          listCommunityRides: jest.fn().mockResolvedValue(page([feedRide()])),
+          getRide: jest.fn().mockImplementation(async () => ({ ok: true, data: ride })),
+          getMyJoinRequest: jest
+            .fn()
+            .mockResolvedValue({ ok: true, data: myJoinRequest({ status: 'accepted' }) }),
+          getMyRideMembership: jest.fn().mockImplementation(async () => ({ ok: true, data: seat })),
+          leaveRide: jest.fn().mockImplementation(async () => {
+            seat = { ...seat, status: 'cancelled', leftAt: new Date() };
+            ride = { ...ride, viewerRole: 'community', joinable: true, filledSeats: 1 };
+            return { ok: true, data: 'cancelled' };
+          }),
+        });
+      };
+
+      const openRide = async (rides: jest.Mocked<RidesRepository>) => {
+        const user = await openFeed(rides);
+        await user.press(await screen.findByText('Dhruv Shah'));
+        expect(await screen.findByTestId('ride-detail-screen')).toBeOnTheScreen();
+        return user;
+      };
+
+      it('lets an accepted rider leave before start after confirming', async () => {
+        const rides = riderFake();
+        const user = await openRide(rides);
+
+        await user.press(await screen.findByRole('button', { name: 'View your seat' }));
+        expect(await screen.findByTestId('join-outcome-accepted')).toBeOnTheScreen();
+        await user.press(screen.getByRole('button', { name: 'Leave ride' }));
+        expect(await screen.findByText('Leave this ride?')).toBeOnTheScreen();
+        expect(screen.getByLabelText('Pickup: Kandivali West')).toBeOnTheScreen();
+        expect(screen.getByLabelText('Capacity after: 1 of 4 filled · 3 left')).toBeOnTheScreen();
+        expect(rides.leaveRide).not.toHaveBeenCalled();
+        await user.press(screen.getByRole('button', { name: 'Leave ride' }));
+
+        expect(await screen.findByTestId('join-outcome-left')).toBeOnTheScreen();
+        expect(rides.leaveRide).toHaveBeenCalledWith('ride-1');
+      });
+
+      it('offers no leave action once the ride has started', async () => {
+        const rides = riderFake({
+          detail: rideDetail({
+            viewerRole: 'rider',
+            joinable: false,
+            status: 'in_progress',
+            availability: 'in_progress',
+          }),
+        });
+        const user = await openRide(rides);
+        await user.press(await screen.findByRole('button', { name: 'View your seat' }));
+        expect(await screen.findByTestId('join-outcome-accepted')).toBeOnTheScreen();
+        expect(screen.queryByRole('button', { name: 'Leave ride' })).toBeNull();
+      });
+
+      it('shows a removed rider what happened and no way to request again', async () => {
+        const rides = riderFake({
+          membership: myRideMembership({ status: 'removed', leftAt: new Date() }),
+          detail: rideDetail({ viewerRole: 'community', joinable: true }),
+        });
+        const user = await openRide(rides);
+
+        expect(await screen.findByText('Removed from this ride')).toBeOnTheScreen();
+        expect(screen.getByLabelText('Your seat: Removed by the host')).toBeOnTheScreen();
+        expect(screen.queryByRole('button', { name: 'Request to join' })).toBeNull();
+        await user.press(screen.getByRole('button', { name: 'View your seat' }));
+        expect(await screen.findByTestId('join-outcome-removed')).toBeOnTheScreen();
+        expect(screen.getByText('You’re no longer on this ride')).toBeOnTheScreen();
+      });
+
+      it('shows riders that the creator cancelled the ride', async () => {
+        const rides = riderFake({
+          detail: rideDetail({
+            viewerRole: 'rider',
+            joinable: false,
+            status: 'cancelled',
+            availability: 'cancelled',
+          }),
+        });
+        const user = await openRide(rides);
+        await user.press(await screen.findByRole('button', { name: 'View your seat' }));
+        expect(await screen.findByTestId('join-outcome-ride-cancelled')).toBeOnTheScreen();
+        expect(screen.getByText('This ride won’t go ahead')).toBeOnTheScreen();
+        expect(screen.getByText(/Dhruv Shah cancelled before departure/)).toBeOnTheScreen();
+        expect(screen.getByText(/No payment is due/)).toBeOnTheScreen();
       });
     });
   });
