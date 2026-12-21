@@ -1,0 +1,95 @@
+import { latestDeparture } from './departureTime';
+
+export type RideType = 'cab' | 'auto' | 'bike';
+/** `distance` exists in the schema but is not offered until its formula is approved. */
+export type SplitMethod = 'equal' | 'distance';
+
+export const MIN_SEATS = 1;
+export const MAX_SEATS = 4;
+export const ROUTE_LABEL_MAX = 120;
+export const MEETING_POINT_MAX = 120;
+export const NOTES_MAX = 500;
+
+/** What the creator has entered so far, kept across the three steps. */
+export interface RideDraft {
+  communityIds: readonly string[];
+  /** Names of the chosen communities, for the review summary only. */
+  audienceNames: readonly string[];
+  origin: string;
+  destination: string;
+  departure: Date | null;
+  /** Total people including the creator. */
+  seats: number;
+  rideType: RideType;
+  splitMethod: SplitMethod;
+  meetingPoint: string;
+  notes: string;
+}
+
+export const emptyDraft = (): RideDraft => ({
+  communityIds: [],
+  audienceNames: [],
+  origin: '',
+  destination: '',
+  departure: null,
+  seats: MAX_SEATS,
+  rideType: 'cab',
+  splitMethod: 'equal',
+  meetingPoint: '',
+  notes: '',
+});
+
+export type DetailsField =
+  | 'origin'
+  | 'destination'
+  | 'departure'
+  | 'seats'
+  | 'rideType'
+  | 'splitMethod'
+  | 'meetingPoint'
+  | 'notes';
+
+export type DetailsErrors = Partial<Record<DetailsField, string>>;
+
+/** Client-side mirror of create_ride's checks, for field-level feedback. */
+export function validateDetails(draft: RideDraft, now: Date = new Date()): DetailsErrors {
+  const errors: DetailsErrors = {};
+  const origin = draft.origin.trim();
+  const destination = draft.destination.trim();
+
+  if (!origin) errors.origin = 'Enter where the ride starts.';
+  else if (origin.length > ROUTE_LABEL_MAX)
+    errors.origin = `Keep this under ${ROUTE_LABEL_MAX} characters.`;
+
+  if (!destination) errors.destination = 'Enter where the ride ends.';
+  else if (destination.length > ROUTE_LABEL_MAX)
+    errors.destination = `Keep this under ${ROUTE_LABEL_MAX} characters.`;
+  else if (origin && origin.toLowerCase() === destination.toLowerCase())
+    errors.destination = 'Destination must be different from the starting point.';
+
+  if (!draft.departure) errors.departure = 'Choose a departure date and time.';
+  else if (draft.departure.getTime() <= now.getTime())
+    errors.departure = 'Choose a time in the future.';
+  else if (draft.departure.getTime() > latestDeparture(now).getTime())
+    errors.departure = 'Rides can be posted up to 30 days ahead.';
+
+  if (!Number.isInteger(draft.seats) || draft.seats < MIN_SEATS || draft.seats > MAX_SEATS)
+    errors.seats = 'Choose 1 to 4 people, including you.';
+
+  if (!['cab', 'auto', 'bike'].includes(draft.rideType)) errors.rideType = 'Choose a ride type.';
+  if (draft.splitMethod !== 'equal')
+    errors.splitMethod = 'Distance-based split isn’t available yet. Choose Equal split.';
+
+  if (draft.meetingPoint.trim().length > MEETING_POINT_MAX)
+    errors.meetingPoint = `Keep this under ${MEETING_POINT_MAX} characters.`;
+  if (draft.notes.trim().length > NOTES_MAX)
+    errors.notes = `Keep this under ${NOTES_MAX} characters.`;
+
+  return errors;
+}
+
+export function validateAudience(communityIds: readonly string[]): string | null {
+  return communityIds.length === 0 ? 'Choose at least one community.' : null;
+}
+
+export const hasErrors = (errors: DetailsErrors) => Object.keys(errors).length > 0;

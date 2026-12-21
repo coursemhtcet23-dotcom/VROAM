@@ -48,7 +48,7 @@ export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
         <Button
           label="Create Ride"
           leading={<Ionicons name="add" size={18} color={colors.textOnPrimary} />}
-          onPress={() => navigation.navigate('ComingSoon', { feature: 'createRide' })}
+          onPress={() => navigation.navigate('CreateRide')}
         />
       }
     >

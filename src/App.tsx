@@ -16,6 +16,8 @@ import { createCommunitiesRepository } from './features/communities/communitiesR
 import { CommunitiesRepositoryProvider } from './features/communities/CommunitiesProvider';
 import { createOnboardingRepository } from './features/onboarding/onboardingRepository';
 import { OnboardingProvider } from './features/onboarding/OnboardingProvider';
+import { createRidesRepository } from './features/rides/ridesRepository';
+import { RidesRepositoryProvider } from './features/rides/RidesProvider';
 import { getSupabaseClient } from './lib/supabase';
 import { linking } from './navigation/linking';
 import { RootNavigator } from './navigation/RootNavigator';
@@ -35,7 +37,7 @@ const navigationTheme: Theme = {
   },
 };
 
-/** Connects onboarding and community data to the current Supabase user. */
+/** Connects onboarding, community and ride data to the current Supabase user. */
 function SessionScopedData({ children }: { children: ReactNode }) {
   const { state } = useAuth();
   const userId = state.status === 'signedIn' ? state.session.user.id : null;
@@ -47,6 +49,7 @@ function SessionScopedData({ children }: { children: ReactNode }) {
     return {
       onboarding: createOnboardingRepository(client),
       communities: createCommunitiesRepository(client),
+      rides: createRidesRepository(client),
     };
   }, [signedIn]);
 
@@ -56,7 +59,9 @@ function SessionScopedData({ children }: { children: ReactNode }) {
       repository={repositories?.onboarding ?? null}
     >
       <CommunitiesRepositoryProvider repository={repositories?.communities ?? null}>
-        {children}
+        <RidesRepositoryProvider repository={repositories?.rides ?? null}>
+          {children}
+        </RidesRepositoryProvider>
       </CommunitiesRepositoryProvider>
     </OnboardingProvider>
   );

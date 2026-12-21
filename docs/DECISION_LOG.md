@@ -1,6 +1,6 @@
 # VROAM Architecture and Decision Log
 
-Status of decisions as of Task 03 (Task 00: VROAM-2; Tasks 01–02: VROAM-3 and VROAM-4; Task 03: VROAM-5). Unresolved items are **not** implemented; gated behavior must stay disabled or feature-flagged until the product owner decides.
+Status of decisions as of Task 05 (Task 00: VROAM-2; Tasks 01–02: VROAM-3 and VROAM-4; Task 03: VROAM-5; Task 05: VROAM-7, done before Task 04). Unresolved items are **not** implemented; gated behavior must stay disabled or feature-flagged until the product owner decides.
 
 ## Approved baselines
 
@@ -20,6 +20,7 @@ Status of decisions as of Task 03 (Task 00: VROAM-2; Tasks 01–02: VROAM-3 and 
 | Auth (Task 02) | Google via Supabase Auth only (PKCE, expo-web-browser), session in expo-secure-store; see [AUTH_SETUP.md](AUTH_SETUP.md) |
 | Profile data (Task 02) | Changelog `002-auth-onboarding.sql`: owner-only RLS, column-limited grants, onboarding RPCs, UPI/phone/name checks |
 | Communities (Task 03) | Changelog `004-communities-membership.sql`: read-only RLS, membership writes only through `join_community`/`leave_community`, history in `community_membership_events`; DB tests via PGlite (`npm run test:db`) |
+| Ride creation (Task 05) | Changelog `005-ride-creation.sql`: `create_ride` (transactional, idempotent per `client_request_id`, caller is creator), dedicated `meeting_point`, rides must have an audience; native date/time picker `@react-native-community/datetimepicker` (Expo SDK pin) |
 | UI foundation (Task 01) | Inter font, tokens from Figma, shared components in `src/components`; see [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)                  |
 
 ## Environment and secrets
@@ -41,5 +42,6 @@ Per [UPI_VALIDATION.md](UPI_VALIDATION.md): UPI input gets optional, free, basic
    **Interim choices in Task 02, to confirm:** phone is **optional** at onboarding and accepted only as an Indian mobile number stored in E.164 (`+91XXXXXXXXXX`); the DB check allows any E.164 number. Change these if the product owner decides otherwise.
 7. **Profile visibility to other users**: Task 02 policies allow users to read only their own profile. Which fields community members, requesters and accepted riders may see is still open and must be added with later tasks.
 8. **Community membership rules (interim choices in Task 03, to confirm):** a `rejected` user cannot request again; a `removed` user cannot rejoin themselves; a `pending` request cannot be withdrawn by the user (only `active` memberships can be left); a pending request becomes active if the community is later made open; onboarding may be finished without joining any community. Community-specific eligibility (for example “Verify student status”) has no data model yet, so restricted rows show the generic “Admin approves requests” copy.
-5. **Distance-based split**: formula, input source, and rounding policy are not approved; do not fabricate distances.
+5. **Distance-based split**: formula, input source, and rounding policy are not approved; do not fabricate distances. Task 05 shows “Distance Based” disabled and `create_ride` refuses `distance`, so every new ride uses equal split until this is decided.
+9. **Ride creation rules (interim choices in Task 05, to confirm):** departures must be in the future and at most 30 days ahead; the meeting point and note are optional; ride types offered are Cab/Auto/Bike (the schema’s `other` is not offered); an audience may contain 1–20 communities; Women Only is not offered and `gender_preference` stays `everyone` (Figma 2:38 copy: “Women-only matching is not in the MVP”). A post retried with the same request key after the draft was edited returns the ride saved by the first attempt; the posted screen shows the saved values.
 6. Other open items remain tracked in [USER_FLOWS.md](USER_FLOWS.md#open-productdesign-decisions) and [DATABASE_DESIGN.md](DATABASE_DESIGN.md#open-decisions-before-implementation).
