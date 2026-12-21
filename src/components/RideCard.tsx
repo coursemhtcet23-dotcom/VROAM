@@ -19,6 +19,8 @@ export interface RideCardProps {
   departureLabel: string;
   /** Pre-formatted capacity copy, e.g. "1 of 4 filled · 3 left". */
   capacityLabel: string;
+  /** Optional extra line, e.g. "Equal split · Cab · NMIMS" (split, type and audience). */
+  detailLabel?: string;
   hostName: string;
   hostAvatar?: ImageSourcePropType;
   /** Optional suffix after the host name, e.g. a ride reference. */
@@ -33,6 +35,7 @@ export function RideCard({
   destination,
   departureLabel,
   capacityLabel,
+  detailLabel,
   hostName,
   hostAvatar,
   hostDetail,
@@ -40,7 +43,8 @@ export function RideCard({
   onPress,
 }: RideCardProps) {
   const host = hostDetail ? `${hostName} · ${hostDetail}` : hostName;
-  const label = `Ride from ${origin} to ${destination}, ${departureLabel}, ${capacityLabel}, hosted by ${hostName}`;
+  const detail = detailLabel ? `, ${detailLabel}` : '';
+  const label = `Ride from ${origin} to ${destination}, ${departureLabel}, ${capacityLabel}${detail}, hosted by ${hostName}`;
 
   return (
     <Pressable
@@ -64,6 +68,11 @@ export function RideCard({
         <AppText variant="subtitle" color="secondary">
           {departureLabel}
         </AppText>
+        {detailLabel ? (
+          <AppText variant="caption" color="secondary" numberOfLines={2}>
+            {detailLabel}
+          </AppText>
+        ) : null}
         <View style={styles.hostRow}>
           <Avatar size={sizes.hostAvatar} source={hostAvatar} name={hostName} />
           <AppText variant="caption" color="secondary" style={styles.route} numberOfLines={1}>

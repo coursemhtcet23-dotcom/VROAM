@@ -14,6 +14,7 @@ export { LoadingState } from './LoadingState';
 export { PickerField } from './PickerField';
 export { RideCard } from './RideCard';
 export { Screen } from './Screen';
+export { SearchField } from './SearchField';
 export { EmptyState, ErrorState, StateMessage } from './StateMessage';
 export { StatusPill, type StatusTone } from './StatusPill';
 export { SummaryCard } from './SummaryCard';

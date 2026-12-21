@@ -3,6 +3,8 @@ import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
 import { toRepositoryError } from '../onboarding/onboardingRepository';
 import { toDepartureIso } from './departureTime';
 import type { RideDraft, RideType, SplitMethod } from './rideDraft';
+import { dayWindow, normalizedSearch, type RideFilters } from './rideFilters';
+import type { StoredRideType } from './rideSummary';
 
 export type RideStatus =
   'open' | 'locked' | 'in_progress' | 'awaiting_settlement' | 'completed' | 'cancelled';
@@ -24,6 +26,61 @@ export interface MyRide {
   audienceNames: string[];
 }
 
+/** A ride in a community feed (list_community_rides, changelog 006): public fields only. */
+export interface FeedRide {
+  id: string;
+  origin: string;
+  destination: string;
+  departure: Date;
+  seatsLimit: number;
+  rideType: StoredRideType;
+  splitMethod: SplitMethod;
+  /** Active ride members, the creator included. Pending requests never count. */
+  filledSeats: number;
+  creatorName: string;
+  creatorPhotoUrl: string | null;
+  isCreator: boolean;
+  /** Audience communities the viewer belongs to (all of them for the creator). */
+  audienceNames: string[];
+}
+
+/** Keyset cursor; the departure is kept as the database sent it so no precision is lost. */
+export interface FeedCursor {
+  afterDeparture: string;
+  afterId: string;
+}
+
+export interface FeedPage {
+  rides: FeedRide[];
+  /** Null when there are no more pages. */
+  nextCursor: FeedCursor | null;
+}
+
+/** Why a ride can or can't take new riders (get_ride, changelog 006). */
+export type RideAvailability =
+  | 'open'
+  | 'full'
+  | 'departed'
+  | 'locked'
+  | 'in_progress'
+  | 'awaiting_settlement'
+  | 'completed'
+  | 'cancelled';
+
+export type RideViewerRole = 'creator' | 'rider' | 'community';
+
+/** One ride opened from the feed, history or a deep link. */
+export interface RideDetail extends FeedRide {
+  status: RideStatus;
+  notes: string | null;
+  /** Only returned to the creator and accepted riders. */
+  meetingPoint: string | null;
+  viewerRole: RideViewerRole;
+  availability: RideAvailability;
+  /** True only for a community viewer of an open, future ride with seats left. */
+  joinable: boolean;
+}
+
 export type RideErrorKind =
   | 'route'
   | 'departure'
@@ -33,6 +90,8 @@ export type RideErrorKind =
   | 'rideType'
   | 'details'
   | 'notFound'
+  | 'notMember'
+  | 'filters'
   | 'offline'
   | 'sessionExpired'
   | 'profileMissing'
@@ -57,6 +116,8 @@ const messages: Record<RideErrorKind, string> = {
   rideType: 'Choose Cab, Auto or Bike.',
   details: 'The meeting point or note is too long.',
   notFound: 'This ride couldn’t be found.',
+  notMember: 'You’re not an active member of this community, so its rides aren’t shown.',
+  filters: 'Those filters aren’t valid. Clear them and try again.',
   offline: 'You seem to be offline. Check your connection and try again.',
   sessionExpired: 'Your session has expired. Please sign in again.',
   profileMissing: 'Finish setting up your profile before posting a ride.',
@@ -64,7 +125,7 @@ const messages: Record<RideErrorKind, string> = {
   unknown: 'Something went wrong. Please try again.',
 };
 
-/** Error codes raised by changelog 005's create_ride/get_my_ride. */
+/** Error codes raised by changelog 005 (create_ride/get_my_ride) and 006 (discovery). */
 const rideCodes: Record<string, RideErrorKind> = {
   VRR01: 'route',
   VRR02: 'departure',
@@ -74,6 +135,8 @@ const rideCodes: Record<string, RideErrorKind> = {
   VRR06: 'rideType',
   VRR07: 'details',
   VRR10: 'notFound',
+  VRR11: 'notMember',
+  VRR12: 'filters',
 };
 
 /** Exported for tests. */
@@ -102,6 +165,18 @@ const unexpected = <T>(): RideResult<T> => ({
 });
 
 const rideTypes: readonly RideType[] = ['cab', 'auto', 'bike'];
+const storedRideTypes: readonly StoredRideType[] = [...rideTypes, 'other'];
+const availabilities: readonly RideAvailability[] = [
+  'open',
+  'full',
+  'departed',
+  'locked',
+  'in_progress',
+  'awaiting_settlement',
+  'completed',
+  'cancelled',
+];
+const viewerRoles: readonly RideViewerRole[] = ['creator', 'rider', 'community'];
 const splitMethods: readonly SplitMethod[] = ['equal', 'distance'];
 const statuses: readonly RideStatus[] = [
   'open',
@@ -154,6 +229,79 @@ export function parseMyRide(row: unknown): MyRide | null {
   };
 }
 
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((n) => typeof n === 'string');
+const toDate = (value: unknown) => {
+  const date = typeof value === 'string' ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date : null;
+};
+
+/** Validates one list_community_rides row. Exported for tests. */
+export function parseFeedRide(row: unknown): FeedRide | null {
+  if (typeof row !== 'object' || row === null) return null;
+  const r = row as Record<string, unknown>;
+  const filled = toCount(r.filled_seats);
+  const departure = toDate(r.departure_time);
+  if (
+    typeof r.id !== 'string' ||
+    typeof r.origin !== 'string' ||
+    typeof r.destination !== 'string' ||
+    !departure ||
+    typeof r.seats_limit !== 'number' ||
+    !isOneOf(storedRideTypes, r.ride_type) ||
+    !isOneOf(splitMethods, r.split_method) ||
+    typeof filled !== 'number' ||
+    !Number.isInteger(filled) ||
+    typeof r.creator_name !== 'string' ||
+    typeof r.is_creator !== 'boolean' ||
+    !isStringArray(r.audience_names)
+  ) {
+    return null;
+  }
+  return {
+    id: r.id,
+    origin: r.origin,
+    destination: r.destination,
+    departure,
+    seatsLimit: r.seats_limit,
+    rideType: r.ride_type,
+    splitMethod: r.split_method,
+    filledSeats: filled,
+    creatorName: r.creator_name,
+    creatorPhotoUrl: typeof r.creator_photo_url === 'string' ? r.creator_photo_url : null,
+    isCreator: r.is_creator,
+    audienceNames: r.audience_names,
+  };
+}
+
+/** Validates one get_ride row. Exported for tests. */
+export function parseRideDetail(row: unknown): RideDetail | null {
+  if (typeof row !== 'object' || row === null) return null;
+  const r = row as Record<string, unknown>;
+  const base = parseFeedRide({ ...r, is_creator: r.viewer_role === 'creator' });
+  if (
+    !base ||
+    !isOneOf(statuses, r.status) ||
+    !isOneOf(viewerRoles, r.viewer_role) ||
+    !isOneOf(availabilities, r.availability) ||
+    typeof r.joinable !== 'boolean'
+  ) {
+    return null;
+  }
+  return {
+    ...base,
+    status: r.status,
+    notes: typeof r.notes === 'string' ? r.notes : null,
+    meetingPoint: typeof r.meeting_point === 'string' ? r.meeting_point : null,
+    viewerRole: r.viewer_role,
+    availability: r.availability,
+    joinable: r.joinable,
+  };
+}
+
+/** Rides per feed page; a full page means there may be more. */
+export const FEED_PAGE_SIZE = 20;
+
 export interface CreateRideInput {
   /** Same key for every retry of one post; see requestKey.ts. */
   requestKey: string;
@@ -164,9 +312,21 @@ export interface RidesRepository {
   /** Resolves only after the database committed the ride; returns its id. */
   createRide(input: CreateRideInput): Promise<RideResult<string>>;
   getMyRide(rideId: string): Promise<RideResult<MyRide>>;
+  /** Open, future rides shared with a community the caller is an active member of. */
+  listCommunityRides(
+    communityId: string,
+    filters: RideFilters,
+    cursor: FeedCursor | null,
+    now?: Date,
+  ): Promise<RideResult<FeedPage>>;
+  /** A ride the caller may see (creator, accepted rider, or audience member); else notFound. */
+  getRide(rideId: string): Promise<RideResult<RideDetail>>;
 }
 
-/** Ride data access. All writes go through create_ride (changelog 005). */
+/**
+ * Ride data access. All writes go through create_ride (changelog 005); discovery reads go
+ * through list_community_rides/get_ride (changelog 006), which enforce visibility.
+ */
 export function createRidesRepository(client: SupabaseClient): RidesRepository {
   return {
     async createRide({ requestKey, draft }) {
@@ -192,6 +352,49 @@ export function createRidesRepository(client: SupabaseClient): RidesRepository {
       const { data, error } = await client.rpc('get_my_ride', { p_ride_id: rideId });
       if (error) return fail(error);
       const ride = Array.isArray(data) && data.length === 1 ? parseMyRide(data[0]) : null;
+      return ride ? { ok: true, data: ride } : unexpected();
+    },
+
+    async listCommunityRides(communityId, filters, cursor, now = new Date()) {
+      const window = dayWindow(filters.day, now);
+      const { data, error } = await client.rpc('list_community_rides', {
+        p_community_id: communityId,
+        p_search: normalizedSearch(filters.search) || null,
+        p_departure_from: window ? toDepartureIso(window.from) : null,
+        p_departure_before: window ? toDepartureIso(window.before) : null,
+        p_ride_type: filters.rideType,
+        p_min_seats: filters.minSeats,
+        p_after_departure: cursor?.afterDeparture ?? null,
+        p_after_id: cursor?.afterId ?? null,
+        p_limit: FEED_PAGE_SIZE,
+      });
+      if (error) return fail(error);
+      if (!Array.isArray(data)) return unexpected();
+      const rides: FeedRide[] = [];
+      for (const row of data) {
+        const ride = parseFeedRide(row);
+        if (!ride) return unexpected();
+        rides.push(ride);
+      }
+      const lastRow: unknown = data[data.length - 1];
+      const last =
+        typeof lastRow === 'object' && lastRow !== null
+          ? (lastRow as Record<string, unknown>)
+          : null;
+      const nextCursor =
+        rides.length === FEED_PAGE_SIZE &&
+        last &&
+        typeof last.departure_time === 'string' &&
+        typeof last.id === 'string'
+          ? { afterDeparture: last.departure_time, afterId: last.id }
+          : null;
+      return { ok: true, data: { rides, nextCursor } };
+    },
+
+    async getRide(rideId) {
+      const { data, error } = await client.rpc('get_ride', { p_ride_id: rideId });
+      if (error) return fail(error);
+      const ride = Array.isArray(data) && data.length === 1 ? parseRideDetail(data[0]) : null;
       return ride ? { ok: true, data: ride } : unexpected();
     },
   };

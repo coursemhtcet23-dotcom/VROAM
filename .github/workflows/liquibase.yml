@@ -78,7 +78,7 @@ jobs:
           docker run --rm --network host -v "$GITHUB_WORKSPACE:/liquibase/workspace" -w /liquibase/workspace liquibase/liquibase:4.31.1 \
             --url='jdbc:postgresql://127.0.0.1:5432/vroam_liquibase_test?sslmode=disable' \
             --username=vroam_ci --password=vroam_ci_only \
-            --changelog-file=liquibase/db.changelog-master.yaml rollback-count 20
+            --changelog-file=liquibase/db.changelog-master.yaml rollback-count 22
           docker run --rm --network host -v "$GITHUB_WORKSPACE:/liquibase/workspace" -w /liquibase/workspace liquibase/liquibase:4.31.1 \
             --url='jdbc:postgresql://127.0.0.1:5432/vroam_liquibase_test?sslmode=disable' \
             --username=vroam_ci --password=vroam_ci_only \

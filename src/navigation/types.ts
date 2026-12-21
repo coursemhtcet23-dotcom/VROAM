@@ -56,6 +56,15 @@ export type RootStackParamList = {
   CreateRide: NavigatorScreenParams<CreateRideStackParamList> | undefined;
   /** Posted confirmation (14:25); replaces the create flow so back can’t re-open review. */
   RidePosted: { rideId: string };
+  /** One community's ride feed (2:30, no results 14:17), opened from Home. */
+  CommunityRides: {
+    communityId: string;
+    name: string;
+    logoUrl: string | null;
+    memberCount: number;
+  };
+  /** A single ride from the feed, history or a deep link (`vroam://ride/<id>`). */
+  RideDetail: { rideId: string };
   ComingSoon: { feature: ComingSoonFeature };
 };
 

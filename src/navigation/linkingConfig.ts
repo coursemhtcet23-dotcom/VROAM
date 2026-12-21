@@ -6,7 +6,7 @@ import type { RootStackParamList } from './types';
 export const APP_SCHEME = 'vroam';
 export const AUTH_CALLBACK_PATH = 'auth/callback';
 
-/** Deep-link paths. Setup steps and ComingSoon are internal-only. */
+/** Deep-link paths. Setup steps, ComingSoon and community feeds are internal-only. */
 export const linkingConfig: NonNullable<LinkingOptions<RootStackParamList>['config']> = {
   screens: {
     Onboarding: {
@@ -22,5 +22,6 @@ export const linkingConfig: NonNullable<LinkingOptions<RootStackParamList>['conf
         Profile: 'profile',
       },
     },
+    RideDetail: 'ride/:rideId',
   },
 };

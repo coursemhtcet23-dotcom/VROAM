@@ -1,7 +1,15 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { emptyDraft } from '../rideDraft';
-import { createRidesRepository, parseMyRide, toRideError } from '../ridesRepository';
+import { noFilters } from '../rideFilters';
+import {
+  createRidesRepository,
+  FEED_PAGE_SIZE,
+  parseFeedRide,
+  parseMyRide,
+  parseRideDetail,
+  toRideError,
+} from '../ridesRepository';
 
 const clientWith = (rpc: jest.Mock) => ({ rpc }) as unknown as SupabaseClient;
 
@@ -102,5 +110,172 @@ describe('parseMyRide', () => {
     ['non-string audience names', { audience_names: [1] }],
   ])('rejects %s', (_label, overrides) => {
     expect(parseMyRide({ ...row, ...overrides })).toBeNull();
+  });
+});
+
+const feedRow = {
+  id: 'r1',
+  origin: 'Borivali West',
+  destination: 'NMIMS',
+  departure_time: '2026-12-22T02:15:00.123456+00:00',
+  seats_limit: 4,
+  ride_type: 'cab',
+  split_method: 'equal',
+  filled_seats: '2',
+  creator_name: 'Dhruv Shah',
+  creator_photo_url: null,
+  is_creator: false,
+  audience_names: ['Alpha'],
+};
+
+const detailRow = {
+  ...feedRow,
+  status: 'open',
+  notes: 'Two bags',
+  meeting_point: null,
+  viewer_role: 'community',
+  availability: 'open',
+  joinable: true,
+};
+
+describe('discovery errors', () => {
+  it.each([
+    ['VRR11', 'notMember'],
+    ['VRR12', 'filters'],
+  ])('maps %s to %s', (code, kind) => {
+    expect(toRideError({ code, message: '' }).kind).toBe(kind);
+  });
+});
+
+describe('listCommunityRides', () => {
+  const now = new Date(2026, 11, 21, 9, 0);
+
+  it('sends filters and cursor without any user id', async () => {
+    const rpc = jest.fn().mockResolvedValue({ data: [], error: null });
+    const result = await createRidesRepository(clientWith(rpc)).listCommunityRides(
+      'c1',
+      { search: '  Andheri ', day: 'tomorrow', rideType: 'auto', minSeats: 2 },
+      { afterDeparture: '2026-12-22T02:15:00.123456+00:00', afterId: 'r0' },
+      now,
+    );
+
+    expect(result).toEqual({ ok: true, data: { rides: [], nextCursor: null } });
+    expect(rpc).toHaveBeenCalledWith('list_community_rides', {
+      p_community_id: 'c1',
+      p_search: 'Andheri',
+      p_departure_from: new Date(2026, 11, 22).toISOString(),
+      p_departure_before: new Date(2026, 11, 23).toISOString(),
+      p_ride_type: 'auto',
+      p_min_seats: 2,
+      p_after_departure: '2026-12-22T02:15:00.123456+00:00',
+      p_after_id: 'r0',
+      p_limit: FEED_PAGE_SIZE,
+    });
+  });
+
+  it('sends nulls when there are no filters', async () => {
+    const rpc = jest.fn().mockResolvedValue({ data: [], error: null });
+    await createRidesRepository(clientWith(rpc)).listCommunityRides('c1', noFilters, null, now);
+    expect(rpc.mock.calls[0]?.[1]).toMatchObject({
+      p_search: null,
+      p_departure_from: null,
+      p_departure_before: null,
+      p_ride_type: null,
+      p_min_seats: null,
+      p_after_departure: null,
+      p_after_id: null,
+    });
+  });
+
+  it('parses rides and returns a cursor with the raw departure only for a full page', async () => {
+    const rows = Array.from({ length: FEED_PAGE_SIZE }, (_, i) => ({ ...feedRow, id: `r${i}` }));
+    const rpc = jest.fn().mockResolvedValue({ data: rows, error: null });
+    const result = await createRidesRepository(clientWith(rpc)).listCommunityRides(
+      'c1',
+      noFilters,
+      null,
+    );
+
+    if (!result.ok) throw new Error('expected ok');
+    expect(result.data.rides[0]).toMatchObject({
+      id: 'r0',
+      filledSeats: 2,
+      creatorName: 'Dhruv Shah',
+      creatorPhotoUrl: null,
+      isCreator: false,
+      audienceNames: ['Alpha'],
+    });
+    expect(result.data.nextCursor).toEqual({
+      afterDeparture: '2026-12-22T02:15:00.123456+00:00',
+      afterId: `r${FEED_PAGE_SIZE - 1}`,
+    });
+  });
+
+  it('fails the page instead of showing a malformed ride', async () => {
+    const rpc = jest
+      .fn()
+      .mockResolvedValue({ data: [feedRow, { ...feedRow, seats_limit: 'four' }], error: null });
+    const result = await createRidesRepository(clientWith(rpc)).listCommunityRides(
+      'c1',
+      noFilters,
+      null,
+    );
+    expect(result).toMatchObject({ ok: false, error: { kind: 'unknown' } });
+  });
+
+  it('maps a membership refusal', async () => {
+    const rpc = jest.fn().mockResolvedValue({ data: null, error: { code: 'VRR11', message: '' } });
+    const result = await createRidesRepository(clientWith(rpc)).listCommunityRides(
+      'c1',
+      noFilters,
+      null,
+    );
+    expect(result).toMatchObject({ ok: false, error: { kind: 'notMember' } });
+  });
+});
+
+describe('getRide', () => {
+  it('reads one visible ride with its joinability', async () => {
+    const rpc = jest.fn().mockResolvedValue({ data: [detailRow], error: null });
+    const result = await createRidesRepository(clientWith(rpc)).getRide('r1');
+
+    expect(rpc).toHaveBeenCalledWith('get_ride', { p_ride_id: 'r1' });
+    expect(result).toMatchObject({
+      ok: true,
+      data: {
+        id: 'r1',
+        notes: 'Two bags',
+        meetingPoint: null,
+        viewerRole: 'community',
+        availability: 'open',
+        joinable: true,
+        isCreator: false,
+      },
+    });
+  });
+
+  it('marks the creator from the viewer role', () => {
+    expect(
+      parseRideDetail({ ...detailRow, viewer_role: 'creator', meeting_point: 'Gate 1' }),
+    ).toMatchObject({ isCreator: true, meetingPoint: 'Gate 1' });
+  });
+
+  it.each([
+    ['availability', { availability: 'maybe' }],
+    ['viewer role', { viewer_role: 'admin' }],
+    ['joinable', { joinable: 'yes' }],
+    ['status', { status: 'unknown' }],
+  ])('rejects an unknown %s', (_label, patch) => {
+    expect(parseRideDetail({ ...detailRow, ...patch })).toBeNull();
+  });
+
+  it('accepts the legacy other ride type from the schema', () => {
+    expect(parseFeedRide({ ...feedRow, ride_type: 'other' })?.rideType).toBe('other');
+  });
+
+  it('maps a hidden or missing ride to notFound', async () => {
+    const rpc = jest.fn().mockResolvedValue({ data: null, error: { code: 'VRR10', message: '' } });
+    const result = await createRidesRepository(clientWith(rpc)).getRide('r1');
+    expect(result).toMatchObject({ ok: false, error: { kind: 'notFound' } });
   });
 });

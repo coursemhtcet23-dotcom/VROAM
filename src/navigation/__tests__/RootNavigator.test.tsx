@@ -4,6 +4,7 @@ import { render, screen, userEvent } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import { community, fakeCommunitiesRepository } from '../../../jest/communityFixtures';
+import { fakeRidesRepository, feedRide, rideDetail } from '../../../jest/rideFixtures';
 
 import {
   AuthContextProvider,
@@ -12,7 +13,9 @@ import {
 } from '../../features/auth/AuthProvider';
 import type { CommunitiesRepository } from '../../features/communities/communitiesRepository';
 import { CommunitiesRepositoryProvider } from '../../features/communities/CommunitiesProvider';
-import type { RidesRepository } from '../../features/rides/ridesRepository';
+import { formatDayHeading, formatDeparture } from '../../features/rides/departureTime';
+import { noFilters } from '../../features/rides/rideFilters';
+import type { FeedRide, RidesRepository } from '../../features/rides/ridesRepository';
 import { RidesRepositoryProvider } from '../../features/rides/RidesProvider';
 import type { OnboardingSnapshot } from '../../features/onboarding/onboardingRepository';
 import { deriveOnboardingStage } from '../../features/onboarding/onboardingStage';
@@ -40,16 +43,6 @@ const session: Session = {
 };
 
 const ok = { ok: true as const, data: null };
-
-const fakeRidesRepository = (
-  overrides: Partial<jest.Mocked<RidesRepository>> = {},
-): jest.Mocked<RidesRepository> => ({
-  createRide: jest.fn().mockResolvedValue({ ok: true, data: 'ride-1' }),
-  getMyRide: jest
-    .fn()
-    .mockResolvedValue({ ok: false, error: { kind: 'notFound', message: 'Not found' } }),
-  ...overrides,
-});
 
 const renderWith = async (
   auth: AuthState,
@@ -661,6 +654,208 @@ describe('RootNavigator', () => {
       expect(await screen.findByTestId('communities-screen')).toBeOnTheScreen();
     });
   });
+
+  describe('ride discovery', () => {
+    const memberships = fakeCommunitiesRepository({
+      listMyCommunities: jest.fn().mockResolvedValue({
+        ok: true,
+        data: [
+          community({
+            id: 'a',
+            name: 'Western Line',
+            membershipStatus: 'active',
+            activeMemberCount: 12400,
+          }),
+          community({
+            id: 'p',
+            name: 'NMIMS',
+            accessType: 'restricted',
+            membershipStatus: 'pending',
+          }),
+        ],
+      }),
+    });
+    const page = (rides: FeedRide[]) => ({ ok: true as const, data: { rides, nextCursor: null } });
+
+    const openFeed = async (rides: jest.Mocked<RidesRepository>) => {
+      const user = userEvent.setup();
+      await renderWith(
+        { status: 'signedIn', session },
+        ready(completedProfile),
+        {},
+        memberships,
+        rides,
+      );
+      await user.press(await screen.findByRole('button', { name: 'Western Line, 12.4K members' }));
+      expect(await screen.findByTestId('community-rides-screen')).toBeOnTheScreen();
+      return user;
+    };
+
+    it('opens an active community’s feed from Home with public ride details', async () => {
+      const ride = feedRide({ audienceNames: ['Western Line'] });
+      const rides = fakeRidesRepository({
+        listCommunityRides: jest.fn().mockResolvedValue(page([ride])),
+      });
+      await openFeed(rides);
+
+      expect(
+        await screen.findByRole('button', {
+          name: `Ride from Borivali West to NMIMS, ${formatDeparture(ride.departure)}, 1 of 4 filled · 3 left, Equal split · Cab · Western Line, hosted by Dhruv Shah`,
+        }),
+      ).toBeOnTheScreen();
+      expect(screen.getByText(formatDayHeading(ride.departure))).toBeOnTheScreen();
+      expect(screen.getByText('12.4K members')).toBeOnTheScreen();
+      expect(rides.listCommunityRides).toHaveBeenCalledWith('a', noFilters, null);
+    });
+
+    it('does not open a feed for a pending community', async () => {
+      await renderWith({ status: 'signedIn', session }, ready(completedProfile), {}, memberships);
+      expect(await screen.findByText('Pending approval')).toBeOnTheScreen();
+      expect(screen.queryByRole('button', { name: 'NMIMS, Pending approval' })).toBeNull();
+    });
+
+    it('shows the empty feed with a Create Ride action', async () => {
+      const user = await openFeed(fakeRidesRepository());
+      expect(await screen.findByText('No rides yet')).toBeOnTheScreen();
+      await user.press(screen.getByRole('button', { name: 'Create Ride' }));
+      expect(await screen.findByText('Step 1 of 3 · Audience')).toBeOnTheScreen();
+    });
+
+    it('shows the no-results state for a search and clears it', async () => {
+      const rides = fakeRidesRepository();
+      const user = await openFeed(rides);
+      await screen.findByText('No rides yet');
+
+      await user.type(screen.getByLabelText('Search rides in Western Line'), 'Powai');
+      expect(await screen.findByText('No rides found')).toBeOnTheScreen();
+      expect(rides.listCommunityRides).toHaveBeenLastCalledWith(
+        'a',
+        { ...noFilters, search: 'Powai' },
+        null,
+      );
+      expect(screen.getByText('0 matching rides')).toBeOnTheScreen();
+      expect(screen.getByText('Contains “Powai”')).toBeOnTheScreen();
+
+      await user.press(screen.getByRole('button', { name: 'Clear filters' }));
+      expect(await screen.findByText('No rides yet')).toBeOnTheScreen();
+      expect(rides.listCommunityRides).toHaveBeenLastCalledWith('a', noFilters, null);
+    });
+
+    it('sends the chosen departure day, ride type and seats', async () => {
+      const rides = fakeRidesRepository();
+      const user = await openFeed(rides);
+      await screen.findByText('No rides yet');
+
+      await user.press(screen.getByRole('button', { name: 'Filters' }));
+      await user.press(screen.getByRole('radio', { name: 'Tomorrow' }));
+      await user.press(screen.getByRole('radio', { name: 'Auto' }));
+      await user.press(screen.getByRole('radio', { name: '2+ seats' }));
+
+      expect(await screen.findByText('No rides found')).toBeOnTheScreen();
+      expect(rides.listCommunityRides).toHaveBeenLastCalledWith(
+        'a',
+        { search: '', day: 'tomorrow', rideType: 'auto', minSeats: 2 },
+        null,
+      );
+    });
+
+    it('offers a retry when the feed fails to load', async () => {
+      const rides = fakeRidesRepository({
+        listCommunityRides: jest
+          .fn()
+          .mockResolvedValueOnce({ ok: false, error: { kind: 'offline', message: 'Offline.' } })
+          .mockResolvedValue(page([feedRide()])),
+      });
+      const user = await openFeed(rides);
+
+      expect(await screen.findByText('Rides didn’t load')).toBeOnTheScreen();
+      await user.press(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByText('Dhruv Shah')).toBeOnTheScreen();
+    });
+
+    it('explains when the user is no longer an active member', async () => {
+      const rides = fakeRidesRepository({
+        listCommunityRides: jest.fn().mockResolvedValue({
+          ok: false,
+          error: { kind: 'notMember', message: 'You’re not an active member of this community.' },
+        }),
+      });
+      await openFeed(rides);
+      expect(await screen.findByText('Rides aren’t available')).toBeOnTheScreen();
+    });
+
+    it('opens a joinable ride and hands off the join request', async () => {
+      const rides = fakeRidesRepository({
+        listCommunityRides: jest.fn().mockResolvedValue(page([feedRide()])),
+        getRide: jest.fn().mockResolvedValue({ ok: true, data: rideDetail() }),
+      });
+      const user = await openFeed(rides);
+
+      await user.press(await screen.findByText('Dhruv Shah'));
+      expect(await screen.findByText('Open · 3 seats left')).toBeOnTheScreen();
+      expect(rides.getRide).toHaveBeenCalledWith('ride-1');
+      expect(screen.queryByText('Meeting point:', { exact: false })).toBeNull();
+      await user.press(screen.getByRole('button', { name: 'Request to join' }));
+      expect(await screen.findByTestId('coming-soon-screen')).toBeOnTheScreen();
+    });
+
+    it.each([
+      ['full', 'Full', 'Every seat on this ride is taken.'],
+      ['cancelled', 'Cancelled', 'The host cancelled this ride.'],
+      ['locked', 'Locked', 'The host has locked this ride, so it isn’t taking new riders.'],
+      ['departed', 'Departed', 'This ride has already left.'],
+    ] as const)('shows a %s ride as not joinable', async (availability, pill, reason) => {
+      const rides = fakeRidesRepository({
+        listCommunityRides: jest.fn().mockResolvedValue(page([feedRide()])),
+        getRide: jest.fn().mockResolvedValue({
+          ok: true,
+          data: rideDetail({
+            availability,
+            joinable: false,
+            status: availability === 'full' || availability === 'departed' ? 'open' : availability,
+          }),
+        }),
+      });
+      const user = await openFeed(rides);
+
+      await user.press(await screen.findByText('Dhruv Shah'));
+      expect(await screen.findByText(pill)).toBeOnTheScreen();
+      expect(screen.getByText(reason)).toBeOnTheScreen();
+      expect(screen.queryByRole('button', { name: 'Request to join' })).toBeNull();
+    });
+
+    it('shows the meeting point to the creator', async () => {
+      const rides = fakeRidesRepository({
+        listCommunityRides: jest.fn().mockResolvedValue(page([feedRide({ isCreator: true })])),
+        getRide: jest.fn().mockResolvedValue({
+          ok: true,
+          data: rideDetail({
+            isCreator: true,
+            viewerRole: 'creator',
+            joinable: false,
+            meetingPoint: 'Outside Gate 1',
+          }),
+        }),
+      });
+      const user = await openFeed(rides);
+
+      await user.press(await screen.findByText('Dhruv Shah · Your ride'));
+      expect(await screen.findByLabelText('Meeting point: Outside Gate 1')).toBeOnTheScreen();
+      expect(screen.getByText('You’re hosting this ride')).toBeOnTheScreen();
+      expect(screen.queryByRole('button', { name: 'Request to join' })).toBeNull();
+    });
+
+    it('treats a ride that is not visible like a missing ride', async () => {
+      const rides = fakeRidesRepository({
+        listCommunityRides: jest.fn().mockResolvedValue(page([feedRide()])),
+      });
+      const user = await openFeed(rides);
+
+      await user.press(await screen.findByText('Dhruv Shah'));
+      expect(await screen.findByText('This ride isn’t available')).toBeOnTheScreen();
+      expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    });
+  });
 });
 
 describe('deep links', () => {
@@ -674,5 +869,11 @@ describe('deep links', () => {
     const state = getStateFromPath('profile', linkingConfig);
     expect(state?.routes[0]?.name).toBe('Main');
     expect(state?.routes[0]?.state?.routes[0]?.name).toBe('Profile');
+  });
+
+  it('maps a ride link to the ride detail screen', () => {
+    const state = getStateFromPath('ride/3f2a9c00-0000-4000-8000-000000000001', linkingConfig);
+    expect(state?.routes[0]?.name).toBe('RideDetail');
+    expect(state?.routes[0]?.params).toEqual({ rideId: '3f2a9c00-0000-4000-8000-000000000001' });
   });
 });
