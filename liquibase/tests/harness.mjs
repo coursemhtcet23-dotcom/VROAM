@@ -1,0 +1,105 @@
+// Disposable PostgreSQL for changelog tests, without Docker: PGlite runs PostgreSQL compiled
+// to WebAssembly inside Node, in memory, and is discarded when the test process exits.
+//
+// It applies the formatted-SQL changesets listed in db.changelog-master.yaml in order and can
+// run their `--rollback` statements in reverse, the same apply/rollback round trip the
+// GitHub Liquibase check performs with the real Liquibase CLI.
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { PGlite } from '@electric-sql/pglite';
+
+const liquibaseDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+// Same Supabase objects as the "Create Supabase Auth stub" step in .github/workflows/liquibase.yml.
+const SUPABASE_STUB = `
+CREATE ROLE anon NOLOGIN;
+CREATE ROLE authenticated NOLOGIN;
+CREATE SCHEMA auth;
+CREATE TABLE auth.users (id uuid PRIMARY KEY);
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
+  SELECT COALESCE(
+    NULLIF(current_setting('request.jwt.claim.sub', true), ''),
+    (NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')
+  )::uuid
+$$;
+GRANT USAGE ON SCHEMA auth, public TO anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated;
+`;
+
+/** Changesets in master-changelog order: { id, file, sql, rollback }. */
+export function loadChangesets() {
+  const master = readFileSync(join(liquibaseDir, 'db.changelog-master.yaml'), 'utf8');
+  const files = [...master.matchAll(/^\s*file:\s*(\S+)\s*$/gm)].map((match) => match[1]);
+  const changesets = [];
+  for (const file of files) {
+    const text = readFileSync(join(liquibaseDir, file), 'utf8');
+    let current = null;
+    for (const line of text.split(/\r?\n/)) {
+      const header = line.match(/^--changeset\s+(\S+)/);
+      if (header) {
+        current = { id: header[1], file, sql: [], rollback: [] };
+        changesets.push(current);
+      } else if (current && line.startsWith('--rollback ')) {
+        current.rollback.push(line.slice('--rollback '.length));
+      } else if (current) {
+        current.sql.push(line);
+      }
+    }
+  }
+  return changesets.map((cs) => ({ ...cs, sql: cs.sql.join('\n'), rollback: cs.rollback.join('\n') }));
+}
+
+export async function createDatabase() {
+  const db = await PGlite.create();
+  await db.exec(SUPABASE_STUB);
+  return db;
+}
+
+/** Applies each changeset in its own transaction, as Liquibase does. */
+export async function applyChangesets(db, changesets) {
+  for (const cs of changesets) {
+    try {
+      await db.transaction((tx) => tx.exec(cs.sql));
+    } catch (error) {
+      throw new Error(`Applying ${cs.id} failed: ${error.message}`, { cause: error });
+    }
+  }
+}
+
+/** Rolls back the given changesets newest-first, as `liquibase rollback-count` does. */
+export async function rollbackChangesets(db, changesets) {
+  for (const cs of [...changesets].reverse()) {
+    if (!cs.rollback.trim()) throw new Error(`${cs.id} has no explicit rollback`);
+    try {
+      await db.transaction((tx) => tx.exec(cs.rollback));
+    } catch (error) {
+      throw new Error(`Rolling back ${cs.id} failed: ${error.message}`, { cause: error });
+    }
+  }
+}
+
+/**
+ * Runs `fn` in a transaction as a Supabase API caller: `authenticated` with the given user
+ * id as the JWT subject, or `anon` when userId is null. Commits on success.
+ */
+export function asCaller(db, userId, fn) {
+  return db.transaction(async (tx) => {
+    const claims = userId ? { sub: userId, role: 'authenticated' } : { role: 'anon' };
+    await tx.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)]);
+    await tx.exec(`SET LOCAL ROLE ${userId ? 'authenticated' : 'anon'}`);
+    return fn(tx);
+  });
+}
+
+/** Resolves to the SQLSTATE a promise rejects with, or fails if it resolves. */
+export async function sqlStateOf(promise) {
+  try {
+    await promise;
+  } catch (error) {
+    return error.code;
+  }
+  throw new Error('Expected the statement to fail, but it succeeded');
+}

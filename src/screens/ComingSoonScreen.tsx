@@ -6,7 +6,6 @@ export const comingSoonTitles: Record<ComingSoonFeature, string> = {
   myRides: 'My rides',
   paymentHistory: 'Payment history',
   savedPlaces: 'Saved places',
-  myCommunities: 'My communities',
   settings: 'Settings',
 };
 

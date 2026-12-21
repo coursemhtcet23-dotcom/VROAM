@@ -22,14 +22,14 @@ Colour pairs used for text are checked against WCAG AA (4.5:1) in `src/theme/__t
 
 ## Components (`src/components`)
 
-`AppText`, `Button` (primary / secondary / destructive / success / tertiary, loading and disabled states), `TextField` (label, helper, error), `Screen` (safe area, gutter, scroll, keyboard avoidance, pinned footer), `AppBar`, `StatusPill` (brand / success / danger), `StateMessage` + `EmptyState` + `ErrorState`, `LoadingState`, `CommunityRow`, `RideCard`, `ListRow`, `Avatar`, `Divider`, `ConfirmationSheet`, and the custom `BottomTabBar` in `src/navigation`.
+`AppText`, `Button` (primary / secondary / destructive / success / tertiary, loading and disabled states), `TextField` (label, helper, error), `Screen` (safe area, gutter, scroll, keyboard avoidance, pinned footer), `AppBar`, `StatusPill` (brand / success / danger), `StateMessage` + `EmptyState` + `ErrorState`, `LoadingState`, `CommunityRow`, `CommunitySelectRow` (34 pt crest, access copy, checkbox or membership pill), `Checkbox`, `RideCard`, `ListRow`, `Avatar`, `Divider`, `ConfirmationSheet`, and the custom `BottomTabBar` in `src/navigation`.
 
 Components are presentational: they take pre-formatted strings (dates, capacity copy) and contain no data fetching or business rules.
 
 ## Navigation (`src/navigation`)
 
-- **Loading:** brand splash while the session restores. **Signed out:** `Onboarding` stack (`SignIn` → `SignInFailed`) and `AuthCallback`. **Setup:** `ProfileSetup` → `PaymentSetup` → `CommunitiesHandoff` → `SetupComplete`.
-- **Signed in:** `Main` tabs **Home / Rides / Profile** (the Figma bottom navigation has no Chats tab, so none is added) and an internal `ComingSoon` placeholder route.
+- **Loading:** brand splash while the session restores. **Signed out:** `Onboarding` stack (`SignIn` → `SignInFailed`) and `AuthCallback`. **Setup:** `ProfileSetup` → `PaymentSetup` → `CommunitySelection` → `SetupComplete`.
+- **Signed in:** `Main` tabs **Home / Rides / Profile** (the Figma bottom navigation has no Chats tab, so none is added), a `Communities` route (join/request/leave, opened from Home “See All” and Profile “My Communities”) and an internal `ComingSoon` placeholder route.
 - The two areas are separate screen groups, so signed-in routes don't exist while signed out, and Android back can't return to onboarding after sign-in. Tab back behaviour returns to Home first.
 - Deep links: scheme `vroam` (plus Expo Go's `exp://…/--/` prefix). Paths: `sign-in`, `auth/callback`, `home`, `rides`, `profile`. `vroam://auth/callback?code=…` is the Supabase OAuth redirect; the `AuthCallback` route exchanges the code (Task 02).
 - Since Task 02 the area is chosen from the real Supabase session and onboarding state: loading (splash) → signed out (sign-in) → profile setup → main tabs. See [AUTH_SETUP.md](AUTH_SETUP.md).
@@ -43,9 +43,9 @@ Components are presentational: they take pre-formatted strings (dates, capacity 
 | Splash                   | Static frame                                    | Shown while the stored session restores (with a spinner), not on a timer                                                        |
 | UPI setup (2:14)         | "Verify" button and "UPI ID Verified" banner    | Omitted: only a format check exists, so nothing may claim verification. Adds "Skip for now" because UPI is optional             |
 | Profile setup (2:10)     | Camera icon on photo                            | Photo comes from Google; changing it isn’t in scope. Adds "Use a different Google account" (sign out)                           |
-| Communities (2:18)       | Community list                                  | Hand-off screen until Task 03                                                                                                   |
+| Communities (2:18)       | Community list with checkboxes                  | Rows come from the database. Joined/pending/not approved/removed rows show a status pill instead of a checkbox; a joined row opens a leave confirmation. Adds a type/description line, loading/empty/error states, “Show more communities” paging, and a result panel. Crests use the community logo or initials (no bundled sample crests) |
 | Profile (2:82)           | Stats, "•••" menu                               | Email shown under name; Sign out button with confirmation sheet. Stats need ride history (later tasks)                          |
-| Home greeting / list     | "Good Morning 👋 Dhruvesh", sample communities, bell | "Welcome to VROAM" and an empty state; no sample data. Bell (notifications, Task 10) and "See All" are omitted until they have destinations |
+| Home greeting / list     | "Good Morning 👋 Dhruvesh", sample communities, bell | Real greeting; "My Communities" lists the user’s active communities (exact member counts) and pending requests, with loading/empty/error states. Rows aren’t tappable yet (community pages are a later task). Bell (notifications, Task 10) omitted |
 | Profile                  | Avatar photo, name, stats, "•••" menu           | Placeholder avatar and "Your profile"; stats need real data. Menu rows open the Coming Soon placeholder                         |
 | Rides tab                | No dedicated frame                              | Title + empty state using the shared state pattern                                                                              |
 | Icons                    | Custom vectors                                  | Ionicons outline set (closest available match, tintable, scalable)                                                              |

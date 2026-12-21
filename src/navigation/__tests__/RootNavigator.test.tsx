@@ -3,11 +3,15 @@ import type { Session } from '@supabase/supabase-js';
 import { render, screen, userEvent } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
+import { community, fakeCommunitiesRepository } from '../../../jest/communityFixtures';
+
 import {
   AuthContextProvider,
   type AuthContextValue,
   type AuthState,
 } from '../../features/auth/AuthProvider';
+import type { CommunitiesRepository } from '../../features/communities/communitiesRepository';
+import { CommunitiesRepositoryProvider } from '../../features/communities/CommunitiesProvider';
 import type { OnboardingSnapshot } from '../../features/onboarding/onboardingRepository';
 import { deriveOnboardingStage } from '../../features/onboarding/onboardingStage';
 import {
@@ -39,6 +43,7 @@ const renderWith = async (
   auth: AuthState,
   onboarding: OnboardingState,
   overrides: Partial<AuthContextValue> = {},
+  communities: jest.Mocked<CommunitiesRepository> = fakeCommunitiesRepository(),
 ) => {
   const authValue: AuthContextValue = {
     state: auth,
@@ -57,14 +62,16 @@ const renderWith = async (
   const tree: ReactElement = (
     <AuthContextProvider value={authValue}>
       <OnboardingContextProvider value={onboardingValue}>
-        <NavigationContainer>
-          <RootNavigator />
-        </NavigationContainer>
+        <CommunitiesRepositoryProvider repository={communities}>
+          <NavigationContainer>
+            <RootNavigator />
+          </NavigationContainer>
+        </CommunitiesRepositoryProvider>
       </OnboardingContextProvider>
     </AuthContextProvider>
   );
   await render(tree);
-  return { authValue, onboardingValue };
+  return { authValue, onboardingValue, communities };
 };
 
 const ready = (snapshot: OnboardingSnapshot): OnboardingState => ({
@@ -299,6 +306,147 @@ describe('RootNavigator', () => {
     const buttons = await screen.findAllByRole('button', { name: 'Sign out' });
     await user.press(buttons[buttons.length - 1]!);
     expect(authValue.signOut).toHaveBeenCalledTimes(1);
+  });
+
+  describe('communities', () => {
+    const interrupted = ready({
+      profile: { ...completedProfile.profile!, onboardingCompletedAt: null },
+      privateDetails: null,
+    });
+
+    it('joins open and requests restricted communities during onboarding', async () => {
+      const user = userEvent.setup();
+      const repo = fakeCommunitiesRepository({
+        listCommunities: jest.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            communities: [
+              community({ id: 'c-open', name: 'Western Line' }),
+              community({ id: 'c-res', name: 'NMIMS', type: 'college', accessType: 'restricted' }),
+            ],
+            nextCursor: null,
+          },
+        }),
+        join: jest
+          .fn()
+          .mockImplementation((id: string) =>
+            Promise.resolve({ ok: true, data: id === 'c-res' ? 'pending' : 'active' }),
+          ),
+      });
+      await renderWith({ status: 'signedIn', session }, interrupted, {}, repo);
+
+      await user.press(await screen.findByRole('button', { name: 'Skip for now' }));
+      expect(await screen.findByTestId('community-selection-screen')).toBeOnTheScreen();
+      expect(screen.getByText('Open · Join instantly')).toBeOnTheScreen();
+      expect(screen.getByText('Restricted · Admin approves requests')).toBeOnTheScreen();
+
+      await user.press(await screen.findByRole('checkbox', { name: /^Western Line/ }));
+      await user.press(screen.getByRole('checkbox', { name: /^NMIMS/ }));
+      expect(screen.getByRole('checkbox', { name: /^NMIMS/ })).toBeChecked();
+      await user.press(screen.getByRole('button', { name: 'Continue with selected' }));
+
+      expect(repo.join).toHaveBeenNthCalledWith(1, 'c-open');
+      expect(repo.join).toHaveBeenNthCalledWith(2, 'c-res');
+      expect(await screen.findByTestId('setup-complete-screen')).toBeOnTheScreen();
+    });
+
+    it('lets onboarding continue without joining when nothing is selected', async () => {
+      const user = userEvent.setup();
+      const repo = fakeCommunitiesRepository();
+      await renderWith({ status: 'signedIn', session }, interrupted, {}, repo);
+
+      await user.press(await screen.findByRole('button', { name: 'Skip for now' }));
+      expect(await screen.findByText('No communities yet')).toBeOnTheScreen();
+      await user.press(screen.getByRole('button', { name: 'Continue with selected' }));
+
+      expect(repo.join).not.toHaveBeenCalled();
+      expect(await screen.findByTestId('setup-complete-screen')).toBeOnTheScreen();
+    });
+
+    it('shows active communities with member counts and pending requests on Home', async () => {
+      const repo = fakeCommunitiesRepository({
+        listMyCommunities: jest.fn().mockResolvedValue({
+          ok: true,
+          data: [
+            community({
+              id: 'a',
+              name: 'Western Line',
+              membershipStatus: 'active',
+              activeMemberCount: 12400,
+            }),
+            community({
+              id: 'p',
+              name: 'NMIMS',
+              accessType: 'restricted',
+              membershipStatus: 'pending',
+            }),
+          ],
+        }),
+      });
+      await renderWith({ status: 'signedIn', session }, ready(completedProfile), {}, repo);
+
+      expect(await screen.findByText('12.4K members')).toBeOnTheScreen();
+      expect(screen.getByText('Western Line')).toBeOnTheScreen();
+      expect(screen.getByText('Pending approval')).toBeOnTheScreen();
+    });
+
+    it('offers recovery when Home cannot load communities', async () => {
+      const user = userEvent.setup();
+      const repo = fakeCommunitiesRepository({
+        listMyCommunities: jest
+          .fn()
+          .mockResolvedValueOnce({
+            ok: false,
+            error: { kind: 'offline', message: 'You seem to be offline.' },
+          })
+          .mockResolvedValue({ ok: true, data: [] }),
+      });
+      await renderWith({ status: 'signedIn', session }, ready(completedProfile), {}, repo);
+
+      expect(await screen.findByText('You seem to be offline.')).toBeOnTheScreen();
+      await user.press(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByText('No communities yet')).toBeOnTheScreen();
+    });
+
+    it('opens community management from Home and leaves after confirmation', async () => {
+      const user = userEvent.setup();
+      const repo = fakeCommunitiesRepository({
+        listCommunities: jest.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            communities: [
+              community({
+                id: 'a',
+                name: 'Western Line',
+                membershipStatus: 'active',
+                activeMemberCount: 3,
+              }),
+            ],
+            nextCursor: null,
+          },
+        }),
+      });
+      await renderWith({ status: 'signedIn', session }, ready(completedProfile), {}, repo);
+
+      await user.press(await screen.findByRole('button', { name: 'See all communities' }));
+      expect(await screen.findByTestId('communities-screen')).toBeOnTheScreen();
+      await user.press(await screen.findByRole('button', { name: /^Western Line.*Joined$/ }));
+      expect(repo.leave).not.toHaveBeenCalled();
+
+      await user.press(await screen.findByRole('button', { name: 'Leave community' }));
+      expect(repo.leave).toHaveBeenCalledWith('a');
+      expect(await screen.findByText('You left Western Line.')).toBeOnTheScreen();
+      expect(screen.getByRole('checkbox', { name: /^Western Line/ })).not.toBeChecked();
+    });
+
+    it('opens community management from Profile', async () => {
+      const user = userEvent.setup();
+      await renderWith({ status: 'signedIn', session }, ready(completedProfile));
+
+      await user.press(await screen.findByRole('tab', { name: 'Profile' }));
+      await user.press(await screen.findByRole('button', { name: 'My Communities' }));
+      expect(await screen.findByTestId('communities-screen')).toBeOnTheScreen();
+    });
   });
 });
 

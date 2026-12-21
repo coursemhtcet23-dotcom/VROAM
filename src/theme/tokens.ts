@@ -20,6 +20,8 @@ export const colors = {
   surfaceMuted: '#F8F7FB',
   inputFill: '#F5F3F8',
   border: '#E8E3EE',
+  /** Unselected checkbox outline (Community selection 2:18). */
+  controlBorder: '#8B829C',
 
   success: '#197848',
   successSoft: '#EDF8F0',
@@ -133,6 +135,9 @@ export const sizes = {
   tabIcon: 22,
   listIcon: 19,
   communityAvatar: 48,
+  /** Crest size in the Community selection list (2:18). */
+  selectionAvatar: 34,
+  checkbox: 17,
   profileAvatar: 76,
   hostAvatar: 22,
   routeAccentWidth: 4,

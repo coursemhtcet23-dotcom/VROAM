@@ -5,9 +5,10 @@ import { useOnboarding } from '../features/onboarding/OnboardingProvider';
 import { AuthCallbackScreen } from '../screens/AuthCallbackScreen';
 import { BrandSplashScreen } from '../screens/BrandSplashScreen';
 import { ComingSoonScreen } from '../screens/ComingSoonScreen';
+import { MyCommunitiesScreen } from '../screens/main/MyCommunitiesScreen';
 import { SignInFailedScreen } from '../screens/onboarding/SignInFailedScreen';
 import { SignInScreen } from '../screens/onboarding/SignInScreen';
-import { CommunitiesHandoffScreen } from '../screens/setup/CommunitiesHandoffScreen';
+import { CommunitySelectionScreen } from '../screens/setup/CommunitySelectionScreen';
 import { PaymentSetupScreen } from '../screens/setup/PaymentSetupScreen';
 import { ProfileSetupScreen } from '../screens/setup/ProfileSetupScreen';
 import { SetupCompleteScreen } from '../screens/setup/SetupCompleteScreen';
@@ -40,7 +41,7 @@ function SetupNavigator({ initialRouteName }: { initialRouteName: keyof SetupSta
     <Setup.Navigator screenOptions={screenOptions} initialRouteName={initialRouteName}>
       <Setup.Screen name="ProfileSetup" component={ProfileSetupScreen} />
       <Setup.Screen name="PaymentSetup" component={PaymentSetupScreen} />
-      <Setup.Screen name="CommunitiesHandoff" component={CommunitiesHandoffScreen} />
+      <Setup.Screen name="CommunitySelection" component={CommunitySelectionScreen} />
       <Setup.Screen name="SetupComplete" component={SetupCompleteScreen} />
     </Setup.Navigator>
   );
@@ -80,6 +81,7 @@ export function RootNavigator() {
       ) : (
         <Root.Group>
           <Root.Screen name="Main" component={MainTabs} />
+          <Root.Screen name="Communities" component={MyCommunitiesScreen} />
           <Root.Screen name="ComingSoon" component={ComingSoonScreen} />
         </Root.Group>
       )}
