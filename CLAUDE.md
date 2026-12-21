@@ -1,0 +1,57 @@
+# Claude Code instructions for VROAM
+
+These instructions apply to all work in this repository. Follow them together with the task-specific request and existing project conventions. If instructions conflict, preserve security and data integrity, and explain the conflict rather than silently choosing a risky behavior.
+
+## Start every task with repository context
+
+- Inspect the current branch, working tree, relevant source files, tests, and existing patterns before editing. Preserve unrelated work and avoid overwriting user changes.
+- Read applicable product context: [`README.md`](README.md), [`docs/USER_FLOWS.md`](docs/USER_FLOWS.md), [`docs/DATABASE_DESIGN.md`](docs/DATABASE_DESIGN.md), [`docs/UPI_VALIDATION.md`](docs/UPI_VALIDATION.md), [`liquibase/README.md`](liquibase/README.md), and relevant files in [`task/`](task/README.md). Read only what is relevant, but resolve conflicts against these references before inventing behavior.
+- Use relevant linked Figma frames as visual and interaction references for UI work. Treat product and technical documentation as the source for behavior and security rules.
+- Keep changes focused on the request. Do not implement future tasks or add unrelated features.
+
+## Product and stack constraints
+
+- Product: VROAM community ride-sharing and fare-splitting MVP; initial community is NMIMS.
+- Client baseline: Expo + React Native + TypeScript. Reuse the repository's existing framework, package manager, architecture, and UI conventions; do not create a second app or introduce a backend framework/microservices without explicit approval.
+- Backend: Supabase Auth and PostgreSQL. Database changes are managed with Liquibase.
+- Currency: INR. A ride has at most four people total, including the creator.
+- No maps or route matching are in the current MVP. Do not invent route distances. Distance-based fare splitting must not guess or fabricate distance inputs; use the approved product decision or block that path clearly.
+- VROAM does not hold money. UPI is an external handoff; app return, screenshots, and client callbacks are not authoritative payment confirmation. Follow the payer-reported/creator-confirmed/disputed model in the product docs.
+- UPI format checking is input validation only, not account existence, ownership, receive-capability, or payment verification. Follow [`docs/UPI_VALIDATION.md`](docs/UPI_VALIDATION.md); never set `upi_verified_at` from a format check.
+- Do not silently decide unresolved product policy (including Women Only eligibility, phone verification, or ending a ride with unpaid/disputed balances). Keep unresolved behavior gated and document it.
+
+## Figma fidelity and responsive UI
+
+- Figma frame dimensions are the **reference viewport for visual matching**, not fixed dimensions to force onto every device. Match the selected frame at its reference size, then adapt it for supported phone sizes.
+- Do not scale the entire UI by a single screen-width/height ratio. Use React Native layout primitives (`flex`, constraints, measured content, and deliberate fixed sizes for controls where appropriate); keep typography readable and avoid distorted spacing or touch targets.
+- Respect platform safe areas, status/navigation bars, keyboard insets, and notches. Long forms and content must remain reachable through scrolling; avoid clipped or overlapping content on short screens.
+- Preserve the Figma's hierarchy, colors, typography, spacing, component states, and interaction intent. Reuse design tokens/components rather than duplicating slightly different values.
+- Compare screens at the Figma reference viewport and at least one meaningfully smaller and one larger supported phone viewport when practical. Check loading, empty, error, disabled, and validation states, not only the happy path.
+- Do not invent screens or behavior when the frame/spec is ambiguous. Follow the documented flow and report unresolved design questions.
+- Use accessible labels, sufficient contrast, sensible dynamic text behavior, and comfortable touch targets without compromising the reference design.
+
+## Engineering practices
+
+- Prefer small, cohesive, typed modules and reuse existing helpers/components. Keep presentation, state, and data access appropriately separated using established project patterns.
+- Preserve TypeScript strictness. Avoid `any`, unsafe casts, duplicated business rules, unexplained magic values, and unnecessary abstractions.
+- Validate user input at the authoritative boundary (backend/database for protected data and invariants); client validation is for UX, not security.
+- Handle errors explicitly with useful user-facing recovery and appropriate diagnostics. Do not swallow errors, use broad silent catches, show success-shaped fallbacks, or log private data.
+- Add focused tests for new behavior and edge cases. Run the smallest relevant formatter, lint, type-check, and test commands; run broader checks when the change affects shared behavior.
+- Avoid adding dependencies unless needed. Follow the repository's dependency-management process and use versions compatible with its Expo/React Native SDK.
+- Keep documentation and task prompts consistent whenever behavior, contracts, configuration, or decisions change.
+
+## Supabase, privacy, and database safety
+
+- Treat Row Level Security (RLS) as mandatory for all exposed tables. Test permissions as the actual user roles involved; hidden UI controls are not authorization.
+- Never place Supabase service-role credentials, database passwords, OAuth client secrets, or real credentials in the client, source, logs, examples, or commits. Use ignored local files or protected environment secrets; commit placeholders only.
+- Keep phone numbers and UPI IDs in restricted private storage. Do not expose them in feeds/general profile responses or routine logs, analytics, crash reports, or screenshots.
+- Critical multi-row operations (ride creation/audience, request acceptance/capacity, lifecycle transitions, fare finalization, settlement) must be enforced transactionally in trusted database/server code, not by client-side checks alone. Make retryable operations idempotent.
+- Use exact money arithmetic (integer minor units or PostgreSQL `numeric`), deterministic paise rounding, and allocations that sum exactly to the fare. Preserve calculation inputs/version for auditability.
+- The initial schema in `liquibase/changelog/001-initial-schema.sql` is already deployed and immutable. Never edit it to alter deployed behavior. Add a new uniquely identified Liquibase changeset for schema/policy changes and include an explicit rollback. Test migration changes against disposable PostgreSQL; production fixes should generally be forward migrations.
+- Preserve ride, payment, and audit history. Prefer status transitions over destructive deletes or cascading financial-history removal.
+
+## Completion and handoff
+
+- Meet the task's acceptance criteria and keep direct call sites, tests, and documentation consistent.
+- Review the diff for scope creep, secrets, generated files, and accidental behavior changes.
+- In the final response, state the key outcome and any checks actually run. Clearly disclose incomplete work, unavailable validation, and unresolved decisions; do not claim payment verification or production readiness without evidence.
