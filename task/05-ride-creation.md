@@ -1,6 +1,7 @@
 # Task 05 — Ride Creation
 
-**Depends on:** Tasks 00–04  
+**Depends on:** Tasks 00–03  
+**Execution order:** Do this before Task 04 (Home and Ride Discovery), so a created ride exists before implementing the discovery feed.  
 **Figma:** [Audience selection](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-34), [Ride details](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-38), [Review & post](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-21), [Posted](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-25)  
 **Deliverable:** Validated create/review/post workflow, recorded audience, creator membership.
 
