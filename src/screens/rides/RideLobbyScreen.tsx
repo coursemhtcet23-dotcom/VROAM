@@ -12,6 +12,7 @@ import {
   MemberRow,
   Screen,
 } from '../../components';
+import { canEnterFare, isFareEntered } from '../../features/rides/fares';
 import { isBeforeStart } from '../../features/rides/rideLifecycle';
 import type { RideDetail, RideError, RideStatus } from '../../features/rides/ridesRepository';
 import { rideReference, seatsLine } from '../../features/rides/rideSummary';
@@ -27,11 +28,11 @@ const afterStartCopy: Partial<
   in_progress: {
     title: 'Ride started',
     message:
-      'New requests are closed, and riders can no longer leave or be removed. The fare is split among the people above.',
+      'New requests are closed, and riders can no longer leave or be removed. After the ride, enter the fare you paid; it is split among the people above.',
   },
   awaiting_settlement: {
     title: 'Settling up',
-    message: 'This ride has finished and riders are settling the fare.',
+    message: 'The fare has been entered and riders are settling their shares.',
   },
   completed: { title: 'Ride completed', message: 'This ride is complete.' },
   cancelled: {
@@ -52,7 +53,9 @@ export function RideLobbyScreen({ navigation, route }: RootStackScreenProps<'Rid
   const { state, reload } = useRideLobby(rideId);
 
   const ride = state.status === 'ready' && state.ride.ok ? state.ride.data : null;
-  const editable = ride !== null && ride.viewerRole === 'creator' && isBeforeStart(ride.status);
+  const creator = ride !== null && ride.viewerRole === 'creator';
+  const editable = creator && isBeforeStart(ride.status);
+  const loaded = state.status === 'ready' && state.members.ok;
   const loadError =
     state.status !== 'ready'
       ? null
@@ -74,7 +77,7 @@ export function RideLobbyScreen({ navigation, route }: RootStackScreenProps<'Rid
         />
       }
       footer={
-        editable ? (
+        !loaded || !ride || !creator ? undefined : editable ? (
           <View style={styles.actions}>
             <Button
               label="Start Ride Now"
@@ -87,6 +90,17 @@ export function RideLobbyScreen({ navigation, route }: RootStackScreenProps<'Rid
               onPress={() => navigation.navigate('CancelRide', { rideId })}
             />
           </View>
+        ) : canEnterFare(ride.status) ? (
+          <Button
+            label="Enter actual fare"
+            onPress={() => navigation.navigate('EnterFare', { rideId })}
+          />
+        ) : isFareEntered(ride.status) ? (
+          <Button
+            label="View fare split"
+            variant="secondary"
+            onPress={() => navigation.navigate('FareSplit', { rideId })}
+          />
         ) : undefined
       }
     >

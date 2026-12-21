@@ -1,3 +1,4 @@
+import type { FareShare, FareSplit } from '../src/features/rides/fares';
 import type { MyJoinRequest, RideRequest } from '../src/features/rides/joinRequests';
 import type { LobbyMember, MyRideMembership } from '../src/features/rides/rideLifecycle';
 import type { FeedRide, RideDetail, RidesRepository } from '../src/features/rides/ridesRepository';
@@ -57,6 +58,9 @@ export const fakeRidesRepository = (
   cancelRide: jest.fn().mockResolvedValue({ ok: true, data: 'cancelled' }),
   listRideMembers: jest.fn().mockResolvedValue({ ok: true, data: [] }),
   getMyRideMembership: jest.fn().mockResolvedValue({ ok: true, data: null }),
+  previewRideFare: jest.fn().mockResolvedValue({ ok: true, data: fareSplit({ finalized: false }) }),
+  finalizeRideFare: jest.fn().mockResolvedValue({ ok: true, data: 'finalized' }),
+  getRideFare: jest.fn().mockResolvedValue({ ok: true, data: null }),
   ...overrides,
 });
 
@@ -103,3 +107,69 @@ export const myRideMembership = (overrides: Partial<MyRideMembership> = {}): MyR
   },
   ...overrides,
 });
+
+export const fareShare = (overrides: Partial<FareShare> = {}): FareShare => ({
+  memberId: 'member-1',
+  name: 'Akanksha Iyer',
+  photoUrl: null,
+  isCreator: false,
+  isViewer: false,
+  position: 2,
+  distanceHundredths: null,
+  amountPaise: 22800,
+  ...overrides,
+});
+
+/** ₹684 split equally among three people, as the database would return it. */
+export const fareSplit = (overrides: Partial<FareSplit> = {}): FareSplit => ({
+  farePaise: 68400,
+  splitMethod: 'equal',
+  calculationVersion: 'fare-v1',
+  finalized: true,
+  totalDistanceHundredths: null,
+  shares: [
+    fareShare({
+      memberId: 'member-0',
+      name: 'Dhruv Shah',
+      isCreator: true,
+      isViewer: true,
+      position: 1,
+    }),
+    fareShare({ memberId: 'member-1', name: 'Akanksha Iyer', position: 2 }),
+    fareShare({ memberId: 'member-2', name: 'Mahir Mehta', position: 3 }),
+  ],
+  ...overrides,
+});
+
+/** The Figma 2:58 distance example: ₹684 across 7.23, 8.21 and 5.51 km. */
+export const distanceFareSplit = (overrides: Partial<FareSplit> = {}): FareSplit =>
+  fareSplit({
+    splitMethod: 'distance',
+    totalDistanceHundredths: 2095,
+    shares: [
+      fareShare({
+        memberId: 'member-0',
+        name: 'Dhruv Shah',
+        isCreator: true,
+        isViewer: true,
+        position: 1,
+        distanceHundredths: 723,
+        amountPaise: 23605,
+      }),
+      fareShare({
+        memberId: 'member-1',
+        name: 'Akanksha Iyer',
+        position: 2,
+        distanceHundredths: 821,
+        amountPaise: 26805,
+      }),
+      fareShare({
+        memberId: 'member-2',
+        name: 'Mahir Mehta',
+        position: 3,
+        distanceHundredths: 551,
+        amountPaise: 17990,
+      }),
+    ],
+    ...overrides,
+  });

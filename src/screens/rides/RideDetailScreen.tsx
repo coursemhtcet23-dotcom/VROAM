@@ -14,6 +14,7 @@ import {
   TextField,
   type StatusTone,
 } from '../../components';
+import { isFareEntered } from '../../features/rides/fares';
 import { formatDeparture } from '../../features/rides/departureTime';
 import {
   REQUEST_LABEL_MAX,
@@ -152,6 +153,18 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
         label="Manage join requests"
         variant="secondary"
         onPress={() => navigation.navigate('RideRequests', { rideId: ride.id })}
+      />
+    </View>
+  ) : ride.viewerRole === 'rider' && isFareEntered(ride.status) ? (
+    <View style={styles.actions}>
+      <Button
+        label="View fare split"
+        onPress={() => navigation.navigate('FareSplit', { rideId: ride.id })}
+      />
+      <Button
+        label="View your seat"
+        variant="secondary"
+        onPress={() => navigation.navigate('JoinRequest', { rideId: ride.id })}
       />
     </View>
   ) : canRequest ? (

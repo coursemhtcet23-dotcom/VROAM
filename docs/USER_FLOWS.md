@@ -142,7 +142,7 @@ When the creator starts early, remaining seats close and the fare is allocated a
 
 ## 6. Fare entry, calculation, and settlement
 
-After the ride, the creator enters the actual amount paid to the driver. The fare screen explicitly identifies the creator as the person who paid the driver in full. The creator reviews the resulting fare split before confirming it.
+After the ride, the creator enters the actual amount paid to the driver. The fare screen explicitly identifies the creator as the person who paid the driver in full. The creator reviews the resulting fare split before confirming it. *(Task 08: fare entry opens from the lobby once the ride has started; confirming stores the fare and every share in one step and moves the ride to awaiting settlement. Distance split is implemented but blocked until recorded distances exist. See [DECISION_LOG.md](DECISION_LOG.md) #5 and #13.)*
 
 The current distance-split design illustrates a **₹684** total fare and a total participant distance of **20.95 km**:
 

@@ -5,7 +5,9 @@ import type { ReactElement } from 'react';
 
 import { community, fakeCommunitiesRepository } from '../../../jest/communityFixtures';
 import {
+  distanceFareSplit,
   fakeRidesRepository,
+  fareSplit,
   feedRide,
   lobbyMember,
   myJoinRequest,
@@ -1280,6 +1282,182 @@ describe('RootNavigator', () => {
         expect(screen.getByText('This ride won’t go ahead')).toBeOnTheScreen();
         expect(screen.getByText(/Dhruv Shah cancelled before departure/)).toBeOnTheScreen();
         expect(screen.getByText(/No payment is due/)).toBeOnTheScreen();
+      });
+    });
+
+    describe('fare entry', () => {
+      const startedDetail = rideDetail({
+        isCreator: true,
+        viewerRole: 'creator',
+        joinable: false,
+        filledSeats: 3,
+        status: 'in_progress',
+        availability: 'in_progress',
+      });
+      const fareFake = (overrides: Partial<jest.Mocked<RidesRepository>> = {}) => {
+        let detail = startedDetail;
+        let committed: ReturnType<typeof fareSplit> | null = null;
+        return fakeRidesRepository({
+          listCommunityRides: jest.fn().mockResolvedValue(page([feedRide({ isCreator: true })])),
+          getRide: jest.fn().mockImplementation(async () => ({ ok: true, data: detail })),
+          listRideMembers: jest.fn().mockResolvedValue({
+            ok: true,
+            data: [lobbyMember({ id: 'm-c', name: 'Dhruv Shah', isCreator: true })],
+          }),
+          previewRideFare: jest
+            .fn()
+            .mockResolvedValue({ ok: true, data: distanceFareSplit({ finalized: false }) }),
+          finalizeRideFare: jest.fn().mockImplementation(async () => {
+            detail = {
+              ...detail,
+              status: 'awaiting_settlement',
+              availability: 'awaiting_settlement',
+            };
+            committed = distanceFareSplit();
+            return { ok: true, data: 'finalized' };
+          }),
+          getRideFare: jest.fn().mockImplementation(async () => ({ ok: true, data: committed })),
+          ...overrides,
+        });
+      };
+
+      const openFareEntry = async (rides: jest.Mocked<RidesRepository>) => {
+        const user = await openFeed(rides);
+        await user.press(await screen.findByText('Dhruv Shah · Your ride'));
+        await user.press(await screen.findByRole('button', { name: 'Open ride lobby' }));
+        expect(await screen.findByText('Ride started')).toBeOnTheScreen();
+        await user.press(screen.getByRole('button', { name: 'Enter actual fare' }));
+        expect(await screen.findByTestId('enter-fare-screen')).toBeOnTheScreen();
+        return user;
+      };
+
+      it('enters the fare, reviews the database split, confirms once, and shows reconciled totals', async () => {
+        const rides = fareFake();
+        const user = await openFareEntry(rides);
+
+        expect(screen.getByText('Dhruv Shah (You)')).toBeOnTheScreen();
+        expect(screen.getByText('Ride creator · pays the driver in full')).toBeOnTheScreen();
+        await user.type(screen.getByTestId('fare-amount-input'), '684');
+        await user.press(screen.getByRole('button', { name: 'Next: Review fare split' }));
+
+        expect(await screen.findByText('Distance-based fare split')).toBeOnTheScreen();
+        expect(rides.previewRideFare).toHaveBeenCalledWith('ride-1', 68400);
+        expect(rides.finalizeRideFare).not.toHaveBeenCalled();
+        expect(screen.getByText('7.23 km ÷ 20.95 km × ₹684 = ₹236.05')).toBeOnTheScreen();
+        expect(screen.getByText('8.21 km ÷ 20.95 km × ₹684 = ₹268.05')).toBeOnTheScreen();
+        expect(screen.getByText('5.51 km ÷ 20.95 km × ₹684 = ₹179.90')).toBeOnTheScreen();
+        expect(screen.getByLabelText(/^Dhruv Shah \(You\), creator: ₹236\./)).toBeOnTheScreen();
+        expect(screen.getByLabelText(/^Akanksha Iyer: ₹268\./)).toBeOnTheScreen();
+        expect(screen.getByLabelText(/^Mahir Mehta: ₹180\./)).toBeOnTheScreen();
+        expect(screen.getByTestId('fare-total')).toHaveTextContent('Total cab fare₹684');
+        expect(screen.getByTestId('fare-owed-to-creator')).toHaveTextContent(
+          'Amount owed to creator₹448',
+        );
+        expect(screen.getByText('Your own ₹236 share is not owed back to you.')).toBeOnTheScreen();
+        expect(screen.getByText(/The 3 distances add up to 20.95 km/)).toBeOnTheScreen();
+        expect(screen.getByText('Calculation fare-v1')).toBeOnTheScreen();
+
+        await user.press(screen.getByRole('button', { name: 'Confirm fare split' }));
+        expect(rides.finalizeRideFare).toHaveBeenCalledTimes(1);
+        expect(rides.finalizeRideFare).toHaveBeenCalledWith('ride-1', 68400);
+        expect(await screen.findByText('Distance-based fare split')).toBeOnTheScreen();
+        expect(rides.getRideFare).toHaveBeenCalledWith('ride-1');
+        expect(screen.queryByRole('button', { name: 'Confirm fare split' })).toBeNull();
+        expect(screen.getByTestId('fare-owed-to-creator')).toHaveTextContent(
+          'Amount owed to creator₹448',
+        );
+      });
+
+      it('checks the amount before asking the database', async () => {
+        const rides = fareFake();
+        const user = await openFareEntry(rides);
+        await user.press(screen.getByRole('button', { name: 'Next: Review fare split' }));
+        expect(await screen.findByText('Enter the fare you paid the driver.')).toBeOnTheScreen();
+        await user.type(screen.getByTestId('fare-amount-input'), '68.405');
+        await user.press(screen.getByRole('button', { name: 'Next: Review fare split' }));
+        expect(await screen.findByText(/up to 2 decimal places/)).toBeOnTheScreen();
+        expect(rides.previewRideFare).not.toHaveBeenCalled();
+      });
+
+      it('blocks a distance split with missing distances and stores nothing', async () => {
+        const rides = fareFake({
+          previewRideFare: jest.fn().mockResolvedValue({
+            ok: false,
+            error: { kind: 'distanceMissing', message: 'Distances are missing for some riders.' },
+          }),
+        });
+        const user = await openFareEntry(rides);
+        await user.type(screen.getByTestId('fare-amount-input'), '684');
+        await user.press(screen.getByRole('button', { name: 'Next: Review fare split' }));
+        expect(await screen.findByTestId('fare-split-blocked')).toBeOnTheScreen();
+        expect(screen.getByText('Distances are missing')).toBeOnTheScreen();
+        expect(screen.queryByRole('button', { name: 'Confirm fare split' })).toBeNull();
+        expect(rides.finalizeRideFare).not.toHaveBeenCalled();
+        await user.press(screen.getByRole('button', { name: 'Back to fare entry' }));
+        expect(await screen.findByTestId('enter-fare-screen')).toBeOnTheScreen();
+      });
+
+      it('shows the committed split when an earlier attempt already stored it', async () => {
+        const rides = fareFake();
+        rides.finalizeRideFare.mockImplementation(async () => {
+          rides.getRideFare.mockResolvedValue({ ok: true, data: fareSplit() });
+          return { ok: false, error: { kind: 'fareFinalized', message: 'Already confirmed.' } };
+        });
+        const user = await openFareEntry(rides);
+        await user.type(screen.getByTestId('fare-amount-input'), '684');
+        await user.press(screen.getByRole('button', { name: 'Next: Review fare split' }));
+        await user.press(await screen.findByRole('button', { name: 'Confirm fare split' }));
+        expect(await screen.findByText('Equal fare split')).toBeOnTheScreen();
+        expect(screen.getAllByText('₹684 ÷ 3 people = ₹228')).toHaveLength(3);
+        expect(screen.queryByRole('button', { name: 'Confirm fare split' })).toBeNull();
+      });
+
+      it('shows a rider their share and what is owed to the creator, excluding the creator’s share', async () => {
+        const riderSplit = fareSplit({
+          shares: fareSplit().shares.map((share) => ({
+            ...share,
+            isViewer: share.name === 'Akanksha Iyer',
+            // Co-riders' names aren't sent to riders.
+            name: share.name === 'Mahir Mehta' ? null : share.name,
+          })),
+        });
+        const rides = fakeRidesRepository({
+          listCommunityRides: jest.fn().mockResolvedValue(page([feedRide()])),
+          getRide: jest.fn().mockResolvedValue({
+            ok: true,
+            data: rideDetail({
+              viewerRole: 'rider',
+              joinable: false,
+              filledSeats: 3,
+              status: 'awaiting_settlement',
+              availability: 'awaiting_settlement',
+            }),
+          }),
+          getMyJoinRequest: jest
+            .fn()
+            .mockResolvedValue({ ok: true, data: myJoinRequest({ status: 'accepted' }) }),
+          getMyRideMembership: jest.fn().mockResolvedValue({ ok: true, data: myRideMembership() }),
+          getRideFare: jest.fn().mockResolvedValue({ ok: true, data: riderSplit }),
+        });
+        const user = await openFeed(rides);
+        await user.press(await screen.findByText('Dhruv Shah'));
+        await user.press(await screen.findByRole('button', { name: 'View fare split' }));
+
+        expect(await screen.findByText('Akanksha Iyer (You)')).toBeOnTheScreen();
+        expect(screen.getByText('Another rider')).toBeOnTheScreen();
+        expect(screen.queryByText('Mahir Mehta')).toBeNull();
+        expect(screen.getByTestId('fare-your-share')).toHaveTextContent('Your share₹228');
+        expect(screen.getByTestId('fare-owed-to-creator')).toHaveTextContent(
+          'Amount owed to creator₹456',
+        );
+        expect(
+          screen.getByText(
+            'Dhruv Shah’s own share is part of the fare and isn’t collected from anyone.',
+          ),
+        ).toBeOnTheScreen();
+        expect(screen.queryByRole('button', { name: 'Confirm fare split' })).toBeNull();
+        expect(rides.previewRideFare).not.toHaveBeenCalled();
+        expect(rides.finalizeRideFare).not.toHaveBeenCalled();
       });
     });
   });

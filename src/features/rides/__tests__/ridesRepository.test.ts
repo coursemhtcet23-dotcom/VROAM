@@ -279,3 +279,92 @@ describe('getRide', () => {
     expect(result).toMatchObject({ ok: false, error: { kind: 'notFound' } });
   });
 });
+
+describe('fares', () => {
+  const fareRow = (overrides: Record<string, unknown> = {}) => ({
+    member_id: 'm1',
+    display_name: 'Dhruv Shah',
+    photo_url: null,
+    is_creator: true,
+    is_viewer: true,
+    share_position: 1,
+    distance_hundredths: null,
+    total_distance_hundredths: null,
+    amount_paise: 68400,
+    fare_paise: 68400,
+    split_method: 'equal',
+    calculation_version: 'fare-v1',
+    finalized: false,
+    ...overrides,
+  });
+
+  it.each([
+    ['VRF01', 'fareAmount'],
+    ['VRF02', 'fareNotReady'],
+    ['VRF03', 'fareFinalized'],
+    ['VRF04', 'distanceMissing'],
+    ['VRF05', 'fareLocked'],
+  ])('maps %s to %s', (code, kind) => {
+    expect(toRideError({ code, message: '' }).kind).toBe(kind);
+  });
+
+  it('previews with the ride id and integer paise only', async () => {
+    const rpc = jest.fn().mockResolvedValue({ data: [fareRow()], error: null });
+    const result = await createRidesRepository(clientWith(rpc)).previewRideFare('r1', 68400);
+    expect(rpc).toHaveBeenCalledWith('preview_ride_fare', { p_ride_id: 'r1', p_fare_paise: 68400 });
+    expect(result).toMatchObject({ ok: true, data: { farePaise: 68400, finalized: false } });
+  });
+
+  it('refuses a preview for a different amount than asked', async () => {
+    const rpc = jest.fn().mockResolvedValue({ data: [fareRow()], error: null });
+    const result = await createRidesRepository(clientWith(rpc)).previewRideFare('r1', 70000);
+    expect(result).toMatchObject({ ok: false, error: { kind: 'unknown' } });
+  });
+
+  it('finalizes and accepts the idempotent repeat', async () => {
+    for (const status of ['finalized', 'already_finalized']) {
+      const rpc = jest.fn().mockResolvedValue({ data: status, error: null });
+      const result = await createRidesRepository(clientWith(rpc)).finalizeRideFare('r1', 68400);
+      expect(rpc).toHaveBeenCalledWith('finalize_ride_fare', {
+        p_ride_id: 'r1',
+        p_fare_paise: 68400,
+      });
+      expect(result).toEqual({ ok: true, data: status });
+    }
+  });
+
+  it('maps a missing-distance refusal', async () => {
+    const rpc = jest.fn().mockResolvedValue({ data: null, error: { code: 'VRF04', message: '' } });
+    const result = await createRidesRepository(clientWith(rpc)).finalizeRideFare('r1', 68400);
+    expect(result).toMatchObject({ ok: false, error: { kind: 'distanceMissing' } });
+  });
+
+  it('reads the committed split, or null before the fare is entered', async () => {
+    const empty = jest.fn().mockResolvedValue({ data: [], error: null });
+    expect(await createRidesRepository(clientWith(empty)).getRideFare('r1')).toEqual({
+      ok: true,
+      data: null,
+    });
+    const stored = jest
+      .fn()
+      .mockResolvedValue({ data: [fareRow({ finalized: true })], error: null });
+    expect(await createRidesRepository(clientWith(stored)).getRideFare('r1')).toMatchObject({
+      ok: true,
+      data: { finalized: true, shares: [{ amountPaise: 68400 }] },
+    });
+    expect(stored).toHaveBeenCalledWith('get_ride_fare', { p_ride_id: 'r1' });
+  });
+
+  it('never shows an unconfirmed or inconsistent split as committed', async () => {
+    for (const data of [
+      [fareRow({ finalized: false })],
+      [fareRow({ finalized: true, amount_paise: 1 })],
+    ]) {
+      const rpc = jest.fn().mockResolvedValue({ data, error: null });
+      expect(await createRidesRepository(clientWith(rpc)).getRideFare('r1')).toMatchObject({
+        ok: false,
+        error: { kind: 'unknown' },
+      });
+    }
+  });
+});

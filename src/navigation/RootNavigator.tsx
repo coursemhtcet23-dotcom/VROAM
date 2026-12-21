@@ -12,6 +12,8 @@ import { JoinRequestScreen } from '../screens/rides/JoinRequestScreen';
 import { CancelRideScreen } from '../screens/rides/CancelRideScreen';
 import { LeaveRideScreen } from '../screens/rides/LeaveRideScreen';
 import { RemoveRiderScreen } from '../screens/rides/RemoveRiderScreen';
+import { EnterFareScreen } from '../screens/rides/EnterFareScreen';
+import { FareSplitScreen } from '../screens/rides/FareSplitScreen';
 import { RideLobbyScreen } from '../screens/rides/RideLobbyScreen';
 import { RideRequestsScreen } from '../screens/rides/RideRequestsScreen';
 import { StartRideScreen } from '../screens/rides/StartRideScreen';
@@ -103,6 +105,8 @@ export function RootNavigator() {
           <Root.Screen name="RideRequests" component={RideRequestsScreen} />
           <Root.Screen name="RideLobby" component={RideLobbyScreen} />
           <Root.Screen name="StartRide" component={StartRideScreen} />
+          <Root.Screen name="EnterFare" component={EnterFareScreen} />
+          <Root.Screen name="FareSplit" component={FareSplitScreen} />
           <Root.Screen name="LeaveRide" component={LeaveRideScreen} />
           <Root.Screen name="RemoveRider" component={RemoveRiderScreen} />
           <Root.Screen name="CancelRide" component={CancelRideScreen} />

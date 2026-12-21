@@ -84,6 +84,13 @@ export type RootStackParamList = {
   RemoveRider: { rideId: string; memberId: string };
   /** Creator's cancel confirmation (14:65). */
   CancelRide: { rideId: string };
+  /** Creator enters the actual fare paid, step 1 of 2 (2:54). */
+  EnterFare: { rideId: string };
+  /**
+   * Fare split (2:58). With farePaise (whole paise) it is the creator's review of that fare,
+   * step 2 of 2; without it, the committed split.
+   */
+  FareSplit: { rideId: string; farePaise?: number };
   ComingSoon: { feature: ComingSoonFeature };
 };
 
