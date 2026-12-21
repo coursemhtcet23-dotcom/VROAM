@@ -15,6 +15,9 @@ Status of decisions as of Task 00 (Jira VROAM-2). Unresolved items are **not** i
 | Money               | VROAM does not hold money. UPI is an external handoff; payment states are payer-reported, creator-confirmed, or disputed               |
 | Chat / ratings      | Out of MVP unless explicitly re-approved                                                                                               |
 | Tooling             | `npm run lint`, `format:check`, `typecheck`, `test`; ESLint (eslint-config-expo), Prettier, Jest (jest-expo)                           |
+| Line endings        | LF enforced by `.gitattributes` so format checks behave the same on Windows                                                            |
+| Navigation (Task 01) | React Navigation 7 (native stack + bottom tabs), typed param lists; tabs Home / Rides / Profile; deep-link scheme `vroam`            |
+| UI foundation (Task 01) | Inter font, tokens from Figma, shared components in `src/components`; see [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)                  |
 
 ## Environment and secrets
 
