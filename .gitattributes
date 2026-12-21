@@ -1,0 +1,13 @@
+# Normalize text files to LF in the repository and working tree, regardless of
+# local core.autocrlf, so Prettier format checks behave the same on every OS.
+* text=auto eol=lf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.ttf binary
+*.otf binary
