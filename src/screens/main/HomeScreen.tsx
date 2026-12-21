@@ -1,21 +1,44 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { StyleSheet, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import { Fragment, useCallback } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 
-import { AppText, Button, Divider, EmptyState, Screen } from '../../components';
+import {
+  AppText,
+  Button,
+  CommunityRow,
+  Divider,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  Screen,
+} from '../../components';
+import { useMyCommunities } from '../../features/communities/CommunitiesProvider';
+import { myCommunitySubtitle } from '../../features/communities/communityCopy';
 import { firstNameOf, greetingFor } from '../../features/onboarding/greeting';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
 import type { MainTabScreenProps } from '../../navigation/types';
-import { colors, spacing } from '../../theme';
+import { colors, sizes, spacing } from '../../theme';
 
 /**
- * Home (Figma 2:26). The greeting uses the signed-in user's profile. Community membership
- * arrives with Task 03, so the list shows an empty state rather than sample communities.
+ * Home (Figma 2:26). The greeting uses the signed-in user's profile; "My Communities" lists
+ * the user's active memberships (with exact member counts) and pending requests from the
+ * database, refreshed whenever Home comes into focus.
  */
 export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
   const { state } = useOnboarding();
+  const { state: communities, refresh, reload } = useMyCommunities();
   const name =
     state.status === 'ready' ? firstNameOf(state.snapshot.profile?.displayName ?? '') : '';
   const greeting = `${greetingFor(new Date())} 👋`;
+
+  useFocusEffect(
+    useCallback(() => {
+      void refresh();
+    }, [refresh]),
+  );
+
+  const openCommunities = () => navigation.navigate('Communities');
 
   return (
     <Screen
@@ -33,14 +56,52 @@ export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
         {name ? `${greeting}\n${name}` : greeting}
       </AppText>
       <View style={styles.section}>
-        <AppText variant="section" accessibilityRole="header">
-          My Communities
-        </AppText>
-        <Divider />
-        <EmptyState
-          title="No communities yet"
-          description="Communities you join will appear here."
-        />
+        <View style={styles.heading}>
+          <AppText variant="section" accessibilityRole="header" style={styles.headingText}>
+            My Communities
+          </AppText>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="See all communities"
+            onPress={openCommunities}
+            hitSlop={spacing.xl}
+            style={styles.seeAll}
+          >
+            <AppText variant="subtitleStrong" color="brand">
+              See All
+            </AppText>
+          </Pressable>
+        </View>
+
+        {communities.status === 'loading' ? (
+          <LoadingState label="Loading your communities…" />
+        ) : communities.status === 'error' ? (
+          <ErrorState
+            status="Couldn’t load"
+            title="Your communities didn’t load"
+            description={communities.error.message}
+            onRetry={() => void reload()}
+          />
+        ) : communities.communities.length === 0 ? (
+          <EmptyState
+            title="No communities yet"
+            description="Join a community to see and share rides with its members."
+            action={{ label: 'Find communities', onPress: openCommunities }}
+          />
+        ) : (
+          <View>
+            {communities.communities.map((community) => (
+              <Fragment key={community.id}>
+                <CommunityRow
+                  name={community.name}
+                  subtitle={myCommunitySubtitle(community)}
+                  crest={community.logoUrl ? { uri: community.logoUrl } : undefined}
+                />
+                <Divider />
+              </Fragment>
+            ))}
+          </View>
+        )}
       </View>
     </Screen>
   );
@@ -49,4 +110,7 @@ export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
 const styles = StyleSheet.create({
   greeting: { marginTop: spacing.md },
   section: { gap: spacing.xxl },
+  heading: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
+  headingText: { flex: 1 },
+  seeAll: { minHeight: sizes.minTouchTarget / 2, justifyContent: 'center' },
 });

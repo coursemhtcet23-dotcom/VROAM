@@ -1,6 +1,6 @@
 # VROAM Architecture and Decision Log
 
-Status of decisions as of Task 02 (Task 00: VROAM-2; Tasks 01–02: VROAM-3). Unresolved items are **not** implemented; gated behavior must stay disabled or feature-flagged until the product owner decides.
+Status of decisions as of Task 03 (Task 00: VROAM-2; Tasks 01–02: VROAM-3 and VROAM-4; Task 03: VROAM-5). Unresolved items are **not** implemented; gated behavior must stay disabled or feature-flagged until the product owner decides.
 
 ## Approved baselines
 
@@ -19,6 +19,7 @@ Status of decisions as of Task 02 (Task 00: VROAM-2; Tasks 01–02: VROAM-3). Un
 | Navigation (Task 01) | React Navigation 7 (native stack + bottom tabs), typed param lists; tabs Home / Rides / Profile; deep-link scheme `vroam`            |
 | Auth (Task 02) | Google via Supabase Auth only (PKCE, expo-web-browser), session in expo-secure-store; see [AUTH_SETUP.md](AUTH_SETUP.md) |
 | Profile data (Task 02) | Changelog `002-auth-onboarding.sql`: owner-only RLS, column-limited grants, onboarding RPCs, UPI/phone/name checks |
+| Communities (Task 03) | Changelog `004-communities-membership.sql`: read-only RLS, membership writes only through `join_community`/`leave_community`, history in `community_membership_events`; DB tests via PGlite (`npm run test:db`) |
 | UI foundation (Task 01) | Inter font, tokens from Figma, shared components in `src/components`; see [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)                  |
 
 ## Environment and secrets
@@ -39,5 +40,6 @@ Per [UPI_VALIDATION.md](UPI_VALIDATION.md): UPI input gets optional, free, basic
 4. **Phone-number verification**: undecided; phone numbers are treated as unverified (labelled as such in profile setup).
    **Interim choices in Task 02, to confirm:** phone is **optional** at onboarding and accepted only as an Indian mobile number stored in E.164 (`+91XXXXXXXXXX`); the DB check allows any E.164 number. Change these if the product owner decides otherwise.
 7. **Profile visibility to other users**: Task 02 policies allow users to read only their own profile. Which fields community members, requesters and accepted riders may see is still open and must be added with later tasks.
+8. **Community membership rules (interim choices in Task 03, to confirm):** a `rejected` user cannot request again; a `removed` user cannot rejoin themselves; a `pending` request cannot be withdrawn by the user (only `active` memberships can be left); a pending request becomes active if the community is later made open; onboarding may be finished without joining any community. Community-specific eligibility (for example “Verify student status”) has no data model yet, so restricted rows show the generic “Admin approves requests” copy.
 5. **Distance-based split**: formula, input source, and rounding policy are not approved; do not fabricate distances.
 6. Other open items remain tracked in [USER_FLOWS.md](USER_FLOWS.md#open-productdesign-decisions) and [DATABASE_DESIGN.md](DATABASE_DESIGN.md#open-decisions-before-implementation).

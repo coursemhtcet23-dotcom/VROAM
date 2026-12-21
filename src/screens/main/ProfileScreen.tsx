@@ -17,12 +17,17 @@ import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
 import type { ComingSoonFeature, MainTabScreenProps } from '../../navigation/types';
 import { sizes, spacing } from '../../theme';
 
-const menu: readonly { label: string; icon: IconName; feature: ComingSoonFeature }[] = [
-  { label: 'My Rides', icon: 'person-outline', feature: 'myRides' },
-  { label: 'Payment History', icon: 'wallet-outline', feature: 'paymentHistory' },
-  { label: 'Saved Places', icon: 'location-outline', feature: 'savedPlaces' },
-  { label: 'My Communities', icon: 'chatbubble-outline', feature: 'myCommunities' },
-  { label: 'Settings', icon: 'settings-outline', feature: 'settings' },
+/** `communities` opens the membership screen; other items are later-task placeholders. */
+const menu: readonly {
+  label: string;
+  icon: IconName;
+  target: ComingSoonFeature | 'communities';
+}[] = [
+  { label: 'My Rides', icon: 'person-outline', target: 'myRides' },
+  { label: 'Payment History', icon: 'wallet-outline', target: 'paymentHistory' },
+  { label: 'Saved Places', icon: 'location-outline', target: 'savedPlaces' },
+  { label: 'My Communities', icon: 'chatbubble-outline', target: 'communities' },
+  { label: 'Settings', icon: 'settings-outline', target: 'settings' },
 ];
 
 /**
@@ -70,11 +75,15 @@ export function ProfileScreen({ navigation }: MainTabScreenProps<'Profile'>) {
       <Divider />
       <View>
         {menu.map((item) => (
-          <View key={item.feature}>
+          <View key={item.target}>
             <ListRow
               label={item.label}
               icon={item.icon}
-              onPress={() => navigation.navigate('ComingSoon', { feature: item.feature })}
+              onPress={() =>
+                item.target === 'communities'
+                  ? navigation.navigate('Communities')
+                  : navigation.navigate('ComingSoon', { feature: item.target })
+              }
             />
             <Divider />
           </View>

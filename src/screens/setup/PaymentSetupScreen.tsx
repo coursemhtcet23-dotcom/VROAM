@@ -28,7 +28,7 @@ export function PaymentSetupScreen({ navigation }: SetupScreenProps<'PaymentSetu
       else setSaveError(result.error.message);
       return;
     }
-    navigation.navigate('CommunitiesHandoff');
+    navigation.navigate('CommunitySelection');
   };
 
   const submit = () => {
@@ -39,7 +39,7 @@ export function PaymentSetupScreen({ navigation }: SetupScreenProps<'PaymentSetu
     }
     setError(undefined);
     if (result.value === null && !saved) {
-      navigation.navigate('CommunitiesHandoff'); // Nothing to save or clear.
+      navigation.navigate('CommunitySelection'); // Nothing to save or clear.
       return;
     }
     void save(result.value);
@@ -61,7 +61,7 @@ export function PaymentSetupScreen({ navigation }: SetupScreenProps<'PaymentSetu
           <Button
             label="Skip for now"
             variant="tertiary"
-            onPress={() => navigation.navigate('CommunitiesHandoff')}
+            onPress={() => navigation.navigate('CommunitySelection')}
             disabled={saving}
             accessibilityHint="You can add a UPI ID later, before you need to receive payments."
           />

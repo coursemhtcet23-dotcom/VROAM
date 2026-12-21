@@ -12,6 +12,8 @@ import { useEffect, useMemo, type ReactNode } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AuthProvider, useAuth } from './features/auth/AuthProvider';
+import { createCommunitiesRepository } from './features/communities/communitiesRepository';
+import { CommunitiesRepositoryProvider } from './features/communities/CommunitiesProvider';
 import { createOnboardingRepository } from './features/onboarding/onboardingRepository';
 import { OnboardingProvider } from './features/onboarding/OnboardingProvider';
 import { getSupabaseClient } from './lib/supabase';
@@ -33,20 +35,29 @@ const navigationTheme: Theme = {
   },
 };
 
-/** Connects onboarding data to the current Supabase user. */
-function SessionScopedOnboarding({ children }: { children: ReactNode }) {
+/** Connects onboarding and community data to the current Supabase user. */
+function SessionScopedData({ children }: { children: ReactNode }) {
   const { state } = useAuth();
   const userId = state.status === 'signedIn' ? state.session.user.id : null;
   const signedIn = state.status === 'signedIn';
   // A session only exists when the client was created successfully, so this cannot throw here.
-  const repository = useMemo(
-    () => (signedIn ? createOnboardingRepository(getSupabaseClient()) : null),
-    [signedIn],
-  );
+  const repositories = useMemo(() => {
+    if (!signedIn) return null;
+    const client = getSupabaseClient();
+    return {
+      onboarding: createOnboardingRepository(client),
+      communities: createCommunitiesRepository(client),
+    };
+  }, [signedIn]);
 
   return (
-    <OnboardingProvider userId={repository ? userId : null} repository={repository}>
-      {children}
+    <OnboardingProvider
+      userId={repositories ? userId : null}
+      repository={repositories?.onboarding ?? null}
+    >
+      <CommunitiesRepositoryProvider repository={repositories?.communities ?? null}>
+        {children}
+      </CommunitiesRepositoryProvider>
     </OnboardingProvider>
   );
 }
@@ -77,11 +88,11 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <AuthProvider getClient={getSupabaseClient}>
-        <SessionScopedOnboarding>
+        <SessionScopedData>
           <NavigationContainer linking={linking} theme={navigationTheme}>
             <RootNavigator />
           </NavigationContainer>
-        </SessionScopedOnboarding>
+        </SessionScopedData>
       </AuthProvider>
       <StatusBar style="dark" />
     </SafeAreaProvider>

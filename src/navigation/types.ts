@@ -6,7 +6,7 @@ import type { SignInFailureReason } from '../features/auth/googleSignIn';
 
 /** Features reachable from the shell that later tasks will implement. */
 export type ComingSoonFeature =
-  'createRide' | 'myRides' | 'paymentHistory' | 'savedPlaces' | 'myCommunities' | 'settings';
+  'createRide' | 'myRides' | 'paymentHistory' | 'savedPlaces' | 'settings';
 
 /** Signed-out screens. */
 export type OnboardingStackParamList = {
@@ -18,7 +18,7 @@ export type OnboardingStackParamList = {
 export type SetupStackParamList = {
   ProfileSetup: undefined;
   PaymentSetup: undefined;
-  CommunitiesHandoff: undefined;
+  CommunitySelection: undefined;
   SetupComplete: undefined;
 };
 
@@ -44,6 +44,8 @@ export type RootStackParamList = {
   AuthCallback: AuthCallbackRouteParams | undefined;
   Setup: NavigatorScreenParams<SetupStackParamList> | undefined;
   Main: NavigatorScreenParams<MainTabParamList> | undefined;
+  /** Join/leave communities after onboarding (Home "See All", Profile "My Communities"). */
+  Communities: undefined;
   ComingSoon: { feature: ComingSoonFeature };
 };
 

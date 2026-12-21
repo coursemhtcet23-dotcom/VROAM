@@ -25,6 +25,7 @@
     "react-native-screens": "~4.31.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
     "@testing-library/react-native": "^14.1.1",
     "@types/jest": "^30.0.0",
     "@types/react": "~19.3.0",
@@ -44,13 +45,18 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
-    "test": "jest"
+    "test": "jest",
+    "test:db": "node --test \"liquibase/tests/*.dbtest.mjs\""
   },
   "private": true,
   "jest": {
     "preset": "jest-expo",
     "setupFiles": [
       "<rootDir>/jest/setup.ts"
+    ],
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "<rootDir>/liquibase/"
     ]
   }
 }
