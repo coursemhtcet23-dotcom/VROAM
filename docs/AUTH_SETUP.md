@@ -1,0 +1,55 @@
+# Google Sign-in Setup (Supabase Auth)
+
+VROAM's only sign-in method is Google through Supabase Auth (PKCE flow). This guide uses placeholders only; never commit real values.
+
+## 1. Google Cloud OAuth client
+
+1. In Google Cloud Console → **APIs & Services → OAuth consent screen**, configure the app (name VROAM, support email, scopes `openid`, `email`, `profile`).
+2. **Credentials → Create credentials → OAuth client ID → Web application.**
+3. Add the Supabase callback as an **Authorized redirect URI**:
+   `https://<your-project-ref>.supabase.co/auth/v1/callback`
+4. Keep the generated **client ID** and **client secret** for the next step. The secret goes **only** into the Supabase dashboard, never into the app, `.env*` files, or the repository.
+
+## 2. Supabase dashboard
+
+1. **Authentication → Sign In / Providers → Google**: enable it and paste the client ID and client secret.
+2. Leave email/password, phone and magic-link providers **disabled** (MVP rule: Google only).
+3. **Authentication → URL Configuration → Redirect URLs**: add every URL the app returns to:
+   - `vroam://auth/callback` (development and production builds)
+   - Expo Go during development: the URL printed by `Linking.createURL('auth/callback')`, for example `exp://<your-lan-ip>:8081/--/auth/callback`, or the tunnel form `exp://<random>.exp.direct/--/auth/callback`. The address changes with your network or tunnel, so you can use a wildcard such as `exp://**` for development only.
+
+## 3. App environment
+
+Copy `.env.example` to `.env.local` (git-ignored) and set:
+
+```sh
+EXPO_PUBLIC_SUPABASE_URL=https://<your-project-ref>.supabase.co
+EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<your-publishable-or-anon-key>
+```
+
+The publishable key is not a secret, but Row Level Security is mandatory. **Never** add the service-role key. Restart Expo with `--clear` after changing env values.
+
+## 4. Database
+
+Apply Liquibase changelog `liquibase/changelog/002-auth-onboarding.sql` (see [liquibase/README.md](../liquibase/README.md)). It adds owner-only RLS policies, column-limited grants, the UPI format check, and the `upsert_my_profile`, `set_my_upi_id` and `complete_my_onboarding` functions the app calls. Without it, profile setup fails because the initial schema allows no client access.
+
+## How the flow works
+
+1. **Continue with Google** calls `supabase.auth.signInWithOAuth({ provider: 'google', redirectTo, skipBrowserRedirect: true })` and opens the URL with `WebBrowser.openAuthSessionAsync`.
+2. Google returns to Supabase, which redirects to `vroam://auth/callback?code=…`. The app exchanges the code with `exchangeCodeForSession`. If the redirect arrives as a deep link, the `AuthCallback` route performs the same exchange, de-duplicated.
+3. The session is stored in the device keychain/keystore (`expo-secure-store`, chunked because sessions exceed SecureStore's ~2 KB guidance) and refreshed while the app is in the foreground.
+4. The app is signed in **only** when Supabase reports a session. It then loads the user's own profile:
+   - no profile → **Profile setup** (name prefilled from Google, email read-only from Google, optional phone, marked unverified)
+   - profile saved, onboarding unfinished → resume at **UPI setup** (optional, format-checked only)
+   - → **Communities** hand-off (Task 03) → **All done!**, which records completion → **Home**
+5. **Sign out** (Profile tab) clears the stored session after confirmation.
+
+## Troubleshooting
+
+| Symptom | Likely cause |
+| --- | --- |
+| "VROAM isn't configured" screen | `.env.local` missing or Expo not restarted with `--clear` |
+| Browser shows a Supabase "redirect URL not allowed" error, or returns to the web site | The app's redirect URL isn't in Supabase **Redirect URLs** |
+| "Google sign-in isn't available right now" | Google provider disabled, or the client ID/secret is wrong |
+| Profile save fails with a permission error | Changelog 002 not applied to the database |
+| Expo Go: "Failed to download remote update" | Phone can't reach the dev server; use `npx expo start --tunnel ngrok` (see README) |

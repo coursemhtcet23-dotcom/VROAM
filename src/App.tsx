@@ -1,17 +1,89 @@
+import {
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+  Inter_700Bold,
+  useFonts,
+} from '@expo-google-fonts/inter';
+import { DefaultTheme, NavigationContainer, type Theme } from '@react-navigation/native';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, type ReactNode } from 'react';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { APP_NAME } from './config/app';
+import { AuthProvider, useAuth } from './features/auth/AuthProvider';
+import { createOnboardingRepository } from './features/onboarding/onboardingRepository';
+import { OnboardingProvider } from './features/onboarding/OnboardingProvider';
+import { getSupabaseClient } from './lib/supabase';
+import { linking } from './navigation/linking';
+import { RootNavigator } from './navigation/RootNavigator';
+import { colors } from './theme';
 
-export default function App() {
+void SplashScreen.preventAutoHideAsync();
+
+const navigationTheme: Theme = {
+  ...DefaultTheme,
+  colors: {
+    ...DefaultTheme.colors,
+    primary: colors.primary,
+    background: colors.surface,
+    card: colors.surface,
+    text: colors.textPrimary,
+    border: colors.border,
+  },
+};
+
+/** Connects onboarding data to the current Supabase user. */
+function SessionScopedOnboarding({ children }: { children: ReactNode }) {
+  const { state } = useAuth();
+  const userId = state.status === 'signedIn' ? state.session.user.id : null;
+  const signedIn = state.status === 'signedIn';
+  // A session only exists when the client was created successfully, so this cannot throw here.
+  const repository = useMemo(
+    () => (signedIn ? createOnboardingRepository(getSupabaseClient()) : null),
+    [signedIn],
+  );
+
   return (
-    <View style={styles.container}>
-      <Text accessibilityRole="header">{APP_NAME}</Text>
-      <StatusBar style="auto" />
-    </View>
+    <OnboardingProvider userId={repository ? userId : null} repository={repository}>
+      {children}
+    </OnboardingProvider>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
-});
+export default function App() {
+  const [fontsLoaded, fontError] = useFonts({
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+  });
+  const ready = fontsLoaded || fontError !== null;
+
+  useEffect(() => {
+    if (fontError && __DEV__) {
+      // Falls back to the platform font; the UI stays usable.
+      console.warn('Inter font failed to load; using the system font.', fontError);
+    }
+    if (ready) {
+      void SplashScreen.hideAsync();
+    }
+  }, [ready, fontError]);
+
+  if (!ready) {
+    return null;
+  }
+
+  return (
+    <SafeAreaProvider>
+      <AuthProvider getClient={getSupabaseClient}>
+        <SessionScopedOnboarding>
+          <NavigationContainer linking={linking} theme={navigationTheme}>
+            <RootNavigator />
+          </NavigationContainer>
+        </SessionScopedOnboarding>
+      </AuthProvider>
+      <StatusBar style="dark" />
+    </SafeAreaProvider>
+  );
+}

@@ -1,0 +1,156 @@
+import type { Session, SupabaseClient } from '@supabase/supabase-js';
+import * as Linking from 'expo-linking';
+import * as WebBrowser from 'expo-web-browser';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import { AppState } from 'react-native';
+
+import { AUTH_CALLBACK_PATH } from '../../navigation/linkingConfig';
+import {
+  completeSignInFromParams,
+  signInWithGoogle,
+  type GoogleSignInResult,
+} from './googleSignIn';
+import type { AuthCallbackParams } from './oauthCallback';
+
+export type AuthState =
+  | { status: 'initializing' }
+  | { status: 'misconfigured'; message: string }
+  | { status: 'signedOut'; notice?: string }
+  | { status: 'signedIn'; session: Session };
+
+export type SignOutResult = { ok: true } | { ok: false; message: string };
+
+export interface AuthContextValue {
+  state: AuthState;
+  signInWithGoogle: () => Promise<GoogleSignInResult>;
+  completeSignInFromCallback: (params: AuthCallbackParams) => Promise<GoogleSignInResult>;
+  signOut: () => Promise<SignOutResult>;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export const SESSION_EXPIRED_NOTICE = 'Your session has expired. Please sign in again.';
+
+export interface AuthProviderProps {
+  /** Factory so a missing configuration becomes a visible setup error, not a crash. */
+  getClient: () => SupabaseClient;
+  children: ReactNode;
+}
+
+type ClientSetup = { client: SupabaseClient } | { client: null; message: string };
+
+const setUpClient = (getClient: () => SupabaseClient): ClientSetup => {
+  try {
+    return { client: getClient() };
+  } catch (error) {
+    return {
+      client: null,
+      message: error instanceof Error ? error.message : 'Supabase is not configured.',
+    };
+  }
+};
+
+export function AuthProvider({ getClient, children }: AuthProviderProps) {
+  // Created once; a missing configuration becomes a visible state instead of a crash.
+  const [setup] = useState(() => setUpClient(getClient));
+  const client = setup.client;
+  const [state, setState] = useState<AuthState>(() =>
+    setup.client ? { status: 'initializing' } : { status: 'misconfigured', message: setup.message },
+  );
+
+  useEffect(() => {
+    if (!client) return undefined;
+    const supabase = client;
+    let active = true;
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!active) return;
+      if (error) {
+        // An unusable stored session (e.g. revoked/expired refresh token).
+        setState({ status: 'signedOut', notice: SESSION_EXPIRED_NOTICE });
+        return;
+      }
+      setState(
+        data.session ? { status: 'signedIn', session: data.session } : { status: 'signedOut' },
+      );
+    });
+
+    const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      setState((previous) => {
+        if (session) return { status: 'signedIn', session };
+        // Keep an existing notice (e.g. session expired) when already signed out.
+        return previous.status === 'signedOut' ? previous : { status: 'signedOut' };
+      });
+    });
+
+    // Refresh tokens only while the app is in the foreground (Supabase React Native guidance).
+    const syncRefresh = (appState: string | null | undefined) => {
+      if (appState === 'active') void supabase.auth.startAutoRefresh();
+      else void supabase.auth.stopAutoRefresh();
+    };
+    syncRefresh(AppState.currentState);
+    const appStateSubscription = AppState.addEventListener('change', syncRefresh);
+
+    return () => {
+      active = false;
+      subscription.subscription.unsubscribe();
+      appStateSubscription.remove();
+      void supabase.auth.stopAutoRefresh();
+    };
+  }, [client]);
+
+  const startGoogleSignIn = useCallback(async (): Promise<GoogleSignInResult> => {
+    if (!client) return { kind: 'failed', reason: 'providerUnavailable' };
+    return signInWithGoogle({
+      auth: client.auth,
+      redirectUrl: Linking.createURL(AUTH_CALLBACK_PATH),
+      openAuthSession: (url, redirectUrl) => WebBrowser.openAuthSessionAsync(url, redirectUrl),
+    });
+  }, [client]);
+
+  const completeSignInFromCallback = useCallback(
+    async (params: AuthCallbackParams): Promise<GoogleSignInResult> => {
+      if (!client) return { kind: 'failed', reason: 'providerUnavailable' };
+      return completeSignInFromParams(client.auth, params);
+    },
+    [client],
+  );
+
+  const signOut = useCallback(async (): Promise<SignOutResult> => {
+    if (!client) return { ok: false, message: 'Supabase is not configured.' };
+    const { error } = await client.auth.signOut({ scope: 'local' });
+    if (error) {
+      return { ok: false, message: 'Couldn’t sign out. Check your connection and try again.' };
+    }
+    return { ok: true };
+  }, [client]);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      state,
+      signInWithGoogle: startGoogleSignIn,
+      completeSignInFromCallback,
+      signOut,
+    }),
+    [state, startGoogleSignIn, completeSignInFromCallback, signOut],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const value = useContext(AuthContext);
+  if (!value) throw new Error('useAuth must be used inside AuthProvider');
+  return value;
+}
+
+/** Context provider for tests and previews that supply a fixed auth value. */
+export const AuthContextProvider = AuthContext.Provider;

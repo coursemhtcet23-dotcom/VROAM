@@ -20,6 +20,22 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": [
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/vroam-pin.png",
+          "imageWidth": 101,
+          "resizeMode": "contain",
+          "backgroundColor": "#352C94"
+        }
+      ],
+      "expo-asset",
+      "expo-secure-store",
+      "expo-web-browser"
+    ],
+    "scheme": "vroam"
   }
 }
