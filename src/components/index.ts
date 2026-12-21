@@ -12,6 +12,7 @@ export { ListRow, type IconName } from './ListRow';
 export { InfoPanel } from './InfoPanel';
 export { LoadingState } from './LoadingState';
 export { PickerField } from './PickerField';
+export { RequestCard } from './RequestCard';
 export { RideCard } from './RideCard';
 export { Screen } from './Screen';
 export { SearchField } from './SearchField';

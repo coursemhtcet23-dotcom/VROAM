@@ -47,7 +47,8 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "test": "jest",
-    "test:db": "node --test \"liquibase/tests/*.dbtest.mjs\""
+    "test:db": "node --test \"liquibase/tests/*.dbtest.mjs\"",
+    "test:db:pg": "node --test \"liquibase/tests/*.pgtest.mjs\""
   },
   "private": true,
   "jest": {

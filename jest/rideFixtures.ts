@@ -1,3 +1,4 @@
+import type { MyJoinRequest, RideRequest } from '../src/features/rides/joinRequests';
 import type { FeedRide, RideDetail, RidesRepository } from '../src/features/rides/ridesRepository';
 
 /** Test fixtures only; never used by the app. */
@@ -42,5 +43,29 @@ export const fakeRidesRepository = (
   getRide: jest
     .fn()
     .mockResolvedValue({ ok: false, error: { kind: 'notFound', message: 'Not found' } }),
+  requestToJoin: jest
+    .fn()
+    .mockResolvedValue({ ok: true, data: { requestId: 'request-1', status: 'pending' } }),
+  withdrawJoinRequest: jest.fn().mockResolvedValue({ ok: true, data: 'cancelled' }),
+  respondToJoinRequest: jest.fn().mockResolvedValue({ ok: true, data: 'accepted' }),
+  listRideRequests: jest.fn().mockResolvedValue({ ok: true, data: [] }),
+  getMyJoinRequest: jest.fn().mockResolvedValue({ ok: true, data: null }),
+  ...overrides,
+});
+
+export const myJoinRequest = (overrides: Partial<MyJoinRequest> = {}): MyJoinRequest => ({
+  id: 'request-1',
+  origin: 'Kandivali West',
+  destination: 'NMIMS',
+  status: 'pending',
+  requestedAt: new Date('2026-12-21T10:00:00Z'),
+  respondedAt: null,
+  ...overrides,
+});
+
+export const rideRequest = (overrides: Partial<RideRequest> = {}): RideRequest => ({
+  ...myJoinRequest(),
+  requesterName: 'Akanksha Iyer',
+  requesterPhotoUrl: null,
   ...overrides,
 });

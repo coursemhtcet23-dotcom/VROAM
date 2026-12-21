@@ -8,6 +8,8 @@ const splitLabels: Record<SplitMethod, string> = {
 
 export const rideTypeLabel = (type: RideType) => rideTypeLabels[type];
 
+export const splitMethodLabel = (split: SplitMethod) => splitLabels[split];
+
 /** Rides read back from the database may carry the schema's legacy 'other' type. */
 export type StoredRideType = RideType | 'other';
 

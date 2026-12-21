@@ -17,3 +17,6 @@ databaseChangeLog:
   - include:
       file: changelog/006-ride-discovery.sql
       relativeToChangelogFile: true
+  - include:
+      file: changelog/007-join-requests.sql
+      relativeToChangelogFile: true

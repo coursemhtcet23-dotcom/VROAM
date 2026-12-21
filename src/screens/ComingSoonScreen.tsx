@@ -2,7 +2,6 @@ import { AppBar, Screen, StateMessage } from '../components';
 import type { ComingSoonFeature, RootStackScreenProps } from '../navigation/types';
 
 export const comingSoonTitles: Record<ComingSoonFeature, string> = {
-  joinRequests: 'Join requests',
   myRides: 'My rides',
   paymentHistory: 'Payment history',
   savedPlaces: 'Saved places',
