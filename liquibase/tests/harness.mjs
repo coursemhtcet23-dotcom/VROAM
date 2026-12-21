@@ -13,7 +13,7 @@ import { PGlite } from '@electric-sql/pglite';
 const liquibaseDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 // Same Supabase objects as the "Create Supabase Auth stub" step in .github/workflows/liquibase.yml.
-const SUPABASE_STUB = `
+export const SUPABASE_STUB = `
 CREATE ROLE anon NOLOGIN;
 CREATE ROLE authenticated NOLOGIN;
 CREATE SCHEMA auth;

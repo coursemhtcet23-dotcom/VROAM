@@ -1,0 +1,240 @@
+// Real-PostgreSQL checks that PGlite (single connection) cannot do: concurrent last-seat
+// acceptances and concurrent duplicate requests (Task 06), plus the full changelog round trip
+// on a real server. Run with `npm run test:db:pg`.
+//
+// Uses locally installed PostgreSQL binaries (initdb, pg_ctl, psql; found on PATH or in
+// PG_BIN) to create a throwaway cluster in the OS temp directory on a free localhost port,
+// and deletes it afterwards. No Docker, and no existing server or database is touched.
+// Skips (does not fail) when the binaries are not installed.
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+
+import { loadChangesets, SUPABASE_STUB } from './harness.mjs';
+
+const exe = (name) => (process.platform === 'win32' ? `${name}.exe` : name);
+
+function findBinDir() {
+  const dirs = [process.env.PG_BIN, ...(process.env.PATH ?? '').split(delimiter)].filter(Boolean);
+  return dirs.find((dir) => ['initdb', 'pg_ctl', 'psql'].every((b) => existsSync(join(dir, exe(b)))));
+}
+
+const binDir = findBinDir();
+const bin = (name) => join(binDir, exe(name));
+
+const freePort = () =>
+  new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+
+let dataDir;
+let port;
+const DB = 'vroam_test';
+
+function run(cmd, args, input) {
+  const result = spawnSync(cmd, args, { input, encoding: 'utf8', timeout: 120_000 });
+  if (result.status !== 0) {
+    throw new Error(`${cmd} ${args.join(' ')} failed:\n${result.stderr}${result.stdout}`);
+  }
+  return result.stdout;
+}
+
+const psqlArgs = (db = DB) => [
+  '-h', '127.0.0.1', '-p', String(port), '-U', 'postgres', '-d', db,
+  '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose',
+];
+
+/** Runs SQL as the database owner and returns trimmed output lines. */
+const sql = (text, db = DB) =>
+  run(bin('psql'), psqlArgs(db), text).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+
+/** Starts a psql session without waiting; resolves with its exit code, output and duration. */
+function session(text) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const child = spawn(bin('psql'), psqlArgs(), { stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => (stdout += d));
+    child.stderr.on('data', (d) => (stderr += d));
+    child.on('close', (code) => resolve({ code, stdout, stderr, ms: Date.now() - started }));
+    child.stdin.end(text);
+  });
+}
+
+/** SQL that runs `body` in one transaction as a signed-in Supabase user. */
+const asUser = (userId, body) => `
+\\set VERBOSITY verbose
+BEGIN;
+SET LOCAL "request.jwt.claims" = '{"sub":"${userId}","role":"authenticated"}';
+SET LOCAL ROLE authenticated;
+${body}
+COMMIT;
+`;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const ids = {
+  admin: '00000000-0000-4000-8000-000000000001',
+  cara: '00000000-0000-4000-8000-0000000000ca',
+  community: '50000000-0000-4000-8000-00000000000a',
+};
+const riders = Array.from({ length: 6 }, (_, i) => `00000000-0000-4000-8000-0000000001${String(i).padStart(2, '0')}`);
+
+/** A fresh open ride with `seats` total (creator included) and one pending request per rider. */
+function rideWithRequests(seats, requesters) {
+  const ride = randomUUID();
+  const requests = requesters.map(() => randomUUID());
+  sql(`
+    BEGIN;
+    INSERT INTO public.rides (id, creator_id, origin, destination, departure_time, seats_limit, ride_type, split_method)
+    VALUES ('${ride}', '${ids.cara}', 'Borivali West', 'NMIMS', now() + interval '3 hours', ${seats}, 'cab', 'equal');
+    INSERT INTO public.ride_communities (ride_id, community_id) VALUES ('${ride}', '${ids.community}');
+    ${requesters
+      .map(
+        (user, i) =>
+          `INSERT INTO public.ride_requests (id, ride_id, user_id, origin, destination) VALUES ('${requests[i]}', '${ride}', '${user}', 'Kandivali West', 'NMIMS');`,
+      )
+      .join('\n')}
+    COMMIT;
+  `);
+  return { ride, requests };
+}
+
+const activeMembers = (ride) =>
+  Number(sql(`SELECT count(*) FROM public.ride_members WHERE ride_id = '${ride}' AND status = 'active'`)[0]);
+
+describe('real PostgreSQL (disposable cluster)', { skip: binDir ? false : 'PostgreSQL binaries not found (set PG_BIN)' }, () => {
+  before(async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'vroam-pg-'));
+    port = await freePort();
+    run(bin('initdb'), ['-D', dataDir, '-U', 'postgres', '-A', 'trust', '-E', 'UTF8', '--no-locale']);
+    // The server outlives pg_ctl; it must not inherit our pipes or spawnSync never returns.
+    const start = spawnSync(
+      bin('pg_ctl'),
+      ['-D', dataDir, '-l', join(dataDir, 'server.log'), '-w', '-o', `-p ${port} -c listen_addresses=127.0.0.1`, 'start'],
+      { stdio: 'ignore', timeout: 120_000 },
+    );
+    assert.equal(start.status, 0, `pg_ctl start failed; see ${join(dataDir, 'server.log')}`);
+    sql(`CREATE DATABASE ${DB};`, 'postgres');
+    sql(SUPABASE_STUB);
+  });
+
+  after(() => {
+    if (!dataDir) return;
+    spawnSync(bin('pg_ctl'), ['-D', dataDir, '-m', 'immediate', '-w', 'stop']);
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  });
+
+  it('applies every changeset, rolls all back newest-first, and re-applies', () => {
+    const changesets = loadChangesets();
+    const apply = () => {
+      for (const cs of changesets) sql(`BEGIN;\n${cs.sql}\nCOMMIT;`);
+    };
+    apply();
+    for (const cs of [...changesets].reverse()) {
+      assert.ok(cs.rollback.trim(), `${cs.id} has no rollback`);
+      sql(`BEGIN;\n${cs.rollback}\nCOMMIT;`);
+    }
+    assert.deepEqual(sql(`SELECT count(*) FROM pg_tables WHERE schemaname = 'public'`), ['0']);
+    apply();
+
+    sql(`
+      INSERT INTO auth.users (id) VALUES ('${ids.admin}'), ('${ids.cara}'), ${riders.map((r) => `('${r}')`).join(', ')};
+      INSERT INTO public.profiles (id, display_name) VALUES ('${ids.admin}', 'Admin'), ('${ids.cara}', 'Cara'),
+        ${riders.map((r, i) => `('${r}', 'Rider ${i}')`).join(', ')};
+      INSERT INTO public.communities (id, name, type, access_type, status, created_by)
+        VALUES ('${ids.community}', 'Alpha', 'college', 'open', 'active', '${ids.admin}');
+      INSERT INTO public.community_members (community_id, user_id, status) VALUES
+        ('${ids.community}', '${ids.cara}', 'active'), ${riders.map((r) => `('${ids.community}', '${r}', 'active')`).join(', ')};
+    `);
+  });
+
+  it('a second acceptance waits for the ride lock and then finds the ride full', async () => {
+    const { ride, requests } = rideWithRequests(2, [riders[0], riders[1]]);
+    const first = session(
+      asUser(ids.cara, `SELECT public.respond_to_join_request('${requests[0]}', true);\nSELECT pg_sleep(1.5);`),
+    );
+    await sleep(400); // the first transaction now holds the ride row lock
+    const second = await session(
+      asUser(ids.cara, `SELECT public.respond_to_join_request('${requests[1]}', true);`),
+    );
+    const winner = await first;
+
+    assert.equal(winner.code, 0, winner.stderr);
+    assert.match(winner.stdout, /accepted/);
+    assert.notEqual(second.code, 0);
+    assert.match(second.stderr, /VRQ06/);
+    assert.ok(second.ms >= 900, `second acceptance should have waited, took ${second.ms} ms`);
+    assert.equal(activeMembers(ride), 2);
+    assert.deepEqual(
+      sql(`SELECT status FROM public.ride_requests WHERE ride_id = '${ride}' ORDER BY status`),
+      ['accepted', 'pending'],
+    );
+  });
+
+  it('simultaneous acceptances never overbook: exactly one wins the last seat', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const { ride, requests } = rideWithRequests(2, riders.slice(0, 5));
+      const results = await Promise.all(
+        requests.map((request) =>
+          session(asUser(ids.cara, `SELECT public.respond_to_join_request('${request}', true);`)),
+        ),
+      );
+      const winners = results.filter((r) => r.code === 0);
+      const losers = results.filter((r) => r.code !== 0);
+      assert.equal(winners.length, 1, `round ${round}: ${results.map((r) => r.stderr).join('\n')}`);
+      for (const loser of losers) assert.match(loser.stderr, /VRQ06/);
+      assert.equal(activeMembers(ride), 2);
+      assert.deepEqual(
+        sql(
+          `SELECT count(*) FROM public.notifications WHERE type = 'join_request_accepted'
+             AND entity_id IN (SELECT id FROM public.ride_requests WHERE ride_id = '${ride}')`,
+        ),
+        ['1'],
+      );
+    }
+  });
+
+  it('two seats left and four simultaneous acceptances: exactly two win', async () => {
+    const { ride, requests } = rideWithRequests(3, riders.slice(0, 4));
+    const results = await Promise.all(
+      requests.map((request) =>
+        session(asUser(ids.cara, `SELECT public.respond_to_join_request('${request}', true);`)),
+      ),
+    );
+    assert.equal(results.filter((r) => r.code === 0).length, 2);
+    assert.equal(activeMembers(ride), 3);
+  });
+
+  it('simultaneous requests from one user leave a single pending request', async () => {
+    const { ride } = rideWithRequests(4, []);
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        session(
+          asUser(
+            riders[5],
+            `SELECT request_id FROM public.request_to_join('${randomUUID()}', '${ride}', 'Malad West', 'NMIMS');`,
+          ),
+        ),
+      ),
+    );
+    for (const r of results) assert.equal(r.code, 0, r.stderr);
+    const returned = new Set(results.map((r) => r.stdout.trim()));
+    assert.equal(returned.size, 1);
+    assert.deepEqual(
+      sql(`SELECT count(*) FROM public.ride_requests WHERE ride_id = '${ride}' AND user_id = '${riders[5]}'`),
+      ['1'],
+    );
+  });
+});

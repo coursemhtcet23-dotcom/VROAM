@@ -57,7 +57,7 @@ export function RidePostedScreen({ navigation, route }: RootStackScreenProps<'Ri
         <View style={styles.actions}>
           <Button
             label="Manage join requests"
-            onPress={() => navigation.navigate('ComingSoon', { feature: 'joinRequests' })}
+            onPress={() => navigation.navigate('RideRequests', { rideId })}
           />
           <Button
             label="Back to rides"

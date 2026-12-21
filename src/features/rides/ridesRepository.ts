@@ -3,6 +3,17 @@ import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
 import { toRepositoryError } from '../onboarding/onboardingRepository';
 import { toDepartureIso } from './departureTime';
 import type { RideDraft, RideType, SplitMethod } from './rideDraft';
+import {
+  parseJoinOutcome,
+  parseMyJoinRequest,
+  parseRideRequest,
+  isJoinRequestStatus,
+  type JoinOutcome,
+  type JoinRequestInput,
+  type JoinRequestStatus,
+  type MyJoinRequest,
+  type RideRequest,
+} from './joinRequests';
 import { dayWindow, normalizedSearch, type RideFilters } from './rideFilters';
 import type { StoredRideType } from './rideSummary';
 
@@ -92,6 +103,16 @@ export type RideErrorKind =
   | 'notFound'
   | 'notMember'
   | 'filters'
+  | 'joinLabels'
+  | 'ownRide'
+  | 'notOpen'
+  | 'alreadyRider'
+  | 'declined'
+  | 'full'
+  | 'withdrawn'
+  | 'alreadyDecided'
+  | 'ineligible'
+  | 'requestNotFound'
   | 'offline'
   | 'sessionExpired'
   | 'profileMissing'
@@ -118,6 +139,16 @@ const messages: Record<RideErrorKind, string> = {
   notFound: 'This ride couldn’t be found.',
   notMember: 'You’re not an active member of this community, so its rides aren’t shown.',
   filters: 'Those filters aren’t valid. Clear them and try again.',
+  joinLabels: 'Check your pickup and drop-off: they must be different and under 120 characters.',
+  ownRide: 'You can’t request to join your own ride.',
+  notOpen: 'This ride isn’t taking riders any more.',
+  alreadyRider: 'This rider is already on the ride.',
+  declined: 'Your earlier request for this ride was declined, so you can’t request it again.',
+  full: 'The last seat was taken. No seat was reserved.',
+  withdrawn: 'The rider withdrew this request.',
+  alreadyDecided: 'This request already has a different outcome.',
+  ineligible: 'This rider is no longer a member of any community the ride is shared with.',
+  requestNotFound: 'This request couldn’t be found.',
   offline: 'You seem to be offline. Check your connection and try again.',
   sessionExpired: 'Your session has expired. Please sign in again.',
   profileMissing: 'Finish setting up your profile before posting a ride.',
@@ -125,7 +156,7 @@ const messages: Record<RideErrorKind, string> = {
   unknown: 'Something went wrong. Please try again.',
 };
 
-/** Error codes raised by changelog 005 (create_ride/get_my_ride) and 006 (discovery). */
+/** Error codes raised by changelogs 005 (creation), 006 (discovery) and 007 (join requests). */
 const rideCodes: Record<string, RideErrorKind> = {
   VRR01: 'route',
   VRR02: 'departure',
@@ -137,6 +168,16 @@ const rideCodes: Record<string, RideErrorKind> = {
   VRR10: 'notFound',
   VRR11: 'notMember',
   VRR12: 'filters',
+  VRQ01: 'joinLabels',
+  VRQ02: 'ownRide',
+  VRQ03: 'notOpen',
+  VRQ04: 'alreadyRider',
+  VRQ05: 'declined',
+  VRQ06: 'full',
+  VRQ07: 'withdrawn',
+  VRQ08: 'alreadyDecided',
+  VRQ09: 'ineligible',
+  VRQ10: 'requestNotFound',
 };
 
 /** Exported for tests. */
@@ -321,11 +362,22 @@ export interface RidesRepository {
   ): Promise<RideResult<FeedPage>>;
   /** A ride the caller may see (creator, accepted rider, or audience member); else notFound. */
   getRide(rideId: string): Promise<RideResult<RideDetail>>;
+  /** Persisted outcome of a join request; retries with the same key never duplicate it. */
+  requestToJoin(input: JoinRequestInput): Promise<RideResult<JoinOutcome>>;
+  /** Withdraws the caller's own pending request; resolves with the persisted status. */
+  withdrawJoinRequest(requestId: string): Promise<RideResult<JoinRequestStatus>>;
+  /** Creator only. Acceptance is atomic and capacity-checked in the database. */
+  respondToJoinRequest(requestId: string, accept: boolean): Promise<RideResult<JoinRequestStatus>>;
+  /** Creator only: every request on the ride, pending first. */
+  listRideRequests(rideId: string): Promise<RideResult<RideRequest[]>>;
+  /** The caller's latest request on the ride, or null if they never requested it. */
+  getMyJoinRequest(rideId: string): Promise<RideResult<MyJoinRequest | null>>;
 }
 
 /**
  * Ride data access. All writes go through create_ride (changelog 005); discovery reads go
- * through list_community_rides/get_ride (changelog 006), which enforce visibility.
+ * through list_community_rides/get_ride (changelog 006), which enforce visibility; join
+ * requests go through the changelog 007 functions.
  */
 export function createRidesRepository(client: SupabaseClient): RidesRepository {
   return {
@@ -396,6 +448,57 @@ export function createRidesRepository(client: SupabaseClient): RidesRepository {
       if (error) return fail(error);
       const ride = Array.isArray(data) && data.length === 1 ? parseRideDetail(data[0]) : null;
       return ride ? { ok: true, data: ride } : unexpected();
+    },
+
+    async requestToJoin({ requestKey, rideId, origin, destination }) {
+      const { data, error } = await client.rpc('request_to_join', {
+        p_client_request_id: requestKey,
+        p_ride_id: rideId,
+        p_origin: origin,
+        p_destination: destination,
+      });
+      if (error) return fail(error);
+      const outcome = Array.isArray(data) && data.length === 1 ? parseJoinOutcome(data[0]) : null;
+      return outcome ? { ok: true, data: outcome } : unexpected();
+    },
+
+    async withdrawJoinRequest(requestId) {
+      const { data, error } = await client.rpc('withdraw_join_request', {
+        p_request_id: requestId,
+      });
+      if (error) return fail(error);
+      return isJoinRequestStatus(data) ? { ok: true, data } : unexpected();
+    },
+
+    async respondToJoinRequest(requestId, accept) {
+      const { data, error } = await client.rpc('respond_to_join_request', {
+        p_request_id: requestId,
+        p_accept: accept,
+      });
+      if (error) return fail(error);
+      return isJoinRequestStatus(data) ? { ok: true, data } : unexpected();
+    },
+
+    async listRideRequests(rideId) {
+      const { data, error } = await client.rpc('list_ride_requests', { p_ride_id: rideId });
+      if (error) return fail(error);
+      if (!Array.isArray(data)) return unexpected();
+      const requests: RideRequest[] = [];
+      for (const row of data) {
+        const request = parseRideRequest(row);
+        if (!request) return unexpected();
+        requests.push(request);
+      }
+      return { ok: true, data: requests };
+    },
+
+    async getMyJoinRequest(rideId) {
+      const { data, error } = await client.rpc('get_my_join_request', { p_ride_id: rideId });
+      if (error) return fail(error);
+      if (!Array.isArray(data) || data.length > 1) return unexpected();
+      if (data.length === 0) return { ok: true, data: null };
+      const request = parseMyJoinRequest(data[0]);
+      return request ? { ok: true, data: request } : unexpected();
     },
   };
 }

@@ -4,7 +4,14 @@ import { render, screen, userEvent } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import { community, fakeCommunitiesRepository } from '../../../jest/communityFixtures';
-import { fakeRidesRepository, feedRide, rideDetail } from '../../../jest/rideFixtures';
+import {
+  fakeRidesRepository,
+  feedRide,
+  myJoinRequest,
+  rideDetail,
+  rideRequest,
+} from '../../../jest/rideFixtures';
+import type { MyJoinRequest } from '../../features/rides/joinRequests';
 
 import {
   AuthContextProvider,
@@ -784,21 +791,6 @@ describe('RootNavigator', () => {
       expect(await screen.findByText('Rides aren’t available')).toBeOnTheScreen();
     });
 
-    it('opens a joinable ride and hands off the join request', async () => {
-      const rides = fakeRidesRepository({
-        listCommunityRides: jest.fn().mockResolvedValue(page([feedRide()])),
-        getRide: jest.fn().mockResolvedValue({ ok: true, data: rideDetail() }),
-      });
-      const user = await openFeed(rides);
-
-      await user.press(await screen.findByText('Dhruv Shah'));
-      expect(await screen.findByText('Open · 3 seats left')).toBeOnTheScreen();
-      expect(rides.getRide).toHaveBeenCalledWith('ride-1');
-      expect(screen.queryByText('Meeting point:', { exact: false })).toBeNull();
-      await user.press(screen.getByRole('button', { name: 'Request to join' }));
-      expect(await screen.findByTestId('coming-soon-screen')).toBeOnTheScreen();
-    });
-
     it.each([
       ['full', 'Full', 'Every seat on this ride is taken.'],
       ['cancelled', 'Cancelled', 'The host cancelled this ride.'],
@@ -854,6 +846,230 @@ describe('RootNavigator', () => {
       await user.press(await screen.findByText('Dhruv Shah'));
       expect(await screen.findByText('This ride isn’t available')).toBeOnTheScreen();
       expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    });
+
+    describe('join requests', () => {
+      /** A fake whose request state changes the way the database would. */
+      const joinFake = (initial: MyJoinRequest | null = null, detail = rideDetail()) => {
+        let mine = initial;
+        const rides = fakeRidesRepository({
+          listCommunityRides: jest.fn().mockResolvedValue(page([feedRide()])),
+          getRide: jest.fn().mockImplementation(async () => ({ ok: true, data: detail })),
+          getMyJoinRequest: jest.fn().mockImplementation(async () => ({ ok: true, data: mine })),
+          requestToJoin: jest.fn().mockImplementation(async ({ origin, destination }) => {
+            mine = myJoinRequest({ origin, destination, status: 'pending' });
+            return { ok: true, data: { requestId: mine.id, status: 'pending' } };
+          }),
+          withdrawJoinRequest: jest.fn().mockImplementation(async () => {
+            if (mine) mine = { ...mine, status: 'cancelled' };
+            return { ok: true, data: 'cancelled' };
+          }),
+        });
+        return { rides, set: (next: MyJoinRequest | null) => (mine = next) };
+      };
+
+      const openRide = async (rides: jest.Mocked<RidesRepository>) => {
+        const user = await openFeed(rides);
+        await user.press(await screen.findByText('Dhruv Shah'));
+        expect(await screen.findByTestId('ride-detail-screen')).toBeOnTheScreen();
+        return user;
+      };
+
+      it('requests a seat from the user’s pickup area and shows the pending request', async () => {
+        const { rides } = joinFake();
+        const user = await openRide(rides);
+
+        expect(await screen.findByText('1 of 4 filled · 3 left')).toBeOnTheScreen();
+        expect(screen.getByLabelText('Your seat: Not reserved')).toBeOnTheScreen();
+        const pickup = screen.getByLabelText('Your pickup area');
+        await user.clear(pickup);
+        await user.type(pickup, 'Kandivali West');
+        await user.press(screen.getByRole('button', { name: 'Request to join' }));
+
+        expect(await screen.findByTestId('join-outcome-pending')).toBeOnTheScreen();
+        expect(screen.getByText('Request sent')).toBeOnTheScreen();
+        expect(screen.getByLabelText('Pickup area: Kandivali West')).toBeOnTheScreen();
+        expect(screen.getByLabelText('Seat: Awaiting approval')).toBeOnTheScreen();
+        expect(rides.requestToJoin).toHaveBeenCalledWith({
+          requestKey: expect.any(String),
+          rideId: 'ride-1',
+          origin: 'Kandivali West',
+          destination: 'NMIMS',
+        });
+      });
+
+      it('checks the pickup before sending anything', async () => {
+        const { rides } = joinFake();
+        const user = await openRide(rides);
+        await user.clear(await screen.findByLabelText('Your pickup area'));
+        await user.press(screen.getByRole('button', { name: 'Request to join' }));
+        expect(await screen.findByText('Enter your pickup area.')).toBeOnTheScreen();
+        expect(rides.requestToJoin).not.toHaveBeenCalled();
+      });
+
+      it('retries a failed submission with the same request key', async () => {
+        const { rides } = joinFake();
+        rides.requestToJoin.mockResolvedValueOnce({
+          ok: false,
+          error: { kind: 'offline', message: 'You seem to be offline.' },
+        });
+        const user = await openRide(rides);
+
+        await user.press(await screen.findByRole('button', { name: 'Request to join' }));
+        expect(await screen.findByText('Request not sent')).toBeOnTheScreen();
+        await user.press(screen.getByRole('button', { name: 'Request to join' }));
+        expect(await screen.findByTestId('join-outcome-pending')).toBeOnTheScreen();
+        const keys = rides.requestToJoin.mock.calls.map(([input]) => input.requestKey);
+        expect(keys).toHaveLength(2);
+        expect(keys[1]).toBe(keys[0]);
+      });
+
+      it('shows the ride-full result when the last seat was taken first', async () => {
+        const { rides } = joinFake();
+        rides.requestToJoin.mockResolvedValueOnce({
+          ok: false,
+          error: { kind: 'full', message: 'The last seat was taken.' },
+        });
+        const user = await openRide(rides);
+
+        await user.press(await screen.findByRole('button', { name: 'Request to join' }));
+        expect(await screen.findByTestId('join-outcome-full')).toBeOnTheScreen();
+        expect(screen.getByText('The ride filled up')).toBeOnTheScreen();
+        await user.press(screen.getByRole('button', { name: 'Back to ride details' }));
+        expect(await screen.findByTestId('ride-detail-screen')).toBeOnTheScreen();
+      });
+
+      it('withdraws a pending request after confirmation and shows the persisted result', async () => {
+        const { rides } = joinFake(myJoinRequest());
+        const user = await openRide(rides);
+
+        await user.press(await screen.findByRole('button', { name: 'View your request' }));
+        await user.press(await screen.findByRole('button', { name: 'Withdraw request' }));
+        expect(await screen.findByText('Withdraw your request?')).toBeOnTheScreen();
+        await user.press(screen.getByRole('button', { name: 'Withdraw request' }));
+
+        expect(await screen.findByTestId('join-outcome-withdrawn')).toBeOnTheScreen();
+        expect(rides.withdrawJoinRequest).toHaveBeenCalledWith('request-1');
+      });
+
+      it('shows the creator’s decision when it was made before the withdrawal', async () => {
+        const { rides, set } = joinFake(myJoinRequest());
+        rides.withdrawJoinRequest.mockImplementationOnce(async () => {
+          set(myJoinRequest({ status: 'accepted' }));
+          return { ok: false, error: { kind: 'alreadyDecided', message: 'Already decided.' } };
+        });
+        const user = await openRide(rides);
+
+        await user.press(await screen.findByRole('button', { name: 'View your request' }));
+        await user.press(await screen.findByRole('button', { name: 'Withdraw request' }));
+        await user.press(await screen.findByRole('button', { name: 'Withdraw request' }));
+        expect(await screen.findByTestId('join-outcome-accepted')).toBeOnTheScreen();
+      });
+
+      it.each([
+        ['accepted', 'join-outcome-accepted', 'Your seat is confirmed'],
+        ['rejected', 'join-outcome-declined', 'You weren’t added to this ride'],
+      ] as const)('shows an %s request', async (status, testID, title) => {
+        const { rides } = joinFake(
+          myJoinRequest({ status }),
+          rideDetail({ meetingPoint: status === 'accepted' ? 'Outside Gate 1' : null }),
+        );
+        const user = await openRide(rides);
+
+        expect(screen.queryByRole('button', { name: 'Request to join' })).toBeNull();
+        await user.press(await screen.findByRole('button', { name: 'View your request' }));
+        expect(await screen.findByTestId(testID)).toBeOnTheScreen();
+        expect(screen.getByText(title)).toBeOnTheScreen();
+        if (status === 'accepted') {
+          expect(screen.getByLabelText('Meet point: Outside Gate 1')).toBeOnTheScreen();
+        }
+      });
+
+      it('lets the user request again after withdrawing', async () => {
+        const { rides } = joinFake(myJoinRequest({ status: 'cancelled' }));
+        await openRide(rides);
+        expect(await screen.findByRole('button', { name: 'Request to join' })).toBeOnTheScreen();
+      });
+    });
+
+    describe('creator inbox', () => {
+      const creatorRide = rideDetail({ isCreator: true, viewerRole: 'creator', joinable: false });
+
+      const inboxFake = () => {
+        let requests = [
+          rideRequest({ id: 'r-a', requesterName: 'Akanksha Iyer' }),
+          rideRequest({ id: 'r-m', requesterName: 'Mahir Mehta', origin: 'Malad West' }),
+        ];
+        return fakeRidesRepository({
+          listCommunityRides: jest.fn().mockResolvedValue(page([feedRide({ isCreator: true })])),
+          getRide: jest.fn().mockResolvedValue({ ok: true, data: creatorRide }),
+          listRideRequests: jest
+            .fn()
+            .mockImplementation(async () => ({ ok: true, data: requests })),
+          respondToJoinRequest: jest
+            .fn()
+            .mockImplementation(async (id: string, accept: boolean) => {
+              const status = accept ? 'accepted' : 'rejected';
+              requests = requests.map((r) => (r.id === id ? { ...r, status } : r));
+              return { ok: true, data: status };
+            }),
+        });
+      };
+
+      const openInbox = async (rides: jest.Mocked<RidesRepository>) => {
+        const user = await openFeed(rides);
+        await user.press(await screen.findByText('Dhruv Shah · Your ride'));
+        await user.press(await screen.findByRole('button', { name: 'Manage join requests' }));
+        expect(await screen.findByTestId('ride-requests-screen')).toBeOnTheScreen();
+        return user;
+      };
+
+      it('lists pending requests with each requester’s route and accepts one', async () => {
+        const rides = inboxFake();
+        const user = await openInbox(rides);
+
+        expect(await screen.findByText('Requests (2)')).toBeOnTheScreen();
+        expect(screen.getByText('Requested pickup: Malad West')).toBeOnTheScreen();
+        await user.press(screen.getByRole('button', { name: 'Accept Akanksha Iyer' }));
+
+        expect(await screen.findByText('Requests (1)')).toBeOnTheScreen();
+        expect(rides.respondToJoinRequest).toHaveBeenCalledWith('r-a', true);
+        expect(screen.getByText('Earlier requests')).toBeOnTheScreen();
+        expect(
+          screen.getByLabelText('Akanksha Iyer, Kandivali West to NMIMS, Accepted'),
+        ).toBeOnTheScreen();
+      });
+
+      it('declines a request', async () => {
+        const rides = inboxFake();
+        const user = await openInbox(rides);
+        await user.press(await screen.findByRole('button', { name: 'Reject Mahir Mehta' }));
+        expect(
+          await screen.findByLabelText('Mahir Mehta, Malad West to NMIMS, Declined'),
+        ).toBeOnTheScreen();
+        expect(rides.respondToJoinRequest).toHaveBeenCalledWith('r-m', false);
+      });
+
+      it('explains a refused acceptance and keeps the request pending', async () => {
+        const rides = inboxFake();
+        rides.respondToJoinRequest.mockResolvedValueOnce({
+          ok: false,
+          error: { kind: 'full', message: 'The last seat was taken. No seat was reserved.' },
+        });
+        const user = await openInbox(rides);
+
+        await user.press(await screen.findByRole('button', { name: 'Accept Mahir Mehta' }));
+        expect(await screen.findByText('The ride is full')).toBeOnTheScreen();
+        expect(screen.getByText('Requests (2)')).toBeOnTheScreen();
+        expect(rides.listRideRequests.mock.calls.length).toBeGreaterThanOrEqual(2);
+      });
+
+      it('shows an empty inbox', async () => {
+        const rides = inboxFake();
+        rides.listRideRequests.mockResolvedValue({ ok: true, data: [] });
+        await openInbox(rides);
+        expect(await screen.findByText('No pending requests')).toBeOnTheScreen();
+      });
     });
   });
 });

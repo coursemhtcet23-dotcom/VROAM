@@ -5,8 +5,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { SignInFailureReason } from '../features/auth/googleSignIn';
 
 /** Features reachable from the shell that later tasks will implement. */
-export type ComingSoonFeature =
-  'joinRequests' | 'myRides' | 'paymentHistory' | 'savedPlaces' | 'settings';
+export type ComingSoonFeature = 'myRides' | 'paymentHistory' | 'savedPlaces' | 'settings';
 
 /** Signed-out screens. */
 export type OnboardingStackParamList = {
@@ -65,6 +64,15 @@ export type RootStackParamList = {
   };
   /** A single ride from the feed, history or a deep link (`vroam://ride/<id>`). */
   RideDetail: { rideId: string };
+  /**
+   * The signed-in user's request on a ride (14:33 pending, 14:41 accepted, 14:45 declined,
+   * 14:73 withdrawn). `outcome: 'full'` shows 14:49 after a request was refused for capacity.
+   */
+  JoinRequest: { rideId: string; outcome?: 'full' };
+  /** Withdraw confirmation (14:37). */
+  WithdrawRequest: { rideId: string; requestId: string };
+  /** The creator's request inbox: accept or decline. */
+  RideRequests: { rideId: string };
   ComingSoon: { feature: ComingSoonFeature };
 };
 
