@@ -5,6 +5,7 @@ import { StyleSheet } from 'react-native';
 import { AppText, Button, InfoPanel, Screen } from '../../components';
 import { useAuth } from '../../features/auth/AuthProvider';
 import type { SignInFailureReason } from '../../features/auth/googleSignIn';
+import { getAuthRedirectUrl } from '../../features/auth/redirectUrl';
 import { useGoogleSignInAction } from '../../features/auth/useGoogleSignInAction';
 import type { OnboardingScreenProps } from '../../navigation/types';
 import { colors, spacing } from '../../theme';
@@ -48,6 +49,13 @@ export function SignInScreen({ navigation }: OnboardingScreenProps<'SignIn'>) {
       <AppText variant="micro" color="secondary" align="center">
         Sign-in powered by Supabase Auth
       </AppText>
+      {__DEV__ ? (
+        <InfoPanel
+          title="Developer: sign-in return address"
+          message={`${getAuthRedirectUrl()}\nAdd this (or exp://** for Expo Go) to Supabase → Authentication → Redirect URLs. If Google keeps loading after Continue, it is missing.`}
+          testID="dev-redirect-url"
+        />
+      ) : null}
     </Screen>
   );
 }

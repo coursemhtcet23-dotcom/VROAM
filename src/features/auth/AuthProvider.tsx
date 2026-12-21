@@ -1,5 +1,4 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
-import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import {
   createContext,
@@ -12,13 +11,13 @@ import {
 } from 'react';
 import { AppState } from 'react-native';
 
-import { AUTH_CALLBACK_PATH } from '../../navigation/linkingConfig';
 import {
   completeSignInFromParams,
   signInWithGoogle,
   type GoogleSignInResult,
 } from './googleSignIn';
 import type { AuthCallbackParams } from './oauthCallback';
+import { getAuthRedirectUrl } from './redirectUrl';
 
 export type AuthState =
   | { status: 'initializing' }
@@ -111,7 +110,7 @@ export function AuthProvider({ getClient, children }: AuthProviderProps) {
     if (!client) return { kind: 'failed', reason: 'providerUnavailable' };
     return signInWithGoogle({
       auth: client.auth,
-      redirectUrl: Linking.createURL(AUTH_CALLBACK_PATH),
+      redirectUrl: getAuthRedirectUrl(),
       openAuthSession: (url, redirectUrl) => WebBrowser.openAuthSessionAsync(url, redirectUrl),
     });
   }, [client]);
