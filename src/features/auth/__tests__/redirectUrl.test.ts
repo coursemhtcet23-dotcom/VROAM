@@ -1,4 +1,4 @@
-import { getAppBaseUrl, getAuthRedirectUrl } from '../redirectUrl';
+import { devServerHost, getAppBaseUrl, getAuthRedirectUrl } from '../redirectUrl';
 
 const mockEnv: { expoGo: boolean; hostUri: string | undefined } = {
   expoGo: false,
@@ -28,8 +28,33 @@ describe('getAuthRedirectUrl', () => {
     expect(getAuthRedirectUrl()).toBe('exp://192.168.0.5:8081/--/auth/callback');
   });
 
+  it('ignores a deep-link path and query carried in hostUri', () => {
+    Object.assign(mockEnv, {
+      expoGo: true,
+      hostUri: 'abc-123.exp.direct/--/auth/callback?code=used-code',
+    });
+    expect(getAuthRedirectUrl()).toBe('exp://abc-123.exp.direct/--/auth/callback');
+  });
+
   it('uses the vroam:// scheme in development and production builds', () => {
     Object.assign(mockEnv, { expoGo: false, hostUri: '192.168.0.5:8081' });
     expect(getAuthRedirectUrl()).toBe('vroam://auth/callback');
+  });
+});
+
+describe('devServerHost', () => {
+  it.each([
+    ['192.168.0.5:8081', '192.168.0.5:8081'],
+    ['abc.exp.direct/', 'abc.exp.direct'],
+    ['abc.exp.direct/--/auth/callback?code=x', 'abc.exp.direct'],
+    ['exp://abc.exp.direct/--/x', 'abc.exp.direct'],
+    ['host:8081#frag', 'host:8081'],
+  ])('%s -> %s', (input, expected) => {
+    expect(devServerHost(input)).toBe(expected);
+  });
+
+  it('returns null without a host', () => {
+    expect(devServerHost(undefined)).toBeNull();
+    expect(devServerHost('/--/x')).toBeNull();
   });
 });

@@ -14,10 +14,25 @@ import { APP_SCHEME, AUTH_CALLBACK_PATH } from '../../navigation/linkingConfig';
  */
 export function getAppBaseUrl(): string {
   if (isRunningInExpoGo()) {
-    const hostUri = Constants.expoConfig?.hostUri?.replace(/\/+$/, '');
-    if (hostUri) return `exp://${hostUri}/--/`;
+    const host = devServerHost(Constants.expoConfig?.hostUri);
+    if (host) return `exp://${host}/--/`;
   }
   return Linking.createURL('/');
+}
+
+/**
+ * Reduces Expo Go's hostUri to just `host[:port]`. When Expo Go is opened from a deep link
+ * (e.g. the OAuth return `exp://host/--/auth/callback?code=…`), hostUri can carry that path
+ * and query; reusing it would produce a redirect URL Supabase rejects (falling back to the
+ * Site URL, e.g. localhost:3000).
+ */
+export function devServerHost(hostUri: string | undefined): string | null {
+  if (!hostUri) return null;
+  const host = hostUri
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+    .split(/[/?#]/)[0]
+    ?.trim();
+  return host ? host : null;
 }
 
 /**
