@@ -85,3 +85,5 @@ npm install
 npm start            # Expo dev server (Expo Go / simulator)
 npm run format:check && npm run lint && npm run typecheck && npm test
 ```
+
+If Expo Go shows `java.io.IOException: Failed to download remote update`, the phone cannot reach the dev server over the local network (for example, router client isolation). Use `npx expo start --tunnel ngrok` (no Expo account needed) or `npx expo login` followed by `npx expo start --tunnel`.
