@@ -65,7 +65,7 @@ erDiagram
 
 ## Tables and responsibilities
 
-The proposed schema has 16 application tables (17 since changelog `004` added `community_membership_events`), plus Supabase's managed `auth.users` table. Ratings, reports, and admin actions can be deferred from the first ride-sharing release if those features are not in the MVP, but the model leaves room for them.
+The proposed schema has 16 application tables (17 since changelog `004` added `community_membership_events`; changelog `005` adds columns to `rides`, not tables), plus Supabase's managed `auth.users` table. Ratings, reports, and admin actions can be deferred from the first ride-sharing release if those features are not in the MVP, but the model leaves room for them.
 
 | Table | Responsibility and key fields |
 | --- | --- |
@@ -156,6 +156,8 @@ Enable RLS on every exposed table and test policies using real user sessions. Ba
 
 **Implemented in changelog 004 (Task 03):** signed-in users can read active `communities` (not `created_by`) and only their own `community_members` rows; `anon` can read neither, and no client role can insert, update or delete either table. `join_community`, `leave_community`, `list_communities` (keyset-paginated, with the caller’s status and an exact active-member count), `list_my_communities` and `is_active_community_member` are `SECURITY DEFINER` functions that act only for `auth.uid()`. Status changes are appended to `community_membership_events` (membership, from/to status, actor, time), so rejoining after leaving keeps the earlier period. Ride RLS in later tasks must use `is_active_community_member`, so pending/rejected/left/removed memberships never grant ride visibility.
 
+**Implemented in changelog 005 (Task 05):** `rides` gains `meeting_point` (dedicated landmark, ≤120 characters) and `client_request_id` (unique per creator, for retry-safe posting). `create_ride` is the only write path for `rides`, `ride_communities` and `ride_members`: it uses `auth.uid()` as creator, validates fields and audience (only active communities the creator actively belongs to), and writes the ride and audience in one transaction, with the creator member added by the existing trigger. A deferred constraint trigger refuses to commit any ride without an audience row. Creators can read their own rides and audience; users can read their own `ride_members` rows; other users see nothing until discovery (Task 04), which must keep `meeting_point` to accepted riders only (Figma 14:21 copy). Seats count active `ride_members` (creator included); pending requests never reserve a seat.
+
 Do not rely on hiding UI elements for authorization. Never ship service-role credentials to a browser/mobile bundle. Minimize logging of phone numbers, UPI IDs, route details, and other personal data.
 
 ## Future growth without premature complexity
@@ -183,4 +185,4 @@ Resolve these decisions before finalizing migrations and RLS policies; they affe
 
 ## Liquibase implementation
 
-The schema is managed by the versioned Liquibase changelog in [`liquibase/`](../liquibase/README.md). The initial migration creates the tables and constraints described here, inserts the ride creator into `ride_members`, and enables RLS with no permissive policies (fail-closed). Changelog `002` adds owner-only access to profiles and private details for sign-in/onboarding, `003` corrects the UPI format constraint, and `004` adds community discovery and membership. Other application access remains unavailable until reviewed RLS policies and transaction-safe ride/fare operations are added through later migrations.
+The schema is managed by the versioned Liquibase changelog in [`liquibase/`](../liquibase/README.md). The initial migration creates the tables and constraints described here, inserts the ride creator into `ride_members`, and enables RLS with no permissive policies (fail-closed). Changelog `002` adds owner-only access to profiles and private details for sign-in/onboarding, `003` corrects the UPI format constraint, `004` adds community discovery and membership, and `005` adds transactional ride creation. Other application access remains unavailable until reviewed RLS policies and transaction-safe ride/fare operations are added through later migrations.

@@ -5,7 +5,9 @@ import { useOnboarding } from '../features/onboarding/OnboardingProvider';
 import { AuthCallbackScreen } from '../screens/AuthCallbackScreen';
 import { BrandSplashScreen } from '../screens/BrandSplashScreen';
 import { ComingSoonScreen } from '../screens/ComingSoonScreen';
+import { CreateRideNavigator } from '../screens/createRide/CreateRideNavigator';
 import { MyCommunitiesScreen } from '../screens/main/MyCommunitiesScreen';
+import { RidePostedScreen } from '../screens/rides/RidePostedScreen';
 import { SignInFailedScreen } from '../screens/onboarding/SignInFailedScreen';
 import { SignInScreen } from '../screens/onboarding/SignInScreen';
 import { CommunitySelectionScreen } from '../screens/setup/CommunitySelectionScreen';
@@ -82,6 +84,8 @@ export function RootNavigator() {
         <Root.Group>
           <Root.Screen name="Main" component={MainTabs} />
           <Root.Screen name="Communities" component={MyCommunitiesScreen} />
+          <Root.Screen name="CreateRide" component={CreateRideNavigator} />
+          <Root.Screen name="RidePosted" component={RidePostedScreen} />
           <Root.Screen name="ComingSoon" component={ComingSoonScreen} />
         </Root.Group>
       )}

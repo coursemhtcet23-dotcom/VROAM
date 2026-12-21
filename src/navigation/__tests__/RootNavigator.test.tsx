@@ -12,6 +12,8 @@ import {
 } from '../../features/auth/AuthProvider';
 import type { CommunitiesRepository } from '../../features/communities/communitiesRepository';
 import { CommunitiesRepositoryProvider } from '../../features/communities/CommunitiesProvider';
+import type { RidesRepository } from '../../features/rides/ridesRepository';
+import { RidesRepositoryProvider } from '../../features/rides/RidesProvider';
 import type { OnboardingSnapshot } from '../../features/onboarding/onboardingRepository';
 import { deriveOnboardingStage } from '../../features/onboarding/onboardingStage';
 import {
@@ -39,11 +41,22 @@ const session: Session = {
 
 const ok = { ok: true as const, data: null };
 
+const fakeRidesRepository = (
+  overrides: Partial<jest.Mocked<RidesRepository>> = {},
+): jest.Mocked<RidesRepository> => ({
+  createRide: jest.fn().mockResolvedValue({ ok: true, data: 'ride-1' }),
+  getMyRide: jest
+    .fn()
+    .mockResolvedValue({ ok: false, error: { kind: 'notFound', message: 'Not found' } }),
+  ...overrides,
+});
+
 const renderWith = async (
   auth: AuthState,
   onboarding: OnboardingState,
   overrides: Partial<AuthContextValue> = {},
   communities: jest.Mocked<CommunitiesRepository> = fakeCommunitiesRepository(),
+  rides: jest.Mocked<RidesRepository> = fakeRidesRepository(),
 ) => {
   const authValue: AuthContextValue = {
     state: auth,
@@ -63,15 +76,17 @@ const renderWith = async (
     <AuthContextProvider value={authValue}>
       <OnboardingContextProvider value={onboardingValue}>
         <CommunitiesRepositoryProvider repository={communities}>
-          <NavigationContainer>
-            <RootNavigator />
-          </NavigationContainer>
+          <RidesRepositoryProvider repository={rides}>
+            <NavigationContainer>
+              <RootNavigator />
+            </NavigationContainer>
+          </RidesRepositoryProvider>
         </CommunitiesRepositoryProvider>
       </OnboardingContextProvider>
     </AuthContextProvider>
   );
   await render(tree);
-  return { authValue, onboardingValue, communities };
+  return { authValue, onboardingValue, communities, rides };
 };
 
 const ready = (snapshot: OnboardingSnapshot): OnboardingState => ({
@@ -445,6 +460,204 @@ describe('RootNavigator', () => {
 
       await user.press(await screen.findByRole('tab', { name: 'Profile' }));
       await user.press(await screen.findByRole('button', { name: 'My Communities' }));
+      expect(await screen.findByTestId('communities-screen')).toBeOnTheScreen();
+    });
+  });
+
+  describe('create ride', () => {
+    const memberships = fakeCommunitiesRepository({
+      listMyCommunities: jest.fn().mockResolvedValue({
+        ok: true,
+        data: [
+          community({ id: 'a', name: 'Alpha', membershipStatus: 'active', activeMemberCount: 3 }),
+          community({ id: 'b', name: 'Beta', membershipStatus: 'active', activeMemberCount: 2 }),
+          community({
+            id: 'p',
+            name: 'Pending Group',
+            accessType: 'restricted',
+            membershipStatus: 'pending',
+          }),
+        ],
+      }),
+    });
+
+    const postedRide = (departure: Date) => ({
+      ok: true as const,
+      data: {
+        id: '3f2a9c10-0000-4000-8000-000000000000',
+        origin: 'Borivali West',
+        destination: 'NMIMS',
+        departure,
+        seatsLimit: 2,
+        rideType: 'auto' as const,
+        splitMethod: 'equal' as const,
+        meetingPoint: 'Gate 1',
+        notes: null,
+        status: 'open' as const,
+        filledSeats: 1,
+        audienceNames: ['Alpha', 'Beta'],
+      },
+    });
+
+    type User = ReturnType<typeof userEvent.setup>;
+
+    /** Home → audience (Alpha, Beta) → filled details → review. */
+    const fillToReview = async (user: User) => {
+      await user.press(await screen.findByRole('button', { name: 'Create Ride' }));
+      await user.press(await screen.findByRole('checkbox', { name: 'Alpha' }));
+      await user.press(screen.getByRole('checkbox', { name: 'Beta' }));
+      await user.press(screen.getByRole('button', { name: 'Next: Ride details' }));
+      await user.type(await screen.findByLabelText('From'), 'Borivali West');
+      await user.type(screen.getByLabelText('To'), 'NMIMS');
+      await user.press(screen.getByTestId('departure-field'));
+      await user.press(await screen.findByRole('button', { name: 'Done' }));
+      await user.press(screen.getByRole('radio', { name: '2' }));
+      await user.press(screen.getByRole('radio', { name: 'Auto' }));
+      await user.type(screen.getByLabelText('Meet Point / Landmark (optional)'), 'Gate 1');
+      await user.press(screen.getByRole('button', { name: 'Next: Review & post' }));
+      expect(await screen.findByTestId('create-ride-review-screen')).toBeOnTheScreen();
+    };
+
+    it('creates a ride through audience, details and review, then shows the saved ride', async () => {
+      const user = userEvent.setup();
+      const rides = fakeRidesRepository({
+        getMyRide: jest
+          .fn()
+          .mockImplementation(() => Promise.resolve(postedRide(new Date(Date.now() + 3_600_000)))),
+      });
+      await renderWith(
+        { status: 'signedIn', session },
+        ready(completedProfile),
+        {},
+        memberships,
+        rides,
+      );
+
+      await user.press(await screen.findByRole('button', { name: 'Create Ride' }));
+      expect(await screen.findByText('Who should see this ride?')).toBeOnTheScreen();
+      expect(screen.queryByRole('checkbox', { name: 'Pending Group' })).toBeNull();
+      await user.press(screen.getByRole('button', { name: 'Next: Ride details' }));
+      expect(await screen.findByText('Choose at least one community.')).toBeOnTheScreen();
+      await user.press(screen.getByRole('button', { name: 'Go back' }));
+      await user.press(await screen.findByRole('tab', { name: 'Home' }));
+
+      await fillToReview(user);
+      expect(screen.getByLabelText('Route: Borivali West → NMIMS')).toBeOnTheScreen();
+      expect(screen.getByLabelText('Meeting point: Gate 1')).toBeOnTheScreen();
+      expect(screen.getByLabelText('Capacity: 2 total · 1 filled · 1 left')).toBeOnTheScreen();
+      expect(screen.getByLabelText('Fare split: Equal split · Auto')).toBeOnTheScreen();
+      expect(
+        screen.getByLabelText(/^Visible to 2 communities\. Members of Alpha and Beta only\./),
+      ).toBeOnTheScreen();
+
+      await user.press(screen.getByRole('button', { name: 'Post ride' }));
+      expect(rides.createRide).toHaveBeenCalledTimes(1);
+      const input = rides.createRide.mock.calls[0]![0];
+      expect(input.draft).toMatchObject({
+        communityIds: ['a', 'b'],
+        origin: 'Borivali West',
+        destination: 'NMIMS',
+        seats: 2,
+        rideType: 'auto',
+        splitMethod: 'equal',
+        meetingPoint: 'Gate 1',
+      });
+      expect(input.draft.departure!.getTime()).toBeGreaterThan(Date.now());
+
+      expect(await screen.findByTestId('ride-posted-screen')).toBeOnTheScreen();
+      expect(rides.getMyRide).toHaveBeenCalledWith('ride-1');
+      expect(await screen.findByText('Ride #R3F2A9C')).toBeOnTheScreen();
+      expect(screen.getByLabelText('Capacity: 1 of 2 filled · 1 left')).toBeOnTheScreen();
+      expect(
+        screen.getByLabelText('Who can see this ride. Members of Alpha and Beta.'),
+      ).toBeOnTheScreen();
+
+      await user.press(screen.getByRole('button', { name: 'Back to rides' }));
+      expect(await screen.findByTestId('rides-screen')).toBeOnTheScreen();
+    });
+
+    it('attaches missing details to their fields', async () => {
+      const user = userEvent.setup();
+      await renderWith({ status: 'signedIn', session }, ready(completedProfile), {}, memberships);
+
+      await user.press(await screen.findByRole('button', { name: 'Create Ride' }));
+      await user.press(await screen.findByRole('checkbox', { name: 'Alpha' }));
+      await user.press(screen.getByRole('button', { name: 'Next: Ride details' }));
+      await user.press(await screen.findByRole('button', { name: 'Next: Review & post' }));
+
+      expect(screen.getByText('Enter where the ride starts.')).toBeOnTheScreen();
+      expect(screen.getByText('Enter where the ride ends.')).toBeOnTheScreen();
+      expect(screen.getByText('Choose a departure date and time.')).toBeOnTheScreen();
+      expect(screen.getByRole('radio', { name: 'Distance Based' })).toBeDisabled();
+      expect(screen.getByText(/Women-only matching is not in the MVP/)).toBeOnTheScreen();
+      expect(screen.queryByTestId('create-ride-review-screen')).toBeNull();
+    });
+
+    it('keeps the same request key when a failed post is retried', async () => {
+      const user = userEvent.setup();
+      const rides = fakeRidesRepository({
+        createRide: jest
+          .fn()
+          .mockResolvedValueOnce({
+            ok: false,
+            error: { kind: 'offline', message: 'You seem to be offline.' },
+          })
+          .mockResolvedValue({ ok: true, data: 'ride-1' }),
+        getMyRide: jest
+          .fn()
+          .mockImplementation(() => Promise.resolve(postedRide(new Date(Date.now() + 3_600_000)))),
+      });
+      await renderWith(
+        { status: 'signedIn', session },
+        ready(completedProfile),
+        {},
+        memberships,
+        rides,
+      );
+
+      await fillToReview(user);
+      await user.press(screen.getByRole('button', { name: 'Post ride' }));
+      expect(await screen.findByText('You seem to be offline.')).toBeOnTheScreen();
+      expect(screen.queryByTestId('ride-posted-screen')).toBeNull();
+
+      await user.press(screen.getByRole('button', { name: 'Post ride' }));
+      expect(await screen.findByTestId('ride-posted-screen')).toBeOnTheScreen();
+      const keys = rides.createRide.mock.calls.map(([input]) => input.requestKey);
+      expect(keys).toHaveLength(2);
+      expect(keys[0]).toBe(keys[1]);
+    });
+
+    it('sends one request when Post ride is pressed repeatedly', async () => {
+      const user = userEvent.setup();
+      let finish: (value: { ok: true; data: string }) => void = () => undefined;
+      const rides = fakeRidesRepository({
+        createRide: jest.fn().mockReturnValue(new Promise((resolve) => (finish = resolve))),
+      });
+      await renderWith(
+        { status: 'signedIn', session },
+        ready(completedProfile),
+        {},
+        memberships,
+        rides,
+      );
+
+      await fillToReview(user);
+      const postButton = screen.getByRole('button', { name: 'Post ride' });
+      await user.press(postButton);
+      await user.press(postButton);
+      expect(rides.createRide).toHaveBeenCalledTimes(1);
+      finish({ ok: true, data: 'ride-1' });
+      expect(await screen.findByTestId('ride-posted-screen')).toBeOnTheScreen();
+    });
+
+    it('asks the user to join a community when they have no active memberships', async () => {
+      const user = userEvent.setup();
+      await renderWith({ status: 'signedIn', session }, ready(completedProfile));
+
+      await user.press(await screen.findByRole('button', { name: 'Create Ride' }));
+      expect(await screen.findByText('Join a community first')).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'Next: Ride details' })).toBeDisabled();
+      await user.press(screen.getByRole('button', { name: 'Find communities' }));
       expect(await screen.findByTestId('communities-screen')).toBeOnTheScreen();
     });
   });

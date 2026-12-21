@@ -6,7 +6,7 @@ import type { SignInFailureReason } from '../features/auth/googleSignIn';
 
 /** Features reachable from the shell that later tasks will implement. */
 export type ComingSoonFeature =
-  'createRide' | 'myRides' | 'paymentHistory' | 'savedPlaces' | 'settings';
+  'joinRequests' | 'myRides' | 'paymentHistory' | 'savedPlaces' | 'settings';
 
 /** Signed-out screens. */
 export type OnboardingStackParamList = {
@@ -20,6 +20,13 @@ export type SetupStackParamList = {
   PaymentSetup: undefined;
   CommunitySelection: undefined;
   SetupComplete: undefined;
+};
+
+/** Create ride steps (Figma 2:34 → 2:38 → 14:21). */
+export type CreateRideStackParamList = {
+  Audience: undefined;
+  Details: undefined;
+  Review: undefined;
 };
 
 /** Bottom tabs from the Figma Home/Profile frames: Home, Rides, Profile (no Chats tab). */
@@ -46,6 +53,9 @@ export type RootStackParamList = {
   Main: NavigatorScreenParams<MainTabParamList> | undefined;
   /** Join/leave communities after onboarding (Home "See All", Profile "My Communities"). */
   Communities: undefined;
+  CreateRide: NavigatorScreenParams<CreateRideStackParamList> | undefined;
+  /** Posted confirmation (14:25); replaces the create flow so back can’t re-open review. */
+  RidePosted: { rideId: string };
   ComingSoon: { feature: ComingSoonFeature };
 };
 
@@ -61,6 +71,11 @@ export type OnboardingScreenProps<T extends keyof OnboardingStackParamList> = Co
 
 export type SetupScreenProps<T extends keyof SetupStackParamList> = CompositeScreenProps<
   NativeStackScreenProps<SetupStackParamList, T>,
+  RootStackScreenProps<keyof RootStackParamList>
+>;
+
+export type CreateRideScreenProps<T extends keyof CreateRideStackParamList> = CompositeScreenProps<
+  NativeStackScreenProps<CreateRideStackParamList, T>,
   RootStackScreenProps<keyof RootStackParamList>
 >;
 
