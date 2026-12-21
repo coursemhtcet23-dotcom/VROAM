@@ -32,14 +32,16 @@ Each task defines its scope, dependencies, Figma references, implementation note
 
 ## Task sequence
 
+The execution order below intentionally puts **ride creation before feed discovery**: build the ride creator flow first, then implement the feed that lets members find rides. Task filenames and Jira labels retain their original task numbers for traceability; follow this execution order and the dependencies in each file.
+
 | Order | Task file | Outcome |
 | ---: | --- | --- |
 | 00 | [Foundation and product lock](00-foundation-and-product-lock.md) | Confirm repo state, configure Expo/TypeScript foundation, record decisions and environment placeholders |
 | 01 | [Design system and navigation](01-design-system-and-navigation.md) | Reusable visual tokens/components and route structure matching the mobile Figma |
 | 02 | [Google authentication and onboarding](02-google-auth-and-onboarding.md) | Supabase Google sign-in, session handling, and profile completion |
 | 03 | [Communities and membership](03-communities-and-membership.md) | Community browse, join/apply/leave states, profile membership, secure RLS |
-| 04 | [Home and ride discovery](04-home-and-ride-discovery.md) | Community home/feed, filtering, empty/loading/error states, visibility rules |
-| 05 | [Ride creation](05-ride-creation.md) | Audience, route/details, review/post flow, creator membership, atomic writes |
+| 04 (file Task 05) | [Ride creation](05-ride-creation.md) | Audience, route/details, review/post flow, creator membership, atomic writes |
+| 05 (file Task 04) | [Home and ride discovery](04-home-and-ride-discovery.md) | Community home/feed, filtering, empty/loading/error states, visibility rules |
 | 06 | [Join requests](06-join-requests.md) | Joiner request flow and creator accept/reject with concurrency-safe capacity |
 | 07 | [Ride lifecycle and controls](07-ride-lifecycle.md) | Lobby, early start, leave/remove/cancel, allowed state transitions |
 | 08 | [Fare calculation](08-fare-calculation.md) | Actual fare capture, transparent equal/distance allocation, immutable shares |
