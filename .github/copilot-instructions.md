@@ -50,6 +50,15 @@ These instructions apply to all work in this repository. Follow them together wi
 - The initial schema in `liquibase/changelog/001-initial-schema.sql` is already deployed and immutable. Never edit it to alter deployed behavior. Add a new uniquely identified Liquibase changeset for schema/policy changes and include an explicit rollback. Test migration changes against disposable PostgreSQL; production fixes should generally be forward migrations.
 - Preserve ride, payment, and audit history. Prefer status transitions over destructive deletes or cascading financial-history removal.
 
+## Jira, branches, commits, and pull requests
+
+- Every change made for a tracked task must use its real Jira issue key. Do not invent a key; ask for it or locate it from the supplied Jira issue/link.
+- For a Jira-backed feature, create/use a branch named exactly `feature/<JIRA-ID>` (for example `feature/VROAM-2`) with no extra suffix. Use a suitable prefix such as `bugfix/` only for an issue explicitly classified as a bug; retain the Jira key in the branch name. Never push task changes directly to `main`.
+- Include the Jira key and a concise, specific description of the work in every commit message (for example, `VROAM-2: Set up Expo app foundation`). Commit messages must say what changed; do not use vague messages such as `updates` or `fix`.
+- Open a pull request from the task branch to `main`. The PR title must include the Jira key and describe the change; the PR body must link the Jira issue and summarize implementation, verification, and known limitations. Do not create a PR with a generic title alone.
+- Do not merge a PR, force-push, or start/modify a sprint unless the user explicitly asks. Keep work on the issue's branch and follow repository branch protection.
+- If a user explicitly requests a one-off branch name that differs from this standard, follow that request for that task only and preserve the standard for future tasks.
+
 ## Completion and handoff
 
 - Meet the task's acceptance criteria and keep direct call sites, tests, and documentation consistent.
