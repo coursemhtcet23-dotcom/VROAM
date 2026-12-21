@@ -1,6 +1,6 @@
 # VROAM Architecture and Decision Log
 
-Status of decisions as of Task 00 (Jira [VROAM-2](https://coursemhtcet23-dotcom.atlassian.net/browse/VROAM-2)). Unresolved items are **not** implemented; gated behavior must stay disabled or feature-flagged until the product owner decides.
+Status of decisions as of Task 00 (Jira VROAM-2). Unresolved items are **not** implemented; gated behavior must stay disabled or feature-flagged until the product owner decides.
 
 ## Approved baselines
 
