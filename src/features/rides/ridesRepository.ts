@@ -14,6 +14,7 @@ import {
   type MyJoinRequest,
   type RideRequest,
 } from './joinRequests';
+import { parseFareSplit, type FareSplit } from './fares';
 import { dayWindow, normalizedSearch, type RideFilters } from './rideFilters';
 import {
   isRideMemberStatus,
@@ -126,6 +127,11 @@ export type RideErrorKind =
   | 'notRider'
   | 'riderLeft'
   | 'removed'
+  | 'fareAmount'
+  | 'fareNotReady'
+  | 'fareFinalized'
+  | 'distanceMissing'
+  | 'fareLocked'
   | 'offline'
   | 'sessionExpired'
   | 'profileMissing'
@@ -168,6 +174,13 @@ const messages: Record<RideErrorKind, string> = {
   notRider: 'You’re not a rider on this ride.',
   riderLeft: 'This rider already left the ride.',
   removed: 'The host removed you from this ride, so you can’t request it again.',
+  fareAmount: 'Enter a fare of more than ₹0, up to ₹99,999,999.99, with at most 2 decimal places.',
+  fareNotReady:
+    'The fare can only be entered after the ride has started, and only once. Check the ride’s status.',
+  fareFinalized: 'The fare for this ride has already been confirmed, so it can’t be changed.',
+  distanceMissing:
+    'Distance-based split needs a recorded distance for every rider, and some are missing. VROAM never estimates distances, so this fare can’t be split yet.',
+  fareLocked: 'This fare split is final and can’t be changed.',
   offline: 'You seem to be offline. Check your connection and try again.',
   sessionExpired: 'Your session has expired. Please sign in again.',
   profileMissing: 'Finish setting up your profile before posting a ride.',
@@ -176,8 +189,8 @@ const messages: Record<RideErrorKind, string> = {
 };
 
 /**
- * Error codes raised by changelogs 005 (creation), 006 (discovery), 007 (join requests) and
- * 008 (lifecycle).
+ * Error codes raised by changelogs 005 (creation), 006 (discovery), 007 (join requests),
+ * 008 (lifecycle) and 009 (fares).
  */
 const rideCodes: Record<string, RideErrorKind> = {
   VRR01: 'route',
@@ -205,6 +218,11 @@ const rideCodes: Record<string, RideErrorKind> = {
   VRL02: 'creatorSeat',
   VRL03: 'notRider',
   VRL04: 'riderLeft',
+  VRF01: 'fareAmount',
+  VRF02: 'fareNotReady',
+  VRF03: 'fareFinalized',
+  VRF04: 'distanceMissing',
+  VRF05: 'fareLocked',
 };
 
 /** Exported for tests. */
@@ -411,12 +429,25 @@ export interface RidesRepository {
   listRideMembers(rideId: string): Promise<RideResult<LobbyMember[]>>;
   /** The caller's own latest seat on the ride (any status), or null if they never had one. */
   getMyRideMembership(rideId: string): Promise<RideResult<MyRideMembership | null>>;
+  /** Creator only, while in progress: the exact split the database would store for this fare. */
+  previewRideFare(rideId: string, farePaise: number): Promise<RideResult<FareSplit>>;
+  /**
+   * Creator only, while in progress: commits the fare and every share atomically and moves the
+   * ride to awaiting_settlement. Retrying with the same amount resolves with already_finalized.
+   */
+  finalizeRideFare(
+    rideId: string,
+    farePaise: number,
+  ): Promise<RideResult<'finalized' | 'already_finalized'>>;
+  /** The committed split for the creator and riders who travelled; null before it is entered. */
+  getRideFare(rideId: string): Promise<RideResult<FareSplit | null>>;
 }
 
 /**
  * Ride data access. All writes go through create_ride (changelog 005); discovery reads go
  * through list_community_rides/get_ride (changelog 006), which enforce visibility; join
- * requests go through the changelog 007 functions and lifecycle changes through changelog 008.
+ * requests go through the changelog 007 functions, lifecycle changes through changelog 008,
+ * and fare entry through changelog 009 (amounts always travel as integer paise).
  */
 export function createRidesRepository(client: SupabaseClient): RidesRepository {
   return {
@@ -584,6 +615,37 @@ export function createRidesRepository(client: SupabaseClient): RidesRepository {
       if (data.length === 0) return { ok: true, data: null };
       const membership = parseMyRideMembership(data[0]);
       return membership ? { ok: true, data: membership } : unexpected();
+    },
+
+    async previewRideFare(rideId, farePaise) {
+      const { data, error } = await client.rpc('preview_ride_fare', {
+        p_ride_id: rideId,
+        p_fare_paise: farePaise,
+      });
+      if (error) return fail(error);
+      const split = parseFareSplit(data);
+      return split && !split.finalized && split.farePaise === farePaise
+        ? { ok: true, data: split }
+        : unexpected();
+    },
+
+    async finalizeRideFare(rideId, farePaise) {
+      const { data, error } = await client.rpc('finalize_ride_fare', {
+        p_ride_id: rideId,
+        p_fare_paise: farePaise,
+      });
+      if (error) return fail(error);
+      return data === 'finalized' || data === 'already_finalized'
+        ? { ok: true, data }
+        : unexpected();
+    },
+
+    async getRideFare(rideId) {
+      const { data, error } = await client.rpc('get_ride_fare', { p_ride_id: rideId });
+      if (error) return fail(error);
+      if (Array.isArray(data) && data.length === 0) return { ok: true, data: null };
+      const split = parseFareSplit(data);
+      return split?.finalized ? { ok: true, data: split } : unexpected();
     },
   };
 }

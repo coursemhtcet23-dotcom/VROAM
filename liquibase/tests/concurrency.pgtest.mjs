@@ -1,6 +1,6 @@
 // Real-PostgreSQL checks that PGlite (single connection) cannot do: concurrent last-seat
 // acceptances and concurrent duplicate requests (Task 06), start racing acceptance and leave
-// racing acceptance (Task 07), plus the full changelog round trip on a real server. Run with `npm run test:db:pg`.
+// racing acceptance (Task 07), duplicate fare finalization (Task 08), plus the full changelog round trip on a real server. Run with `npm run test:db:pg`.
 //
 // Uses locally installed PostgreSQL binaries (initdb, pg_ctl, psql; found on PATH or in
 // PG_BIN) to create a throwaway cluster in the OS temp directory on a free localhost port,
@@ -346,6 +346,74 @@ describe('real PostgreSQL (disposable cluster)', { skip: binDir ? false : 'Postg
         assert.equal(rideState(ride), 'open|false');
       }
       assert.ok(activeMembers(ride) <= 2);
+    }
+  });
+  /** A started ride with the creator and the given riders, as the database owner. */
+  function startedRide(riderIds) {
+    const ride = randomUUID();
+    sql(`
+      BEGIN;
+      INSERT INTO public.rides (id, creator_id, origin, destination, departure_time, seats_limit, ride_type, split_method)
+      VALUES ('${ride}', '${ids.cara}', 'Borivali West', 'NMIMS', now() + interval '3 hours', 4, 'cab', 'equal');
+      INSERT INTO public.ride_communities (ride_id, community_id) VALUES ('${ride}', '${ids.community}');
+      ${riderIds
+        .map(
+          (user) =>
+            `INSERT INTO public.ride_members (ride_id, user_id, origin, destination) VALUES ('${ride}', '${user}', 'Kandivali West', 'NMIMS');`,
+        )
+        .join("\n")}
+      UPDATE public.rides SET status = 'in_progress', started_at = now() WHERE id = '${ride}';
+      COMMIT;
+    `);
+    return ride;
+  }
+  const fareCounts = (ride) =>
+    sql(`SELECT (SELECT count(*) FROM public.ride_fares WHERE ride_id = '${ride}') || '|' ||
+                (SELECT count(*) FROM public.fare_shares WHERE ride_id = '${ride}') || '|' ||
+                (SELECT count(*) FROM public.notifications WHERE type = 'fare_finalized' AND entity_id = '${ride}')`)[0];
+
+  it('simultaneous fare finalizations with the same amount write one fare and one set of shares', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const ride = startedRide([riders[0], riders[1]]);
+      const results = await Promise.all(
+        Array.from({ length: 4 }, () =>
+          session(asUser(ids.cara, `SELECT public.finalize_ride_fare('${ride}', 68400);`)),
+        ),
+      );
+      for (const r of results) assert.equal(r.code, 0, r.stderr);
+      const outcomes = results.map((r) => r.stdout.trim()).sort();
+      assert.deepEqual(outcomes, ['already_finalized', 'already_finalized', 'already_finalized', 'finalized']);
+      // One fare, three shares, two rider notifications.
+      assert.equal(fareCounts(ride), '1|3|2');
+      assert.deepEqual(
+        sql(`SELECT sum(amount) FROM public.fare_shares WHERE ride_id = '${ride}'`),
+        ['684.00'],
+      );
+    }
+  });
+
+  it('simultaneous finalizations with different amounts: one wins, the rest are refused or already done', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const ride = startedRide([riders[0]]);
+      const amounts = [50000, 60000, 70000];
+      const results = await Promise.all(
+        amounts.map((paise) =>
+          session(asUser(ids.cara, `SELECT public.finalize_ride_fare('${ride}', ${paise});`)),
+        ),
+      );
+      const winners = results.filter((r) => r.code === 0 && r.stdout.trim() === 'finalized');
+      assert.equal(winners.length, 1, results.map((r) => r.stderr).join("\n"));
+      for (const r of results.filter((x) => x !== winners[0])) {
+        assert.notEqual(r.code, 0);
+        assert.match(r.stderr, /VRF03/);
+      }
+      const stored = sql(`SELECT actual_fare * 100 FROM public.ride_fares WHERE ride_id = '${ride}'`);
+      assert.equal(stored.length, 1);
+      assert.equal(fareCounts(ride), '1|2|1');
+      assert.deepEqual(
+        sql(`SELECT sum(amount) * 100 FROM public.fare_shares WHERE ride_id = '${ride}'`),
+        stored,
+      );
     }
   });
 });
