@@ -9,7 +9,12 @@ import { CreateRideNavigator } from '../screens/createRide/CreateRideNavigator';
 import { MyCommunitiesScreen } from '../screens/main/MyCommunitiesScreen';
 import { CommunityRidesScreen } from '../screens/rides/CommunityRidesScreen';
 import { JoinRequestScreen } from '../screens/rides/JoinRequestScreen';
+import { CancelRideScreen } from '../screens/rides/CancelRideScreen';
+import { LeaveRideScreen } from '../screens/rides/LeaveRideScreen';
+import { RemoveRiderScreen } from '../screens/rides/RemoveRiderScreen';
+import { RideLobbyScreen } from '../screens/rides/RideLobbyScreen';
 import { RideRequestsScreen } from '../screens/rides/RideRequestsScreen';
+import { StartRideScreen } from '../screens/rides/StartRideScreen';
 import { WithdrawRequestScreen } from '../screens/rides/WithdrawRequestScreen';
 import { RideDetailScreen } from '../screens/rides/RideDetailScreen';
 import { RidePostedScreen } from '../screens/rides/RidePostedScreen';
@@ -96,6 +101,11 @@ export function RootNavigator() {
           <Root.Screen name="JoinRequest" component={JoinRequestScreen} />
           <Root.Screen name="WithdrawRequest" component={WithdrawRequestScreen} />
           <Root.Screen name="RideRequests" component={RideRequestsScreen} />
+          <Root.Screen name="RideLobby" component={RideLobbyScreen} />
+          <Root.Screen name="StartRide" component={StartRideScreen} />
+          <Root.Screen name="LeaveRide" component={LeaveRideScreen} />
+          <Root.Screen name="RemoveRider" component={RemoveRiderScreen} />
+          <Root.Screen name="CancelRide" component={CancelRideScreen} />
           <Root.Screen name="ComingSoon" component={ComingSoonScreen} />
         </Root.Group>
       )}

@@ -24,3 +24,8 @@ export function backToRides(navigation: RootNavigation) {
 export function backToRideDetails(navigation: RootNavigation, rideId: string) {
   navigation.dispatch({ type: 'POP_TO', payload: { name: 'RideDetail', params: { rideId } } });
 }
+
+/** Returns to the creator's lobby for the ride, opening it if needed. */
+export function backToLobby(navigation: RootNavigation, rideId: string) {
+  navigation.dispatch({ type: 'POP_TO', payload: { name: 'RideLobby', params: { rideId } } });
+}

@@ -1,0 +1,194 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Pressable, StyleSheet, View } from 'react-native';
+
+import {
+  AppBar,
+  AppText,
+  Button,
+  Divider,
+  ErrorState,
+  InfoPanel,
+  LoadingState,
+  MemberRow,
+  Screen,
+} from '../../components';
+import { isBeforeStart } from '../../features/rides/rideLifecycle';
+import type { RideDetail, RideError, RideStatus } from '../../features/rides/ridesRepository';
+import { rideReference, seatsLine } from '../../features/rides/rideSummary';
+import { useRideLobby } from '../../features/rides/useRideLobby';
+import { backToRideDetails } from '../../navigation/rideNavigation';
+import type { RootStackScreenProps } from '../../navigation/types';
+import { colors, radius, sizes, spacing } from '../../theme';
+
+/** What the lobby says once start, leave, remove and cancel are no longer possible. */
+const afterStartCopy: Partial<
+  Record<RideStatus, { title: string; message: string; danger?: boolean }>
+> = {
+  in_progress: {
+    title: 'Ride started',
+    message:
+      'New requests are closed, and riders can no longer leave or be removed. The fare is split among the people above.',
+  },
+  awaiting_settlement: {
+    title: 'Settling up',
+    message: 'This ride has finished and riders are settling the fare.',
+  },
+  completed: { title: 'Ride completed', message: 'This ride is complete.' },
+  cancelled: {
+    title: 'Ride cancelled',
+    message:
+      'Accepted riders and people with pending requests were notified. No fare is collected and nobody owes anything.',
+    danger: true,
+  },
+};
+
+/**
+ * The creator's ride lobby (Figma 2:46): accepted members, capacity, and the actions allowed in
+ * the ride's committed state. Before start the creator can remove riders, start early or
+ * cancel; each opens a confirmation and goes through one database function.
+ */
+export function RideLobbyScreen({ navigation, route }: RootStackScreenProps<'RideLobby'>) {
+  const { rideId } = route.params;
+  const { state, reload } = useRideLobby(rideId);
+
+  const ride = state.status === 'ready' && state.ride.ok ? state.ride.data : null;
+  const editable = ride !== null && ride.viewerRole === 'creator' && isBeforeStart(ride.status);
+  const loadError =
+    state.status !== 'ready'
+      ? null
+      : !state.members.ok
+        ? state.members.error
+        : !state.ride.ok
+          ? state.ride.error
+          : null;
+  const note = ride ? afterStartCopy[ride.status] : undefined;
+
+  return (
+    <Screen
+      testID="ride-lobby-screen"
+      header={
+        <AppBar
+          title={rideReference(rideId)}
+          subtitle={ride ? seatsLine(ride.seatsLimit, ride.filledSeats) : undefined}
+          onBack={navigation.goBack}
+        />
+      }
+      footer={
+        editable ? (
+          <View style={styles.actions}>
+            <Button
+              label="Start Ride Now"
+              variant="success"
+              onPress={() => navigation.navigate('StartRide', { rideId })}
+            />
+            <Button
+              label="Cancel ride"
+              variant="secondary"
+              onPress={() => navigation.navigate('CancelRide', { rideId })}
+            />
+          </View>
+        ) : undefined
+      }
+    >
+      {state.status === 'loading' ? (
+        <LoadingState label="Loading ride lobby…" />
+      ) : loadError || !state.members.ok || !ride ? (
+        <LobbyError error={loadError} onRetry={reload} />
+      ) : (
+        <>
+          <View style={styles.section}>
+            <AppText variant="caption" color="secondary" accessibilityRole="header">
+              Members
+            </AppText>
+            <View>
+              {state.members.data.map((member) => (
+                <MemberRow
+                  key={member.id}
+                  name={member.name}
+                  photo={member.photoUrl ? { uri: member.photoUrl } : undefined}
+                  isCreator={member.isCreator}
+                  onRemove={
+                    editable
+                      ? () => navigation.navigate('RemoveRider', { rideId, memberId: member.id })
+                      : undefined
+                  }
+                />
+              ))}
+            </View>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Ride details"
+            onPress={() => backToRideDetails(navigation, rideId)}
+            style={({ pressed }) => [styles.detailsLink, pressed && styles.pressed]}
+          >
+            <Ionicons name="calendar-outline" size={sizes.listIcon} color={colors.primary} />
+            <AppText variant="subtitleStrong" style={styles.detailsLabel}>
+              Ride Details
+            </AppText>
+          </Pressable>
+          <Divider />
+          <Capacity ride={ride} />
+          {note ? (
+            <InfoPanel
+              testID="ride-lobby-state"
+              tone={note.danger ? 'danger' : 'brand'}
+              title={note.title}
+              message={note.message}
+            />
+          ) : null}
+        </>
+      )}
+    </Screen>
+  );
+}
+
+function Capacity({ ride }: { ride: RideDetail }) {
+  return (
+    <View style={styles.capacity} accessible>
+      <AppText variant="caption" color="secondary">
+        Ride capacity
+      </AppText>
+      <AppText variant="heading">{seatsLine(ride.seatsLimit, ride.filledSeats)}</AppText>
+      <AppText variant="caption" color="secondary">
+        The creator counts as one person.
+      </AppText>
+    </View>
+  );
+}
+
+function LobbyError({ error, onRetry }: { error: RideError | null; onRetry: () => void }) {
+  return error?.kind === 'notFound' ? (
+    <ErrorState
+      status="Not available"
+      title="This lobby isn’t available"
+      description="Only the ride’s creator can open its lobby."
+    />
+  ) : (
+    <ErrorState
+      status="Couldn’t load"
+      title="The lobby didn’t load"
+      description={error?.message ?? ''}
+      onRetry={onRetry}
+    />
+  );
+}
+
+const styles = StyleSheet.create({
+  section: { gap: spacing.sm },
+  actions: { gap: spacing.lg },
+  detailsLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    minHeight: sizes.minTouchTarget,
+    paddingHorizontal: spacing.xl,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  detailsLabel: { color: colors.primary },
+  pressed: { backgroundColor: colors.surfaceMuted },
+  capacity: { gap: spacing.xs },
+});

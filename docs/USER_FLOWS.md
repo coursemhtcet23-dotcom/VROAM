@@ -126,7 +126,7 @@ A withdrawn request can be submitted again if there is still room, as stated in 
 
 The creator lobby lists accepted members, total capacity, remaining seats, and ride details. The creator can remove a member before the ride begins. A participant can leave before start; this releases their seat and excludes them from the fare. The creator can cancel before departure; accepted riders and pending requesters are notified, and no fare is due. These operations need explicit confirmation and a transaction-safe state/capacity update.
 
-When the creator starts early, remaining seats close and the fare is allocated across the actual group. After start, new requests and pre-start leave/remove/cancel actions should no longer be allowed; the exact exception policy should be agreed and reflected in the UI.
+When the creator starts early, remaining seats close and the fare is allocated across the actual group. After start, new requests and pre-start leave/remove/cancel actions should no longer be allowed; the exact exception policy should be agreed and reflected in the UI. *(Task 07 implements no exceptions: nothing but fare entry (Task 08) happens after start. See [DECISION_LOG.md](DECISION_LOG.md) #12.)*
 
 ### Ride lobby and lifecycle edge-case screens
 

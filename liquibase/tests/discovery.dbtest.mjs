@@ -321,7 +321,8 @@ describe('ride discovery (changelog 006)', () => {
 
   describe('non-joinable rides', () => {
     for (const [label, update, availability] of [
-      ['locked', `status = 'locked'`, 'locked'],
+      // A locked (full, not started) ride stays listed since changelog 008; see lifecycle tests.
+      ['started', `status = 'in_progress', started_at = now()`, 'in_progress'],
       ['cancelled', `status = 'cancelled'`, 'cancelled'],
       ['departed', `departure_time = now() - interval '1 minute'`, 'departed'],
     ]) {

@@ -65,14 +65,25 @@ export type RootStackParamList = {
   /** A single ride from the feed, history or a deep link (`vroam://ride/<id>`). */
   RideDetail: { rideId: string };
   /**
-   * The signed-in user's request on a ride (14:33 pending, 14:41 accepted, 14:45 declined,
-   * 14:73 withdrawn). `outcome: 'full'` shows 14:49 after a request was refused for capacity.
+   * The signed-in user's request or seat on a ride (14:33 pending, 14:41 accepted, 14:45
+   * declined, 14:73 withdrawn, 14:61 removed, 14:69 ride cancelled). `outcome: 'full'` shows
+   * 14:49 after a request was refused for capacity.
    */
   JoinRequest: { rideId: string; outcome?: 'full' };
   /** Withdraw confirmation (14:37). */
   WithdrawRequest: { rideId: string; requestId: string };
   /** The creator's request inbox: accept or decline. */
   RideRequests: { rideId: string };
+  /** The creator's lobby (2:46): members, capacity, start and cancel. */
+  RideLobby: { rideId: string };
+  /** Early-start confirmation (2:50). */
+  StartRide: { rideId: string };
+  /** Rider's leave confirmation (14:53). */
+  LeaveRide: { rideId: string };
+  /** Creator's remove-rider confirmation (14:57). */
+  RemoveRider: { rideId: string; memberId: string };
+  /** Creator's cancel confirmation (14:65). */
+  CancelRide: { rideId: string };
   ComingSoon: { feature: ComingSoonFeature };
 };
 

@@ -220,7 +220,7 @@ describe('join requests (changelog 007)', () => {
 
     it('refuses rides that are not open or already departed', async () => {
       const ride = await createRide(ids.cara);
-      await db.query(`UPDATE public.rides SET status = 'locked' WHERE id = $1`, [ride]);
+      await db.query(`UPDATE public.rides SET status = 'cancelled' WHERE id = $1`, [ride]);
       assert.equal(await sqlStateOf(request(ids.alice, ride)), 'VRQ03');
       await db.query(
         `UPDATE public.rides SET status = 'open', departure_time = now() - interval '1 minute' WHERE id = $1`,

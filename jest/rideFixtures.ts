@@ -1,4 +1,5 @@
 import type { MyJoinRequest, RideRequest } from '../src/features/rides/joinRequests';
+import type { LobbyMember, MyRideMembership } from '../src/features/rides/rideLifecycle';
 import type { FeedRide, RideDetail, RidesRepository } from '../src/features/rides/ridesRepository';
 
 /** Test fixtures only; never used by the app. */
@@ -50,6 +51,12 @@ export const fakeRidesRepository = (
   respondToJoinRequest: jest.fn().mockResolvedValue({ ok: true, data: 'accepted' }),
   listRideRequests: jest.fn().mockResolvedValue({ ok: true, data: [] }),
   getMyJoinRequest: jest.fn().mockResolvedValue({ ok: true, data: null }),
+  startRide: jest.fn().mockResolvedValue({ ok: true, data: 'in_progress' }),
+  leaveRide: jest.fn().mockResolvedValue({ ok: true, data: 'cancelled' }),
+  removeRideMember: jest.fn().mockResolvedValue({ ok: true, data: 'removed' }),
+  cancelRide: jest.fn().mockResolvedValue({ ok: true, data: 'cancelled' }),
+  listRideMembers: jest.fn().mockResolvedValue({ ok: true, data: [] }),
+  getMyRideMembership: jest.fn().mockResolvedValue({ ok: true, data: null }),
   ...overrides,
 });
 
@@ -67,5 +74,32 @@ export const rideRequest = (overrides: Partial<RideRequest> = {}): RideRequest =
   ...myJoinRequest(),
   requesterName: 'Akanksha Iyer',
   requesterPhotoUrl: null,
+  ...overrides,
+});
+
+export const lobbyMember = (overrides: Partial<LobbyMember> = {}): LobbyMember => ({
+  id: 'member-1',
+  name: 'Akanksha Iyer',
+  photoUrl: null,
+  origin: 'Kandivali West',
+  destination: 'NMIMS',
+  isCreator: false,
+  joinedAt: new Date('2026-12-21T10:05:00Z'),
+  ...overrides,
+});
+
+export const myRideMembership = (overrides: Partial<MyRideMembership> = {}): MyRideMembership => ({
+  memberId: 'member-1',
+  status: 'active',
+  origin: 'Kandivali West',
+  destination: 'NMIMS',
+  leftAt: null,
+  ride: {
+    origin: 'Borivali West',
+    destination: 'NMIMS',
+    departure: new Date(Date.now() + 2 * 3_600_000),
+    status: 'open',
+    creatorName: 'Dhruv Shah',
+  },
   ...overrides,
 });

@@ -16,6 +16,7 @@ import {
   type StatusTone,
 } from '../../components';
 import type { JoinRequestStatus, RideRequest } from '../../features/rides/joinRequests';
+import { isBeforeStart } from '../../features/rides/rideLifecycle';
 import type { RideDetail, RideError, RideResult } from '../../features/rides/ridesRepository';
 import { rideReference, routeLine, seatsLine } from '../../features/rides/rideSummary';
 import { useRidesRepository } from '../../features/rides/RidesProvider';
@@ -34,6 +35,9 @@ const decidedCopy: Record<
   rejected: { label: 'Declined', tone: 'danger' },
   cancelled: { label: 'Withdrawn', tone: 'brand' },
 };
+
+/** Requests start_ride/cancel_ride closed are stored as cancelled too; label them by the ride. */
+const closedCopy = { label: 'Closed', tone: 'brand' as const };
 
 type DecidedRequest = RideRequest & { status: Exclude<JoinRequestStatus, 'pending'> };
 const isDecided = (request: RideRequest): request is DecidedRequest => request.status !== 'pending';
@@ -185,7 +189,10 @@ export function RideRequestsScreen({ navigation, route }: RootStackScreenProps<'
               </AppText>
               <View>
                 {decided.map((request) => {
-                  const copy = decidedCopy[request.status];
+                  const copy =
+                    request.status === 'cancelled' && ride && !isBeforeStart(ride.status)
+                      ? closedCopy
+                      : decidedCopy[request.status];
                   return (
                     <Fragment key={request.id}>
                       <View
