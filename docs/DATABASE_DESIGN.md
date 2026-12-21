@@ -69,8 +69,8 @@ The proposed schema has 16 application tables, plus Supabase's managed `auth.use
 
 | Table | Responsibility and key fields |
 | --- | --- |
-| `profiles` | Public/minimal profile: `id` (FK to `auth.users.id`), `display_name`, `profile_photo_url`, `status`, timestamps. Email is obtained from Auth where possible; avoid a second unsynchronized email source. |
-| `user_private_details` | Restricted fields: `user_id`, `phone`, `phone_verified_at`, `upi_id`, `upi_verified_at`. A phone collected after Google sign-in is not verified unless a separate verification process exists. |
+| `profiles` | Public/minimal profile: `id` (FK to `auth.users.id`), `display_name`, `profile_photo_url`, `status`, `onboarding_completed_at` (set by `complete_my_onboarding()`, changelog 002), timestamps. Email is obtained from Auth where possible; avoid a second unsynchronized email source. |
+| `user_private_details` | Restricted fields: `user_id`, `phone`, `phone_verified_at`, `upi_id`, `upi_verified_at`. A phone collected after Google sign-in is not verified unless a separate verification process exists. Backend checks (changelogs 002/003): E.164 phone, format-only UPI ID; clients cannot write `*_verified_at`, and changing a value clears its verification. |
 | `admin_roles` | Trusted admin/moderator role assignment: `user_id`, role, grantor, timestamp. This is the authorization source; `admin_actions` is only the audit trail. |
 | `communities` | Admin-created group: `id`, `name`, `type`, `description`, `access_type` (`open`/`restricted`), `status`, `created_by`, timestamps. |
 | `community_members` | User/community association and membership state: `community_id`, `user_id`, `status` (`pending`, `active`, `rejected`, `left`, `removed`), `joined_at`, optional `left_at`. |
@@ -152,6 +152,8 @@ Enable RLS on every exposed table and test policies using real user sessions. Ba
 - Fare shares and payment records are visible only to the relevant participant(s) and creator, according to product policy.
 - Admin access is granted through trusted server-verified roles/claims or a protected admin-role table; `admin_actions` only records what an authorized admin did.
 
+**Implemented so far (changelog 002):** `profiles` and `user_private_details` have owner-only `SELECT`/`INSERT`/`UPDATE` policies (`auth.uid()`), Supabase's default grants are revoked, and `authenticated` may write only `display_name`, `profile_photo_url`, `phone` and `upi_id`. Onboarding writes go through `upsert_my_profile`, `set_my_upi_id` (both `SECURITY INVOKER`, so RLS applies) and `complete_my_onboarding` (`SECURITY DEFINER`, caller's row only); `anon` cannot call them. Other users cannot yet read any profile fields; that will follow the open visibility decision below. All other tables remain closed to clients.
+
 Do not rely on hiding UI elements for authorization. Never ship service-role credentials to a browser/mobile bundle. Minimize logging of phone numbers, UPI IDs, route details, and other personal data.
 
 ## Future growth without premature complexity
@@ -167,7 +169,7 @@ PostgreSQL is suitable for the expected MVP and can scale substantially with goo
 
 ## Open decisions before implementation
 
-- Which profile fields are required at first login, and is phone verification deferred?
+- Which profile fields are required at first login, and is phone verification deferred? *(Interim in Task 02: display name required; phone optional, Indian mobile only, unverified. See [DECISION_LOG.md](DECISION_LOG.md).)*
 - What is the approved distance-based split formula, input source, and rounding policy?
 - What exact evidence changes UPI payment from payer-reported to confirmed?
 - Can creators cancel after accepting participants or after ride start?
@@ -179,4 +181,4 @@ Resolve these decisions before finalizing migrations and RLS policies; they affe
 
 ## Liquibase implementation
 
-The schema is managed by the versioned Liquibase changelog in [`liquibase/`](../liquibase/README.md). The initial migration creates the tables and constraints described here, inserts the ride creator into `ride_members`, and enables RLS with no permissive policies (fail-closed). Application access remains unavailable until reviewed RLS policies and transaction-safe ride/fare operations are added through later migrations.
+The schema is managed by the versioned Liquibase changelog in [`liquibase/`](../liquibase/README.md). The initial migration creates the tables and constraints described here, inserts the ride creator into `ride_members`, and enables RLS with no permissive policies (fail-closed). Changelog `002` adds owner-only access to profiles and private details for sign-in/onboarding, and `003` corrects the UPI format constraint. Other application access remains unavailable until reviewed RLS policies and transaction-safe ride/fare operations are added through later migrations.
