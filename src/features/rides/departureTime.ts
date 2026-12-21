@@ -32,8 +32,12 @@ export function toDepartureIso(departure: Date): string {
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-const startOfLocalDay = (date: Date) =>
+export const startOfLocalDay = (date: Date) =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate());
+
+/** Local midnight `days` calendar days after `date`'s (DST-safe). */
+export const addLocalDays = (date: Date, days: number) =>
+  new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 
 /** Whole local calendar days from `now` to `date` (DST-safe: compares calendar dates). */
 function calendarDaysBetween(now: Date, date: Date): number {
@@ -62,4 +66,13 @@ export function formatDeparture(departure: Date, now: Date = new Date()): string
   if (days === 1) return `Tomorrow, ${clock}`;
   const year = departure.getFullYear() === now.getFullYear() ? '' : ` ${departure.getFullYear()}`;
   return `${weekdays[departure.getDay()]} ${departure.getDate()} ${months[departure.getMonth()]}${year}, ${clock}`;
+}
+
+/** Feed section heading: "Today", "Tomorrow", or "Wed 23 Dec" (Figma 2:30 "Today"). */
+export function formatDayHeading(date: Date, now: Date = new Date()): string {
+  const days = calendarDaysBetween(now, date);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Tomorrow';
+  const year = date.getFullYear() === now.getFullYear() ? '' : ` ${date.getFullYear()}`;
+  return `${weekdays[date.getDay()]} ${date.getDate()} ${months[date.getMonth()]}${year}`;
 }

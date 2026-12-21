@@ -7,6 +7,8 @@ import { BrandSplashScreen } from '../screens/BrandSplashScreen';
 import { ComingSoonScreen } from '../screens/ComingSoonScreen';
 import { CreateRideNavigator } from '../screens/createRide/CreateRideNavigator';
 import { MyCommunitiesScreen } from '../screens/main/MyCommunitiesScreen';
+import { CommunityRidesScreen } from '../screens/rides/CommunityRidesScreen';
+import { RideDetailScreen } from '../screens/rides/RideDetailScreen';
 import { RidePostedScreen } from '../screens/rides/RidePostedScreen';
 import { SignInFailedScreen } from '../screens/onboarding/SignInFailedScreen';
 import { SignInScreen } from '../screens/onboarding/SignInScreen';
@@ -86,6 +88,8 @@ export function RootNavigator() {
           <Root.Screen name="Communities" component={MyCommunitiesScreen} />
           <Root.Screen name="CreateRide" component={CreateRideNavigator} />
           <Root.Screen name="RidePosted" component={RidePostedScreen} />
+          <Root.Screen name="CommunityRides" component={CommunityRidesScreen} />
+          <Root.Screen name="RideDetail" component={RideDetailScreen} />
           <Root.Screen name="ComingSoon" component={ComingSoonScreen} />
         </Root.Group>
       )}

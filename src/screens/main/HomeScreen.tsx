@@ -23,7 +23,8 @@ import { colors, sizes, spacing } from '../../theme';
 /**
  * Home (Figma 2:26). The greeting uses the signed-in user's profile; "My Communities" lists
  * the user's active memberships (with exact member counts) and pending requests from the
- * database, refreshed whenever Home comes into focus.
+ * database, refreshed whenever Home comes into focus. An active community opens its ride
+ * feed (2:30); a pending request has no feed yet.
  */
 export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
   const { state } = useOnboarding();
@@ -96,6 +97,17 @@ export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
                   name={community.name}
                   subtitle={myCommunitySubtitle(community)}
                   crest={community.logoUrl ? { uri: community.logoUrl } : undefined}
+                  onPress={
+                    community.membershipStatus === 'active'
+                      ? () =>
+                          navigation.navigate('CommunityRides', {
+                            communityId: community.id,
+                            name: community.name,
+                            logoUrl: community.logoUrl,
+                            memberCount: community.activeMemberCount,
+                          })
+                      : undefined
+                  }
                 />
                 <Divider />
               </Fragment>

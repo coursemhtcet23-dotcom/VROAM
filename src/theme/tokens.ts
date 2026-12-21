@@ -137,6 +137,8 @@ export const sizes = {
   communityAvatar: 48,
   /** Crest size in the Community selection list (2:18). */
   selectionAvatar: 34,
+  /** Community crest in the rides feed header (2:30). */
+  headerCrest: 35,
   checkbox: 17,
   profileAvatar: 76,
   hostAvatar: 22,

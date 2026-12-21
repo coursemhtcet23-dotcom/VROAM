@@ -14,3 +14,6 @@ databaseChangeLog:
   - include:
       file: changelog/005-ride-creation.sql
       relativeToChangelogFile: true
+  - include:
+      file: changelog/006-ride-discovery.sql
+      relativeToChangelogFile: true

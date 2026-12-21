@@ -8,14 +8,23 @@ const splitLabels: Record<SplitMethod, string> = {
 
 export const rideTypeLabel = (type: RideType) => rideTypeLabels[type];
 
+/** Rides read back from the database may carry the schema's legacy 'other' type. */
+export type StoredRideType = RideType | 'other';
+
+export const storedRideTypeLabel = (type: StoredRideType) =>
+  type === 'other' ? 'Other' : rideTypeLabels[type];
+
 export function routeLine(origin: string, destination: string): string {
   return `${origin.trim()} → ${destination.trim()}`;
 }
 
 /** "Equal split · Cab" (Figma 14:21 "Fare split" row). */
-export function fareSplitLine(split: SplitMethod, type: RideType): string {
-  return `${splitLabels[split]} · ${rideTypeLabels[type]}`;
+export function fareSplitLine(split: SplitMethod, type: StoredRideType): string {
+  return `${splitLabels[split]} · ${storedRideTypeLabel(type)}`;
 }
+
+/** Seats still open: total minus active members (creator included), never below zero. */
+export const seatsLeft = (total: number, filled: number) => Math.max(0, total - filled);
 
 /** "1 of 4 filled · 3 left". Filled counts accepted members, the creator included. */
 export function seatsLine(total: number, filled: number): string {
