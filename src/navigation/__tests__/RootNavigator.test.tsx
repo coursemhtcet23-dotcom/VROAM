@@ -189,6 +189,72 @@ describe('RootNavigator', () => {
     expect(await screen.findByTestId('payment-setup-screen')).toBeOnTheScreen();
   });
 
+  it('shows a failed profile save and lets the user retry', async () => {
+    const user = userEvent.setup();
+    const { onboardingValue } = await renderWith(
+      { status: 'signedIn', session },
+      ready({ profile: null, privateDetails: null }),
+    );
+    jest.mocked(onboardingValue.saveProfile).mockResolvedValueOnce({
+      ok: false,
+      error: { kind: 'offline', message: 'You seem to be offline. Check your connection.' },
+    });
+
+    await user.press(await screen.findByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByText(/You seem to be offline/)).toBeOnTheScreen();
+    expect(screen.getByTestId('profile-setup-screen')).toBeOnTheScreen();
+
+    await user.press(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(onboardingValue.saveProfile).toHaveBeenCalledTimes(2);
+    expect(await screen.findByTestId('payment-setup-screen')).toBeOnTheScreen();
+  });
+
+  it('shows a phone conflict on the phone field', async () => {
+    const user = userEvent.setup();
+    const { onboardingValue } = await renderWith(
+      { status: 'signedIn', session },
+      ready({ profile: null, privateDetails: null }),
+    );
+    jest.mocked(onboardingValue.saveProfile).mockResolvedValueOnce({
+      ok: false,
+      error: { kind: 'phoneTaken', message: 'This phone number is already linked.' },
+    });
+
+    await user.type(await screen.findByLabelText('Phone number (optional)'), '9876543210');
+    await user.press(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByText('This phone number is already linked.')).toBeOnTheScreen();
+    expect(screen.getByTestId('profile-setup-screen')).toBeOnTheScreen();
+  });
+
+  it('prefills a returning user’s saved UPI ID when resuming onboarding', async () => {
+    await renderWith(
+      { status: 'signedIn', session },
+      ready({
+        profile: { ...completedProfile.profile!, onboardingCompletedAt: null },
+        privateDetails: { phone: '+919876543210', upiId: 'saved.name@okaxis' },
+      }),
+    );
+
+    expect(await screen.findByTestId('payment-setup-screen')).toBeOnTheScreen();
+    expect(screen.getByLabelText('UPI ID (optional)').props.value).toBe('saved.name@okaxis');
+  });
+
+  it('uses the saved profile name rather than the Google name for an existing user', async () => {
+    await renderWith(
+      { status: 'signedIn', session },
+      ready({
+        ...completedProfile,
+        profile: { ...completedProfile.profile!, displayName: 'Saved Name' },
+      }),
+    );
+
+    expect(await screen.findByTestId('home-screen')).toBeOnTheScreen();
+    expect(screen.getByText(/Saved$/)).toBeOnTheScreen();
+  });
+
   it('shows the account error with retry when the profile cannot load', async () => {
     const user = userEvent.setup();
     const { onboardingValue } = await renderWith(

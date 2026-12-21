@@ -37,6 +37,9 @@ export interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export const SESSION_EXPIRED_NOTICE = 'Your session has expired. Please sign in again.';
+export const SESSION_RESTORE_FAILED_NOTICE =
+  'We couldn’t restore your previous session. Please sign in again.';
+export const SIGN_OUT_FAILED_MESSAGE = 'Couldn’t sign out. Check your connection and try again.';
 
 export interface AuthProviderProps {
   /** Factory so a missing configuration becomes a visible setup error, not a crash. */
@@ -69,17 +72,24 @@ export function AuthProvider({ getClient, children }: AuthProviderProps) {
     if (!client) return undefined;
     const supabase = client;
     let active = true;
-    supabase.auth.getSession().then(({ data, error }) => {
-      if (!active) return;
-      if (error) {
-        // An unusable stored session (e.g. revoked/expired refresh token).
-        setState({ status: 'signedOut', notice: SESSION_EXPIRED_NOTICE });
-        return;
-      }
-      setState(
-        data.session ? { status: 'signedIn', session: data.session } : { status: 'signedOut' },
-      );
-    });
+    supabase.auth
+      .getSession()
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          // An unusable stored session (e.g. revoked/expired refresh token).
+          setState({ status: 'signedOut', notice: SESSION_EXPIRED_NOTICE });
+          return;
+        }
+        setState(
+          data.session ? { status: 'signedIn', session: data.session } : { status: 'signedOut' },
+        );
+      })
+      .catch(() => {
+        // Restoring failed outright (e.g. unreadable secure storage). Never leave the user on
+        // the splash: fall back to sign-in with an explanation.
+        if (active) setState({ status: 'signedOut', notice: SESSION_RESTORE_FAILED_NOTICE });
+      });
 
     const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!active) return;
@@ -125,11 +135,13 @@ export function AuthProvider({ getClient, children }: AuthProviderProps) {
 
   const signOut = useCallback(async (): Promise<SignOutResult> => {
     if (!client) return { ok: false, message: 'Supabase is not configured.' };
-    const { error } = await client.auth.signOut({ scope: 'local' });
-    if (error) {
-      return { ok: false, message: 'Couldn’t sign out. Check your connection and try again.' };
+    try {
+      const { error } = await client.auth.signOut({ scope: 'local' });
+      return error ? { ok: false, message: SIGN_OUT_FAILED_MESSAGE } : { ok: true };
+    } catch {
+      // A thrown failure (e.g. network) is reported like a returned one; the session is kept.
+      return { ok: false, message: SIGN_OUT_FAILED_MESSAGE };
     }
-    return { ok: true };
   }, [client]);
 
   const value = useMemo<AuthContextValue>(
