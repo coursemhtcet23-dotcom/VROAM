@@ -24,6 +24,7 @@ import { FareSplitScreen } from '../screens/rides/FareSplitScreen';
 import { NotificationsScreen } from '../screens/rides/NotificationsScreen';
 import { PayShareScreen } from '../screens/rides/PayShareScreen';
 import { PaymentHistoryScreen } from '../screens/rides/PaymentHistoryScreen';
+import { DeleteAccountScreen } from '../screens/main/DeleteAccountScreen';
 import { PaymentReviewScreen } from '../screens/rides/PaymentReviewScreen';
 import { RidePaymentScreen } from '../screens/rides/RidePaymentScreen';
 import { SettlementScreen } from '../screens/rides/SettlementScreen';
@@ -136,6 +137,7 @@ export function RootNavigator() {
           <Root.Screen name="AdminCommunityForm" component={AdminCommunityFormScreen} />
           <Root.Screen name="AdminUsers" component={AdminUsersScreen} />
           <Root.Screen name="AdminAuditLog" component={AuditLogScreen} />
+          <Root.Screen name="DeleteAccount" component={DeleteAccountScreen} />
           <Root.Screen name="ComingSoon" component={ComingSoonScreen} />
         </Root.Group>
       )}

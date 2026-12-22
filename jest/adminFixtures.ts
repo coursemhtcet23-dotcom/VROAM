@@ -6,6 +6,7 @@ import type {
   AdminUser,
   MembershipRequest,
 } from '../src/features/admin/admin';
+import type { MyAccountDeletion } from '../src/features/admin/accountDeletion';
 import type { AdminRepository } from '../src/features/admin/adminRepository';
 
 /** Test fixtures only; never used by the app. */
@@ -83,6 +84,14 @@ export const adminAction = (overrides: Partial<AdminAction> = {}): AdminAction =
   ...overrides,
 });
 
+export const myAccountDeletion = (
+  overrides: Partial<MyAccountDeletion> = {},
+): MyAccountDeletion => ({
+  blockers: [],
+  isAdmin: false,
+  ...overrides,
+});
+
 /** A repository double whose methods are jest mocks: an ordinary user and empty lists. */
 export const fakeAdminRepository = (
   overrides: Partial<jest.Mocked<AdminRepository>> = {},
@@ -99,5 +108,7 @@ export const fakeAdminRepository = (
   listReports: jest.fn().mockResolvedValue(emptyPage),
   updateReport: jest.fn().mockResolvedValue({ ok: true, data: 'reviewing' }),
   listActions: jest.fn().mockResolvedValue(emptyPage),
+  getMyDeletion: jest.fn().mockResolvedValue({ ok: true, data: myAccountDeletion() }),
+  deleteMyAccount: jest.fn().mockResolvedValue({ ok: true, data: 'deleted' }),
   ...overrides,
 });

@@ -29,6 +29,38 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authentic
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated;
 `;
 
+/**
+ * The Supabase Auth sign-in tables and columns that account deletion (changelog 014) clears,
+ * modelled on Supabase's own definitions (refresh_tokens.user_id is varchar there). Only the
+ * account deletion tests add them; the changelogs themselves need just SUPABASE_STUB.
+ */
+export const SUPABASE_AUTH_SIGN_IN_TABLES = `
+ALTER TABLE auth.users
+  ADD COLUMN email varchar(255),
+  ADD COLUMN phone text,
+  ADD COLUMN email_confirmed_at timestamptz,
+  ADD COLUMN phone_confirmed_at timestamptz,
+  ADD COLUMN raw_user_meta_data jsonb,
+  ADD COLUMN banned_until timestamptz,
+  ADD COLUMN updated_at timestamptz;
+CREATE TABLE auth.sessions (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE
+);
+CREATE TABLE auth.refresh_tokens (
+  id bigserial PRIMARY KEY,
+  token varchar(255),
+  user_id varchar(255),
+  session_id uuid REFERENCES auth.sessions(id) ON DELETE CASCADE
+);
+CREATE TABLE auth.identities (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  provider text NOT NULL,
+  identity_data jsonb NOT NULL
+);
+`;
+
 /** Changesets in master-changelog order: { id, file, sql, rollback }. */
 export function loadChangesets() {
   const master = readFileSync(join(liquibaseDir, 'db.changelog-master.yaml'), 'utf8');

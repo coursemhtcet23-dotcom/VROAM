@@ -104,6 +104,8 @@ export type RootStackParamList = {
   Notifications: undefined;
   /** Shares the user owes or is owed, from Profile → Payment History (2:82). */
   PaymentHistory: undefined;
+  /** Profile → Delete account (VROAM-14): delete your own account once nothing blocks it. */
+  DeleteAccount: undefined;
   ComingSoon: { feature: ComingSoonFeature };
   /**
    * Admin tools (Task 11; no Figma frames), from Profile → Admin tools. Shown only to staff,

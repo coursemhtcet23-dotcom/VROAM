@@ -1,0 +1,38 @@
+# Publishes only the public pages in site/ (privacy policy and account deletion) to
+# GitHub Pages. docs/ holds internal documents and is never published.
+#
+# One-time owner setup: repository Settings → Pages → Build and deployment → Source:
+# "GitHub Actions". This workflow does not enable Pages by itself.
+name: Public pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

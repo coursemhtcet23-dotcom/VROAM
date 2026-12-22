@@ -29,6 +29,11 @@ describe('toAdminError', () => {
     ['VRA05', 'protectedAccount'],
     ['VRA06', 'duplicateName'],
     ['VRU02', 'otherAccountRestricted'],
+    ['VRD01', 'noProfile'],
+    ['VRD02', 'deletionBlocked'],
+    ['VRD03', 'adminDeletion'],
+    ['VRD04', 'alreadyDeleted'],
+    ['VRD05', 'deletedAccount'],
     ['42501', 'forbidden'],
     ['28000', 'sessionExpired'],
     ['XX000', 'unknown'],
@@ -160,5 +165,49 @@ describe('createAdminRepository', () => {
       p_after_id: 'u0',
       p_limit: 20,
     });
+  });
+});
+
+describe('account deletion calls', () => {
+  it('reads the caller’s own deletion status', async () => {
+    const rpc = ok([{ blockers: ['ride_rider'], is_admin: false }]);
+    expect(await createAdminRepository(clientWith(rpc)).getMyDeletion()).toEqual({
+      ok: true,
+      data: { blockers: ['ride_rider'], isAdmin: false },
+    });
+    expect(rpc).toHaveBeenCalledWith('get_my_account_deletion');
+  });
+
+  it('deletes with no arguments, so nobody can name another user', async () => {
+    const deleting = ok('deleted');
+    expect(await createAdminRepository(clientWith(deleting)).deleteMyAccount()).toEqual({
+      ok: true,
+      data: 'deleted',
+    });
+    expect(deleting).toHaveBeenCalledWith('delete_my_account', {});
+  });
+
+  it('passes the blockers from a refusal', async () => {
+    const rpc = jest.fn().mockResolvedValue({
+      data: null,
+      error: { code: 'VRD02', message: 'x', details: '', hint: 'ride_creator,payment_receiver' },
+    });
+    expect(await createAdminRepository(clientWith(rpc)).deleteMyAccount()).toEqual({
+      ok: false,
+      error: {
+        kind: 'deletionBlocked',
+        message: 'Some rides or payments need to be finished first.',
+        blockers: ['ride_creator', 'payment_receiver'],
+      },
+    });
+  });
+
+  it('treats an unexpected result as a failure', async () => {
+    expect((await createAdminRepository(clientWith(ok('requested'))).deleteMyAccount()).ok).toBe(
+      false,
+    );
+    expect((await createAdminRepository(clientWith(failing('VRD03'))).deleteMyAccount()).ok).toBe(
+      false,
+    );
   });
 });
