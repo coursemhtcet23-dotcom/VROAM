@@ -11,6 +11,8 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { createAdminRepository } from './features/admin/adminRepository';
+import { AdminRepositoryProvider } from './features/admin/AdminProvider';
 import { AuthProvider, useAuth } from './features/auth/AuthProvider';
 import { createCommunitiesRepository } from './features/communities/communitiesRepository';
 import { CommunitiesRepositoryProvider } from './features/communities/CommunitiesProvider';
@@ -37,7 +39,7 @@ const navigationTheme: Theme = {
   },
 };
 
-/** Connects onboarding, community and ride data to the current Supabase user. */
+/** Connects onboarding, community, ride and admin data to the current Supabase user. */
 function SessionScopedData({ children }: { children: ReactNode }) {
   const { state } = useAuth();
   const userId = state.status === 'signedIn' ? state.session.user.id : null;
@@ -50,6 +52,7 @@ function SessionScopedData({ children }: { children: ReactNode }) {
       onboarding: createOnboardingRepository(client),
       communities: createCommunitiesRepository(client),
       rides: createRidesRepository(client),
+      admin: createAdminRepository(client),
     };
   }, [signedIn]);
 
@@ -60,7 +63,9 @@ function SessionScopedData({ children }: { children: ReactNode }) {
     >
       <CommunitiesRepositoryProvider repository={repositories?.communities ?? null}>
         <RidesRepositoryProvider repository={repositories?.rides ?? null}>
-          {children}
+          <AdminRepositoryProvider repository={repositories?.admin ?? null}>
+            {children}
+          </AdminRepositoryProvider>
         </RidesRepositoryProvider>
       </CommunitiesRepositoryProvider>
     </OnboardingProvider>

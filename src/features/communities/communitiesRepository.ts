@@ -42,6 +42,7 @@ export type CommunityErrorKind =
   | 'rejected'
   | 'removed'
   | 'notActive'
+  | 'accountRestricted'
   | 'forbidden'
   | 'unknown';
 
@@ -60,16 +61,19 @@ const messages: Record<CommunityErrorKind, string> = {
   rejected: 'Your request to join this community wasn’t approved.',
   removed: 'You were removed from this community and can’t rejoin it yourself.',
   notActive: 'You can only leave a community you’ve joined.',
+  accountRestricted:
+    'Your account is restricted, so you can’t join communities right now. Contact the VROAM team if you think this is a mistake.',
   forbidden: 'You don’t have permission to do that.',
   unknown: 'Something went wrong. Please try again.',
 };
 
-/** Error codes raised by the changelog 004 membership functions. */
+/** Error codes raised by the changelog 004 membership functions and 012 account status. */
 const membershipCodes: Record<string, CommunityErrorKind> = {
   VRC01: 'unavailable',
   VRC02: 'rejected',
   VRC03: 'removed',
   VRC04: 'notActive',
+  VRU01: 'accountRestricted',
 };
 
 /** Maps PostgREST/Postgres errors to user-facing categories. Exported for tests. */

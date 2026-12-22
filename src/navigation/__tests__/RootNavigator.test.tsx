@@ -1,9 +1,18 @@
 import { getStateFromPath, NavigationContainer } from '@react-navigation/native';
 import type { Session } from '@supabase/supabase-js';
-import { render, screen, userEvent } from '@testing-library/react-native';
+import { render, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import { Linking } from 'react-native';
 import type { ReactElement } from 'react';
 
+import {
+  accountAccess,
+  adminAction,
+  adminCommunity,
+  adminReport,
+  adminUser,
+  fakeAdminRepository,
+  membershipRequest,
+} from '../../../jest/adminFixtures';
 import { community, fakeCommunitiesRepository } from '../../../jest/communityFixtures';
 import {
   appNotification,
@@ -24,6 +33,8 @@ import {
 } from '../../../jest/rideFixtures';
 import type { MyJoinRequest } from '../../features/rides/joinRequests';
 
+import type { AdminRepository } from '../../features/admin/adminRepository';
+import { AdminRepositoryProvider } from '../../features/admin/AdminProvider';
 import {
   AuthContextProvider,
   type AuthContextValue,
@@ -68,6 +79,7 @@ const renderWith = async (
   overrides: Partial<AuthContextValue> = {},
   communities: jest.Mocked<CommunitiesRepository> = fakeCommunitiesRepository(),
   rides: jest.Mocked<RidesRepository> = fakeRidesRepository(),
+  admin: jest.Mocked<AdminRepository> = fakeAdminRepository(),
 ) => {
   const authValue: AuthContextValue = {
     state: auth,
@@ -88,16 +100,18 @@ const renderWith = async (
       <OnboardingContextProvider value={onboardingValue}>
         <CommunitiesRepositoryProvider repository={communities}>
           <RidesRepositoryProvider repository={rides}>
-            <NavigationContainer>
-              <RootNavigator />
-            </NavigationContainer>
+            <AdminRepositoryProvider repository={admin}>
+              <NavigationContainer>
+                <RootNavigator />
+              </NavigationContainer>
+            </AdminRepositoryProvider>
           </RidesRepositoryProvider>
         </CommunitiesRepositoryProvider>
       </OnboardingContextProvider>
     </AuthContextProvider>
   );
   await render(tree);
-  return { authValue, onboardingValue, communities, rides };
+  return { authValue, onboardingValue, communities, rides, admin };
 };
 
 const ready = (snapshot: OnboardingSnapshot): OnboardingState => ({
@@ -2005,6 +2019,372 @@ describe('RootNavigator', () => {
         });
       });
     });
+  });
+});
+
+describe('admin tools', () => {
+  const signedIn = (
+    admin: jest.Mocked<AdminRepository>,
+    rides: jest.Mocked<RidesRepository> = fakeRidesRepository(),
+  ) =>
+    renderWith(
+      { status: 'signedIn', session },
+      ready(completedProfile),
+      {},
+      fakeCommunitiesRepository(),
+      rides,
+      admin,
+    );
+  const staff = (
+    role: 'admin' | 'moderator',
+    overrides: Partial<jest.Mocked<AdminRepository>> = {},
+  ) =>
+    fakeAdminRepository({
+      getMyAccess: jest
+        .fn()
+        .mockResolvedValue({ ok: true, data: accountAccess({ staffRole: role }) }),
+      ...overrides,
+    });
+  const page = <T,>(items: T[]) => ({ ok: true as const, data: { items, nextCursor: null } });
+  const openAdmin = async (admin: jest.Mocked<AdminRepository>) => {
+    const user = userEvent.setup();
+    await signedIn(admin);
+    await user.press(await screen.findByRole('tab', { name: 'Profile' }));
+    await user.press(await screen.findByRole('button', { name: 'Admin tools' }));
+    expect(await screen.findByTestId('admin-home-screen')).toBeOnTheScreen();
+    return user;
+  };
+
+  it('shows no admin entry to an ordinary user', async () => {
+    const user = userEvent.setup();
+    const admin = fakeAdminRepository();
+    await signedIn(admin);
+    await user.press(await screen.findByRole('tab', { name: 'Profile' }));
+    expect(await screen.findByRole('button', { name: 'Payment History' })).toBeOnTheScreen();
+    await waitFor(() => expect(admin.getMyAccess).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'Admin tools' })).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('profile-account-restricted')).not.toBeOnTheScreen();
+  });
+
+  it('tells a restricted user what still works', async () => {
+    const user = userEvent.setup();
+    await signedIn(
+      fakeAdminRepository({
+        getMyAccess: jest
+          .fn()
+          .mockResolvedValue({ ok: true, data: accountAccess({ accountStatus: 'suspended' }) }),
+      }),
+    );
+    await user.press(await screen.findByRole('tab', { name: 'Profile' }));
+    expect(await screen.findByTestId('profile-account-restricted')).toHaveTextContent(
+      /Rides you’re already on, and their payments, still work/,
+    );
+  });
+
+  it('gives a moderator reviews and the audit log only', async () => {
+    await openAdmin(staff('moderator'));
+    expect(screen.getByRole('button', { name: 'Membership requests' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Reports' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Audit log' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Communities' })).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Users' })).not.toBeOnTheScreen();
+  });
+
+  it('approves a request only with a reason, then removes it from the queue', async () => {
+    const admin = staff('moderator', {
+      listMembershipRequests: jest
+        .fn()
+        .mockResolvedValue(
+          page([
+            membershipRequest(),
+            membershipRequest({ membershipId: 'membership-2', displayName: 'Bob Mehta' }),
+          ]),
+        ),
+    });
+    const user = await openAdmin(admin);
+    await user.press(screen.getByRole('button', { name: 'Membership requests' }));
+    const row = await screen.findByTestId('admin-request-membership-1');
+    await user.press(within(row).getByRole('button', { name: 'Approve' }));
+    expect(screen.getByText('Approve Alice Iyer for Beta Works?')).toBeOnTheScreen();
+
+    await user.press(within(row).getByRole('button', { name: 'Approve' }));
+    expect(
+      await within(row).findByText('Add a reason. It’s recorded in the audit log.'),
+    ).toBeOnTheScreen();
+    expect(admin.decideMembership).not.toHaveBeenCalled();
+
+    await user.type(within(row).getByLabelText('Reason'), 'Works at Beta');
+    await user.press(within(row).getByRole('button', { name: 'Approve' }));
+    expect(admin.decideMembership).toHaveBeenCalledWith('membership-1', true, 'Works at Beta');
+    expect(await screen.findByText('Alice Iyer is now a member of Beta Works.')).toBeOnTheScreen();
+    expect(screen.queryByTestId('admin-request-membership-1')).not.toBeOnTheScreen();
+    expect(screen.getByTestId('admin-request-membership-2')).toBeOnTheScreen();
+  });
+
+  it('shows why a decision failed and reloads the queue when it already changed', async () => {
+    const admin = staff('moderator', {
+      listMembershipRequests: jest.fn().mockResolvedValue(page([membershipRequest()])),
+      decideMembership: jest.fn().mockResolvedValue({
+        ok: false,
+        error: {
+          kind: 'stateChanged',
+          message: 'This has already changed. Refresh to see its current state.',
+        },
+      }),
+    });
+    const user = await openAdmin(admin);
+    await user.press(screen.getByRole('button', { name: 'Membership requests' }));
+    const row = await screen.findByTestId('admin-request-membership-1');
+    await user.press(within(row).getByRole('button', { name: 'Decline' }));
+    await user.type(within(row).getByLabelText('Reason'), 'Not an employee');
+    await user.press(within(row).getByRole('button', { name: 'Decline' }));
+    expect(admin.decideMembership).toHaveBeenCalledWith('membership-1', false, 'Not an employee');
+    expect(
+      await screen.findByText('This has already changed. Refresh to see its current state.'),
+    ).toBeOnTheScreen();
+    await waitFor(() => expect(admin.listMembershipRequests).toHaveBeenCalledTimes(2));
+  });
+
+  it('does not offer approval for a restricted account', async () => {
+    const admin = staff('moderator', {
+      listMembershipRequests: jest
+        .fn()
+        .mockResolvedValue(page([membershipRequest({ accountStatus: 'suspended' })])),
+    });
+    const user = await openAdmin(admin);
+    await user.press(screen.getByRole('button', { name: 'Membership requests' }));
+    const row = await screen.findByTestId('admin-request-membership-1');
+    expect(within(row).getByText('Suspended')).toBeOnTheScreen();
+    expect(within(row).getByRole('button', { name: 'Approve' })).toBeDisabled();
+  });
+
+  it('suspends a user with a reason and shows the new status; staff rows have no actions', async () => {
+    const admin = staff('admin', {
+      listUsers: jest
+        .fn()
+        .mockResolvedValue(
+          page([
+            adminUser(),
+            adminUser({ userId: 'user-2', displayName: 'Mo', staffRole: 'moderator' }),
+          ]),
+        ),
+    });
+    const user = await openAdmin(admin);
+    await user.press(screen.getByRole('button', { name: 'Users' }));
+    const row = await screen.findByTestId('admin-user-user-1');
+    expect(
+      within(screen.getByTestId('admin-user-user-2')).getByText(
+        'Staff accounts are managed by the operator.',
+      ),
+    ).toBeOnTheScreen();
+    expect(
+      within(screen.getByTestId('admin-user-user-2')).queryByRole('button'),
+    ).not.toBeOnTheScreen();
+
+    await user.press(within(row).getByRole('button', { name: 'Suspend' }));
+    expect(
+      within(row).getByText(/Rides they’re on and their payments keep working/),
+    ).toBeOnTheScreen();
+    await user.type(within(row).getByLabelText('Reason'), 'Repeated no-shows');
+    await user.press(within(row).getByRole('button', { name: 'Suspend' }));
+    expect(admin.setUserStatus).toHaveBeenCalledWith('user-1', 'suspended', 'Repeated no-shows');
+    expect(await screen.findByText('Bob Mehta is now suspended.')).toBeOnTheScreen();
+    expect(within(row).getByText('Suspended')).toBeOnTheScreen();
+    expect(within(row).getByRole('button', { name: 'Reinstate' })).toBeOnTheScreen();
+  });
+
+  it('searches users by name and status', async () => {
+    const admin = staff('admin');
+    const user = await openAdmin(admin);
+    await user.press(screen.getByRole('button', { name: 'Users' }));
+    expect(await screen.findByTestId('admin-users-list-empty')).toBeOnTheScreen();
+    expect(admin.listUsers).toHaveBeenLastCalledWith({ text: '', status: null }, null);
+    await user.type(screen.getByLabelText('Search users by name'), 'bob');
+    await user.press(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() =>
+      expect(admin.listUsers).toHaveBeenLastCalledWith({ text: 'bob', status: null }, null),
+    );
+    await user.press(screen.getByRole('radio', { name: 'Suspended' }));
+    await waitFor(() =>
+      expect(admin.listUsers).toHaveBeenLastCalledWith({ text: 'bob', status: 'suspended' }, null),
+    );
+  });
+
+  it('creates a community, reusing its request key when the first attempt fails', async () => {
+    const admin = staff('admin', {
+      createCommunity: jest
+        .fn()
+        .mockResolvedValueOnce({
+          ok: false,
+          error: { kind: 'offline', message: 'You seem to be offline.' },
+        })
+        .mockResolvedValueOnce({ ok: true, data: 'community-new' }),
+    });
+    const user = await openAdmin(admin);
+    await user.press(screen.getByRole('button', { name: 'Communities' }));
+    expect(await screen.findByTestId('admin-communities-active-empty')).toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: 'New community' }));
+    expect(await screen.findByTestId('admin-community-form')).toBeOnTheScreen();
+
+    await user.press(screen.getByRole('button', { name: 'Create community' }));
+    expect(await screen.findByText('Enter a name.')).toBeOnTheScreen();
+    expect(admin.createCommunity).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText('Name'), 'SPJIMR');
+    await user.press(screen.getByRole('radio', { name: 'Company' }));
+    await user.type(screen.getByLabelText('Reason'), 'Second campus');
+    await user.press(screen.getByRole('button', { name: 'Create community' }));
+    expect(await screen.findByText('You seem to be offline.')).toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: 'Create community' }));
+    expect(await screen.findByTestId('admin-communities-screen')).toBeOnTheScreen();
+
+    const [first, second] = admin.createCommunity.mock.calls;
+    expect(first).toEqual([
+      expect.stringMatching(/^[0-9a-f-]{36}$/),
+      { name: 'SPJIMR', type: 'company', description: '', accessType: 'restricted' },
+      'Second campus',
+    ]);
+    expect(second?.[0]).toBe(first?.[0]);
+  });
+
+  it('edits and archives a community from its row', async () => {
+    const admin = staff('admin', {
+      listCommunities: jest.fn().mockResolvedValue(page([adminCommunity()])),
+      updateCommunity: jest.fn().mockResolvedValue({ ok: true, data: 2 }),
+    });
+    const user = await openAdmin(admin);
+    await user.press(screen.getByRole('button', { name: 'Communities' }));
+    await user.press(await screen.findByTestId('admin-community-community-1'));
+    expect(await screen.findByDisplayValue('Beta Works')).toBeOnTheScreen();
+
+    await user.press(screen.getByRole('radio', { name: 'Open' }));
+    expect(screen.getByText('Pending requests will be approved')).toBeOnTheScreen();
+    await user.type(screen.getAllByLabelText('Reason')[0]!, 'Open to all staff');
+    await user.press(screen.getByRole('button', { name: 'Save changes' }));
+    expect(admin.updateCommunity).toHaveBeenCalledWith(
+      'community-1',
+      { name: 'Beta Works', type: 'company', description: 'Beta employees', accessType: 'open' },
+      'Open to all staff',
+    );
+    expect(await screen.findByTestId('admin-communities-screen')).toBeOnTheScreen();
+
+    await user.press(await screen.findByTestId('admin-community-community-1'));
+    await user.press(await screen.findByRole('button', { name: 'Archive community' }));
+    const prompt = screen.getByTestId('admin-archive-prompt');
+    await user.type(within(prompt).getByLabelText('Reason'), 'Merged');
+    await user.press(within(prompt).getByRole('button', { name: 'Archive' }));
+    expect(admin.archiveCommunity).toHaveBeenCalledWith('community-1', 'Merged');
+    expect(await screen.findByTestId('admin-communities-screen')).toBeOnTheScreen();
+  });
+
+  it('shows an archived community read-only', async () => {
+    const admin = staff('admin', {
+      listCommunities: jest
+        .fn()
+        .mockImplementation(async (status: string) =>
+          page(status === 'archived' ? [adminCommunity({ status: 'archived' })] : []),
+        ),
+    });
+    const user = await openAdmin(admin);
+    await user.press(screen.getByRole('button', { name: 'Communities' }));
+    await user.press(await screen.findByRole('radio', { name: 'Archived' }));
+    await user.press(await screen.findByTestId('admin-community-community-1'));
+    expect(await screen.findByText('This community is archived')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Archive community' })).not.toBeOnTheScreen();
+  });
+
+  it('moves a report to review and offers only the next states', async () => {
+    let report = adminReport();
+    const admin = staff('moderator', {
+      listReports: jest.fn().mockImplementation(async () => page([report])),
+      updateReport: jest.fn().mockImplementation(async () => {
+        report = { ...report, status: 'reviewing' };
+        return { ok: true, data: 'reviewing' };
+      }),
+    });
+    const user = await openAdmin(admin);
+    await user.press(screen.getByRole('button', { name: 'Reports' }));
+    const row = await screen.findByTestId('admin-report-report-1');
+    expect(admin.listReports).toHaveBeenCalledWith('open', null);
+    expect(within(row).getByText('Report about Dave Rao')).toBeOnTheScreen();
+    await user.press(within(row).getByRole('button', { name: 'Start review' }));
+    await user.type(within(row).getByLabelText('Reason'), 'Contacting both riders');
+    await user.press(within(row).getByRole('button', { name: 'Start review' }));
+    expect(admin.updateReport).toHaveBeenCalledWith(
+      'report-1',
+      'reviewing',
+      'Contacting both riders',
+    );
+    expect(
+      await screen.findByText('The report about Dave Rao is now reviewing.'),
+    ).toBeOnTheScreen();
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId('admin-report-report-1')).queryByRole('button', {
+          name: 'Start review',
+        }),
+      ).not.toBeOnTheScreen(),
+    );
+    expect(
+      within(screen.getByTestId('admin-report-report-1')).getByRole('button', { name: 'Resolve' }),
+    ).toBeOnTheScreen();
+  });
+
+  it('lists audit entries with what changed, who and why', async () => {
+    const user = await openAdmin(
+      staff('moderator', { listActions: jest.fn().mockResolvedValue(page([adminAction()])) }),
+    );
+    await user.press(screen.getByRole('button', { name: 'Audit log' }));
+    const row = await screen.findByTestId('admin-action-action-1');
+    expect(
+      within(row).getByText('Changed an account status: Active → Suspended'),
+    ).toBeOnTheScreen();
+    expect(within(row).getByText('Bob Mehta')).toBeOnTheScreen();
+    expect(within(row).getByText('Reason: Repeated no-shows')).toBeOnTheScreen();
+    expect(within(row).getByText(/^Admin Ana · /)).toBeOnTheScreen();
+  });
+
+  it('shows a load error with retry', async () => {
+    const admin = staff('admin', {
+      listActions: jest
+        .fn()
+        .mockResolvedValueOnce({
+          ok: false,
+          error: { kind: 'offline', message: 'You seem to be offline.' },
+        })
+        .mockResolvedValue(page([])),
+    });
+    const user = await openAdmin(admin);
+    await user.press(screen.getByRole('button', { name: 'Audit log' }));
+    expect(await screen.findByText('You seem to be offline.')).toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByTestId('admin-audit-list-empty')).toBeOnTheScreen();
+  });
+
+  it('opens Communities from a membership notification', async () => {
+    const user = userEvent.setup();
+    const rides = fakeRidesRepository({
+      countUnreadNotifications: jest.fn().mockResolvedValue({ ok: true, data: 1 }),
+      listNotifications: jest.fn().mockResolvedValue({
+        ok: true,
+        data: {
+          items: [
+            appNotification({
+              type: 'membership_approved',
+              title: 'Community request approved',
+              message: 'You’re now a member of Beta.',
+              rideId: null,
+            }),
+          ],
+          nextCursor: null,
+        },
+      }),
+    });
+    await signedIn(fakeAdminRepository(), rides);
+    await user.press(await screen.findByRole('button', { name: 'Notifications, 1 unread' }));
+    await user.press(await screen.findByLabelText(/Community request approved/));
+    expect(await screen.findByTestId('communities-screen')).toBeOnTheScreen();
   });
 });
 

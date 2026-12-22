@@ -58,6 +58,10 @@ export function NotificationsScreen({ navigation }: RootStackScreenProps<'Notifi
     }
     const target = notificationTarget(notification);
     if (!target) return;
+    if (target.screen === 'Communities') {
+      navigation.navigate('Communities');
+      return;
+    }
     const params = { rideId: target.rideId };
     switch (target.screen) {
       case 'RideRequests':

@@ -48,6 +48,8 @@ describe('toRideError', () => {
     ['VRR06', 'rideType'],
     ['VRR07', 'details'],
     ['VRR10', 'notFound'],
+    ['VRU01', 'accountRestricted'],
+    ['VRU02', 'otherAccountRestricted'],
     ['P0002', 'profileMissing'],
     ['28000', 'sessionExpired'],
     ['XX000', 'unknown'],

@@ -1,6 +1,7 @@
 // Real-PostgreSQL checks that PGlite (single connection) cannot do: concurrent last-seat
 // acceptances and concurrent duplicate requests (Task 06), start racing acceptance and leave
-// racing acceptance (Task 07), duplicate fare finalization (Task 08), duplicate payment reports and cancel racing completion (Task 09), plus the full changelog round trip on a real server. Run with `npm run test:db:pg`.
+// racing acceptance (Task 07), duplicate fare finalization (Task 08), duplicate payment reports and cancel racing completion (Task 09), simultaneous membership
+// decisions and suspension racing a seat acceptance (Task 11), plus the full changelog round trip on a real server. Run with `npm run test:db:pg`.
 //
 // Uses locally installed PostgreSQL binaries (initdb, pg_ctl, psql; found on PATH or in
 // PG_BIN) to create a throwaway cluster in the OS temp directory on a free localhost port,
@@ -469,4 +470,70 @@ describe('real PostgreSQL (disposable cluster)', { skip: binDir ? false : 'Postg
       }
     }
   });
+it('staff deciding one membership request at once: one decision, one audit row, one notification', async () => {
+    sql(`INSERT INTO public.admin_roles (user_id, role) VALUES ('${ids.admin}', 'admin') ON CONFLICT DO NOTHING;`);
+    for (let round = 0; round < 5; round += 1) {
+      const community = randomUUID();
+      sql(`
+        INSERT INTO public.communities (id, name, type, access_type, status, created_by)
+        VALUES ('${community}', 'Restricted ${round}', 'company', 'restricted', 'active', '${ids.admin}');
+        INSERT INTO public.community_members (community_id, user_id, status) VALUES ('${community}', '${riders[0]}', 'pending');
+      `);
+      const [membership] = sql(`SELECT id FROM public.community_members WHERE community_id = '${community}'`);
+      const results = await Promise.all(
+        [true, false, true, false].map((approve) =>
+          session(asUser(ids.admin, `SELECT public.admin_decide_membership('${membership}', ${approve}, 'round ${round}');`)),
+        ),
+      );
+      const [status] = sql(`SELECT status FROM public.community_members WHERE id = '${membership}'`);
+      assert.ok(['active', 'rejected'].includes(status), status);
+      for (const r of results) {
+        if (r.code === 0) assert.equal(r.stdout.trim(), status);
+        else assert.match(r.stderr, /VRA04/);
+      }
+      assert.deepEqual(sql(`SELECT count(*) FROM public.admin_actions WHERE target_id = '${membership}'`), ['1']);
+      assert.deepEqual(
+        sql(`SELECT count(*) FROM public.notifications WHERE user_id = '${riders[0]}' AND entity_id = '${community}'`),
+        ['1'],
+      );
+      assert.deepEqual(
+        sql(`SELECT count(*) FROM public.community_membership_events WHERE membership_id = '${membership}'`),
+        ['1'],
+      );
+    }
+  });
+
+  it('an acceptance waiting behind a suspension is refused; a suspension waiting behind an acceptance keeps the seat', async () => {
+    sql(`INSERT INTO public.admin_roles (user_id, role) VALUES ('${ids.admin}', 'admin') ON CONFLICT DO NOTHING;`);
+    const restore = (user) => sql(`UPDATE public.profiles SET status = 'active' WHERE id = '${user}';`);
+
+    const first = rideWithRequests(3, [riders[1]]);
+    const suspending = session(
+      asUser(ids.admin, `SELECT public.admin_set_user_status('${riders[1]}', 'suspended', 'test');\nSELECT pg_sleep(1.5);`),
+    );
+    await sleep(500);
+    const refused = await session(asUser(ids.cara, `SELECT public.respond_to_join_request('${first.requests[0]}', true);`));
+    assert.equal((await suspending).code, 0);
+    assert.notEqual(refused.code, 0, `ms=${refused.ms} out=${refused.stdout} err=${refused.stderr}`);
+    assert.match(refused.stderr, /VRU02/);
+    assert.ok(refused.ms >= 700, `acceptance took ${refused.ms}ms; it should wait for the suspension`);
+    assert.equal(activeMembers(first.ride), 1);
+    restore(riders[1]);
+
+    const second = rideWithRequests(3, [riders[2]]);
+    const accepting = session(
+      asUser(ids.cara, `SELECT public.respond_to_join_request('${second.requests[0]}', true);\nSELECT pg_sleep(1.5);`),
+    );
+    await sleep(500);
+    const suspended = await session(
+      asUser(ids.admin, `SELECT public.admin_set_user_status('${riders[2]}', 'suspended', 'test');`),
+    );
+    const accepted = await accepting;
+    assert.equal(accepted.code, 0, accepted.stderr);
+    assert.equal(suspended.code, 0, suspended.stderr);
+    assert.ok(suspended.ms >= 700, `suspension took ${suspended.ms}ms; it should wait for the acceptance`);
+    assert.equal(activeMembers(second.ride), 2);
+    restore(riders[2]);
+  });
 });
+
