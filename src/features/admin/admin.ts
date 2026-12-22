@@ -374,6 +374,7 @@ const actionLabels: Record<string, string> = {
   community_updated: 'Edited a community',
   community_archived: 'Archived a community',
   user_status_changed: 'Changed an account status',
+  account_deleted: 'Deleted an account',
   report_reviewing: 'Started reviewing a report',
   report_resolved: 'Resolved a report',
   report_dismissed: 'Dismissed a report',

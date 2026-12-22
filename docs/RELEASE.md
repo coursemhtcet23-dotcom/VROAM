@@ -113,9 +113,9 @@ Play Console steps:
 
 1. Create a developer account (one-time US$25, identity verification) and create the app "VROAM", free, app.
 2. **Store listing:** short and full description, the 512×512 icon (`assets/store/play-store-icon-512.png`), a 1024×500 feature graphic, and at least two phone screenshots from the release build (use test accounts; screenshots must not show real phone numbers or UPI IDs).
-3. **Privacy policy URL** (section 9).
+3. **Privacy policy URL:** `https://coursemhtcet23-dotcom.github.io/VROAM/privacy/` (section 9). **Account deletion URL** (App content → Data deletion): `https://coursemhtcet23-dotcom.github.io/VROAM/delete-account/`.
 4. **App access:** sign-in is required, so give reviewers a test Google account that is already approved into a test community, with instructions.
-5. **Data safety** (draft answers below), **Content rating** questionnaire, **Target audience** (see blockers), **Ads:** no ads. Complete the **Financial features** declaration: VROAM does not process payments; it opens the user's UPI app and records what riders report.
+5. **Data safety** (draft answers below), **Content rating** questionnaire, **Target audience:** 18 and over only (decision log #18), **Ads:** no ads. Complete the **Financial features** declaration: VROAM does not process payments; it opens the user's UPI app and records what riders report.
 6. **Internal testing** first, then **closed testing**. A new personal developer account must run a closed test with at least **12 testers for 14 days** before it can apply for production access.
 
 ### Data safety (draft answers, check before submitting)
@@ -130,7 +130,7 @@ Play Console steps:
 | Other user-generated content (ride labels, notes, pickup/drop-off) | Yes | No | App functionality   | No                |
 | App interactions (requests, payment reports) | Yes  | No     | App functionality              | No                |
 
-\* The payee's UPI ID goes to the payer's own UPI app only when the payer starts a UPI payment (a user-initiated action). Supabase and Google act as service providers. Data is encrypted in transit. Deletion: depends on the account-deletion decision below. No location, contacts, files, advertising ID or analytics are collected.
+\* The payee's UPI ID goes to the payer's own UPI app only when the payer starts a UPI payment (a user-initiated action). Supabase and Google act as service providers. Data is encrypted in transit. Deletion: users can request deletion in the app (Profile → Delete account) or by email from the deletion page; an admin processes it within 30 days and ride and payment records are kept anonymised (decision log #18). No location, contacts, files, advertising ID or analytics are collected.
 
 ## 8. Monitoring and backups
 
@@ -140,8 +140,8 @@ Play Console steps:
 
 ## 9. Privacy notice and consent
 
-- [PRIVACY_POLICY.md](PRIVACY_POLICY.md) is a **draft**. The product owner fills in the contact email, Supabase region and decisions, has it reviewed, and hosts it at a public URL (for example a GitHub Pages or Google Sites page).
-- Google Play requires the policy link in the store listing **and inside the app**. The app does not link to it yet (blocker below).
+- The public privacy policy and account deletion pages are in [`site/`](../site/) and are published by the **Public pages** workflow (`.github/workflows/pages.yml`) to `https://coursemhtcet23-dotcom.github.io/VROAM/`. Only `site/` is published; `docs/` stays internal. **Owner, once:** repository Settings → Pages → Source: **GitHub Actions**, then run the workflow (or merge a change to `site/`). Have the wording reviewed (including for India's Digital Personal Data Protection Act, 2023) before closed testing.
+- The app links to the policy from Sign-in (with the 18+ confirmation) and Profile → Privacy policy, and offers Profile → Delete account. Admins process deletion requests in Admin tools → Deletion requests; the operator steps are in [liquibase/README.md](../liquibase/README.md#account-deletion-operations).
 - The profile setup screen already says the phone number is optional and unverified; the UPI screen says the format check is not verification ([UPI_VALIDATION.md](UPI_VALIDATION.md)).
 
 ## Known limitations
@@ -159,10 +159,9 @@ Play Console steps:
 
 | #   | Decision                                                                                                                         | Why it blocks                                                                                                                                                      |
 | --- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | **Account deletion:** how a user asks to delete their account (in the app and via a web link), what is deleted, and what payment/ride history is kept or anonymised | Google Play requires apps with account creation to offer account deletion in the app and on the web. Financial history must not simply be deleted (project rule), so the policy must be decided first |
-| 2   | **Privacy policy:** final wording, contact email and hosted URL; where the in-app link appears (for example Sign-in and Profile) | Required in the store listing and in the app                                                                                                                      |
-| 3   | **Minimum age / target audience** (for example 18+ students and staff)                                                           | Play target-audience form and policy wording                                                                                                                      |
-| 4   | **Confirm interim product rules** in [DECISION_LOG.md](DECISION_LOG.md) #3, #4, #8–#16                                            | They are working defaults chosen during development, not approved policy                                                                                           |
+| 1   | **Confirm interim product rules** in [DECISION_LOG.md](DECISION_LOG.md) #3, #4, #8–#16 and the VROAM-14 implementation choices in #18 (30-day processing time, what is kept) | They are working defaults chosen during development, not approved policy                                                                                           |
+
+Account deletion, the privacy policy and the minimum age (18+) were decided in VROAM-14 (decision log #18).
 
 Women Only, UPI verification and phone verification are not blockers: they stay disabled or labelled as unverified.
 
@@ -178,10 +177,10 @@ Women Only, UPI verification and phone verification are not blockers: they stay 
 | Secrets not in code, history or bundle                       | Reviewed for this release; re-check the release bundle before upload                                                  |
 | Rollback guarded                                             | Done: confirmation input, warning, protected environment (add required reviewers in GitHub)                            |
 | App icon and Android config                                  | Done: VROAM icon, `com.vroam.app`, minimal permissions, `eas.json`                                                    |
-| Changelogs up to `013` applied to the live Supabase project  | **Operator**                                                                                                          |
+| Changelogs up to `014` applied to the live Supabase project  | **Operator**                                                                                                          |
 | Google OAuth consent screen published; Supabase redirect URLs for release | **Operator**                                                                                             |
 | End-to-end test on a real Android release build with a test Supabase project | **Operator** (not run in development: no test-project credentials, no device build yet)              |
 | Figma comparison of key screens at one device size            | Not re-run for release (Figma API access unavailable); known deviations are in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) |
 | Expo and Play Console accounts, store listing, Data safety, content rating | **Owner**                                                                                                |
-| Account deletion, privacy policy, target audience            | **Blocked on decisions** (above)                                                                                      |
+| Account deletion, privacy policy, target audience            | Built (VROAM-14). **Owner:** enable GitHub Pages, review the policy wording, test the untested operator SQL on a non-production project |
 | Closed test: 12 testers for 14 days                          | **Owner**                                                                                                             |

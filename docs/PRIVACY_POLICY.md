@@ -1,6 +1,6 @@
 # VROAM Privacy Policy (draft)
 
-> **Draft for review — not yet published.** The product owner must fill in the bracketed items, check every statement against the live setup, and have it reviewed (including for India's Digital Personal Data Protection Act, 2023) before hosting it at a public URL for Google Play. Items marked **[decision]** depend on product decisions listed in [RELEASE.md](RELEASE.md#release-blockers-needing-a-decision).
+> **Superseded.** The published policy is [`site/privacy/index.html`](../site/privacy/index.html) (VROAM-14, decision log #18). This draft is kept for history only; change the published page, not this file.
 
 **Last updated:** [date]
 **Contact:** [support email address]

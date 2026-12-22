@@ -1,6 +1,7 @@
 import { getStateFromPath, NavigationContainer } from '@react-navigation/native';
 import type { Session } from '@supabase/supabase-js';
 import { render, screen, userEvent, waitFor, within } from '@testing-library/react-native';
+import * as WebBrowser from 'expo-web-browser';
 import { Linking } from 'react-native';
 import type { ReactElement } from 'react';
 
@@ -10,8 +11,10 @@ import {
   adminCommunity,
   adminReport,
   adminUser,
+  deletionRequest,
   fakeAdminRepository,
   membershipRequest,
+  myAccountDeletion,
 } from '../../../jest/adminFixtures';
 import { community, fakeCommunitiesRepository } from '../../../jest/communityFixtures';
 import {
@@ -55,6 +58,10 @@ import {
 } from '../../features/onboarding/OnboardingProvider';
 import { linkingConfig } from '../linkingConfig';
 import { RootNavigator } from '../RootNavigator';
+
+jest.mock('expo-web-browser', () => ({
+  openBrowserAsync: jest.fn().mockResolvedValue({ type: 'opened' }),
+}));
 
 const session: Session = {
   access_token: 'test-access-token',
@@ -2405,5 +2412,285 @@ describe('deep links', () => {
     const state = getStateFromPath('ride/3f2a9c00-0000-4000-8000-000000000001', linkingConfig);
     expect(state?.routes[0]?.name).toBe('RideDetail');
     expect(state?.routes[0]?.params).toEqual({ rideId: '3f2a9c00-0000-4000-8000-000000000001' });
+  });
+});
+
+describe('account deletion and privacy (VROAM-14)', () => {
+  const POLICY = 'https://coursemhtcet23-dotcom.github.io/VROAM/privacy/';
+  const page = <T,>(items: T[]) => ({ ok: true as const, data: { items, nextCursor: null } });
+  const signedIn = (
+    admin: jest.Mocked<AdminRepository>,
+    overrides: Partial<AuthContextValue> = {},
+  ) =>
+    renderWith(
+      { status: 'signedIn', session },
+      ready(completedProfile),
+      overrides,
+      fakeCommunitiesRepository(),
+      fakeRidesRepository(),
+      admin,
+    );
+  const openDeleteAccount = async (
+    admin: jest.Mocked<AdminRepository>,
+    overrides: Partial<AuthContextValue> = {},
+  ) => {
+    const user = userEvent.setup();
+    const rendered = await signedIn(admin, overrides);
+    await user.press(await screen.findByRole('tab', { name: 'Profile' }));
+    await user.press(await screen.findByRole('button', { name: 'Delete account' }));
+    expect(await screen.findByTestId('delete-account-screen')).toBeOnTheScreen();
+    return { user, ...rendered };
+  };
+  const confirmSheet = () => screen.getByRole('button', { name: 'Request deletion' });
+
+  beforeEach(() => jest.mocked(WebBrowser.openBrowserAsync).mockClear());
+
+  it('shows the 18+ and privacy line on sign-in, and the link opens the policy', async () => {
+    const user = userEvent.setup();
+    await renderWith({ status: 'signedOut' }, { status: 'idle' });
+    expect(await screen.findByTestId('sign-in-consent')).toHaveTextContent(
+      'By continuing you confirm you are 18 or older and agree to the Privacy Policy.',
+    );
+    await user.press(screen.getByRole('link', { name: 'Privacy Policy' }));
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(POLICY);
+  });
+
+  it('shows the address when the policy cannot be opened', async () => {
+    jest.mocked(WebBrowser.openBrowserAsync).mockRejectedValueOnce(new Error('no browser'));
+    const user = userEvent.setup();
+    await renderWith({ status: 'signedOut' }, { status: 'idle' });
+    await user.press(await screen.findByRole('link', { name: 'Privacy Policy' }));
+    expect(await screen.findByText(`Visit ${POLICY} in your browser.`)).toBeOnTheScreen();
+  });
+
+  it('links the privacy policy from Profile', async () => {
+    const user = userEvent.setup();
+    await signedIn(fakeAdminRepository());
+    await user.press(await screen.findByRole('tab', { name: 'Profile' }));
+    await user.press(await screen.findByRole('button', { name: 'Privacy policy' }));
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(POLICY);
+  });
+
+  it('explains what is deleted and kept, and signs out only after the backend saves the request', async () => {
+    const admin = fakeAdminRepository();
+    let finishSignOut: (value: { ok: true }) => void = () => undefined;
+    const signOut = jest.fn(
+      () => new Promise<{ ok: true }>((resolve) => (finishSignOut = resolve)),
+    );
+    const { user } = await openDeleteAccount(admin, { signOut });
+    expect(screen.getByTestId('delete-account-deleted')).toHaveTextContent(
+      /phone number and UPI ID/,
+    );
+    expect(screen.getByTestId('delete-account-kept')).toHaveTextContent(
+      /fares and payment records/,
+    );
+
+    await user.press(screen.getByRole('button', { name: 'Request account deletion' }));
+    expect(admin.requestDeletion).not.toHaveBeenCalled();
+    await user.press(confirmSheet());
+    await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+    expect(admin.requestDeletion.mock.invocationCallOrder[0]).toBeLessThan(
+      signOut.mock.invocationCallOrder[0] ?? 0,
+    );
+    finishSignOut({ ok: true });
+  });
+
+  it('does not sign out when the request is refused, and says what to finish first', async () => {
+    const admin = fakeAdminRepository({
+      requestDeletion: jest.fn().mockResolvedValue({
+        ok: false,
+        error: {
+          kind: 'deletionBlocked',
+          message: 'Some rides or payments need to be finished first.',
+          blockers: ['ride_rider', 'payment_payer'],
+        },
+      }),
+    });
+    const signOut = jest.fn().mockResolvedValue({ ok: true });
+    const { user } = await openDeleteAccount(admin, { signOut });
+    await user.press(screen.getByRole('button', { name: 'Request account deletion' }));
+    await user.press(confirmSheet());
+    const blockers = await screen.findByTestId('delete-account-blockers');
+    expect(blockers).toHaveTextContent(/Leave the rides you’ve joined/);
+    expect(blockers).toHaveTextContent(/Pay the shares you owe/);
+    expect(signOut).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Request account deletion' })).toBeDisabled();
+  });
+
+  it('shows current blockers before asking and keeps the button disabled', async () => {
+    await openDeleteAccount(
+      fakeAdminRepository({
+        getMyDeletion: jest.fn().mockResolvedValue({
+          ok: true,
+          data: myAccountDeletion({ blockers: ['payment_receiver'] }),
+        }),
+      }),
+    );
+    expect(screen.getByTestId('delete-account-blockers')).toHaveTextContent(
+      /Confirm the payments riders have made to you/,
+    );
+    expect(screen.getByRole('button', { name: 'Request account deletion' })).toBeDisabled();
+  });
+
+  it('shows a pending request after signing back in and lets the user cancel it', async () => {
+    const getMyDeletion = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        data: myAccountDeletion({
+          status: 'requested',
+          requestedAt: new Date('2026-12-20T10:00:00Z'),
+        }),
+      })
+      .mockResolvedValue({
+        ok: true,
+        data: myAccountDeletion({
+          status: 'cancelled',
+          requestedAt: new Date('2026-12-20T10:00:00Z'),
+        }),
+      });
+    const admin = fakeAdminRepository({ getMyDeletion });
+    const { user } = await openDeleteAccount(admin);
+    expect(screen.getByTestId('delete-account-pending')).toHaveTextContent(/within 30 days/);
+    await user.press(screen.getByRole('button', { name: 'Cancel deletion request' }));
+    expect(admin.cancelDeletion).toHaveBeenCalledTimes(1);
+    expect(
+      await screen.findByRole('button', { name: 'Request account deletion' }),
+    ).toBeOnTheScreen();
+  });
+
+  it('tells staff to ask the operator, with no request button', async () => {
+    await openDeleteAccount(
+      fakeAdminRepository({
+        getMyDeletion: jest
+          .fn()
+          .mockResolvedValue({ ok: true, data: myAccountDeletion({ isStaff: true }) }),
+      }),
+    );
+    expect(screen.getByTestId('delete-account-staff')).toHaveTextContent(/remove your staff role/);
+    expect(
+      screen.queryByRole('button', { name: 'Request account deletion' }),
+    ).not.toBeOnTheScreen();
+  });
+
+  it('shows a retryable error when the status does not load', async () => {
+    const getMyDeletion = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { kind: 'offline', message: 'You seem to be offline.' },
+      })
+      .mockResolvedValue({ ok: true, data: myAccountDeletion() });
+    const { user } = await openDeleteAccount(fakeAdminRepository({ getMyDeletion }));
+    expect(await screen.findByText('Account details didn’t load')).toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: /Try again|Retry/ }));
+    expect(
+      await screen.findByRole('button', { name: 'Request account deletion' }),
+    ).toBeOnTheScreen();
+  });
+
+  describe('admin queue', () => {
+    const staff = (
+      role: 'admin' | 'moderator',
+      overrides: Partial<jest.Mocked<AdminRepository>> = {},
+    ) =>
+      fakeAdminRepository({
+        getMyAccess: jest
+          .fn()
+          .mockResolvedValue({ ok: true, data: accountAccess({ staffRole: role }) }),
+        ...overrides,
+      });
+    const openQueue = async (admin: jest.Mocked<AdminRepository>) => {
+      const user = userEvent.setup();
+      await signedIn(admin);
+      await user.press(await screen.findByRole('tab', { name: 'Profile' }));
+      await user.press(await screen.findByRole('button', { name: 'Admin tools' }));
+      await user.press(await screen.findByRole('button', { name: 'Deletion requests' }));
+      expect(await screen.findByTestId('admin-deletions-screen')).toBeOnTheScreen();
+      return user;
+    };
+
+    it('is not offered to moderators', async () => {
+      const user = userEvent.setup();
+      await signedIn(staff('moderator'));
+      await user.press(await screen.findByRole('tab', { name: 'Profile' }));
+      await user.press(await screen.findByRole('button', { name: 'Admin tools' }));
+      expect(await screen.findByRole('button', { name: 'Audit log' })).toBeOnTheScreen();
+      expect(screen.queryByRole('button', { name: 'Deletion requests' })).not.toBeOnTheScreen();
+    });
+
+    it('shows the empty state', async () => {
+      await openQueue(staff('admin'));
+      expect(await screen.findByTestId('admin-deletions-list-empty')).toBeOnTheScreen();
+    });
+
+    it('shows a retryable error', async () => {
+      const listDeletionRequests = jest
+        .fn()
+        .mockResolvedValueOnce({
+          ok: false,
+          error: { kind: 'offline', message: 'You seem to be offline.' },
+        })
+        .mockResolvedValue(page([]));
+      const user = await openQueue(staff('admin', { listDeletionRequests }));
+      expect(await screen.findByText('Requests didn’t load')).toBeOnTheScreen();
+      await user.press(screen.getByRole('button', { name: /Try again|Retry/ }));
+      expect(await screen.findByTestId('admin-deletions-list-empty')).toBeOnTheScreen();
+    });
+
+    it('processes a request only with a reason, then removes it', async () => {
+      const admin = staff('admin', {
+        listDeletionRequests: jest.fn().mockResolvedValue(page([deletionRequest()])),
+      });
+      const user = await openQueue(admin);
+      const row = await screen.findByTestId('admin-deletion-deletion-1');
+      await user.press(within(row).getByRole('button', { name: 'Process' }));
+      await user.press(within(row).getByRole('button', { name: 'Delete account' }));
+      expect(admin.processDeletion).not.toHaveBeenCalled();
+      await user.type(within(row).getByLabelText('Reason'), 'Asked in the app');
+      await user.press(within(row).getByRole('button', { name: 'Delete account' }));
+      expect(admin.processDeletion).toHaveBeenCalledWith('deletion-1', 'Asked in the app');
+      expect(await screen.findByText('Alice Iyer’s account was deleted.')).toBeOnTheScreen();
+      expect(screen.queryByTestId('admin-deletion-deletion-1')).not.toBeOnTheScreen();
+    });
+
+    it('disables processing while the user has rides or payments to finish', async () => {
+      await openQueue(
+        staff('admin', {
+          listDeletionRequests: jest
+            .fn()
+            .mockResolvedValue(page([deletionRequest({ blockers: ['payment_receiver'] })])),
+        }),
+      );
+      const row = await screen.findByTestId('admin-deletion-deletion-1');
+      expect(within(row).getByText(/Is owed a share they haven’t confirmed/)).toBeOnTheScreen();
+      expect(within(row).getByRole('button', { name: 'Process' })).toBeDisabled();
+    });
+
+    it('refreshes the queue when processing is refused because something changed', async () => {
+      const listDeletionRequests = jest
+        .fn()
+        .mockResolvedValueOnce(page([deletionRequest()]))
+        .mockResolvedValue(page([]));
+      const admin = staff('admin', {
+        listDeletionRequests,
+        processDeletion: jest.fn().mockResolvedValue({
+          ok: false,
+          error: {
+            kind: 'stateChanged',
+            message: 'This has already changed. Refresh to see its current state.',
+          },
+        }),
+      });
+      const user = await openQueue(admin);
+      const row = await screen.findByTestId('admin-deletion-deletion-1');
+      await user.press(within(row).getByRole('button', { name: 'Process' }));
+      await user.type(within(row).getByLabelText('Reason'), 'Asked');
+      await user.press(within(row).getByRole('button', { name: 'Delete account' }));
+      expect(
+        await screen.findByText('This has already changed. Refresh to see its current state.'),
+      ).toBeOnTheScreen();
+      expect(await screen.findByTestId('admin-deletions-list-empty')).toBeOnTheScreen();
+    });
   });
 });

@@ -3,6 +3,15 @@ import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
 import { toRepositoryError } from '../onboarding/onboardingRepository';
 import type { Page } from '../rides/usePagedList';
 import {
+  parseBlockerHint,
+  parseDeletionRequest,
+  parseMyAccountDeletion,
+  type DeletionBlocker,
+  type DeletionRequest,
+  type DeletionRequestCursor,
+  type MyAccountDeletion,
+} from './accountDeletion';
+import {
   ADMIN_PAGE_SIZE,
   parseAccountAccess,
   parseAdminAction,
@@ -33,6 +42,11 @@ export type AdminErrorKind =
   | 'protectedAccount'
   | 'duplicateName'
   | 'otherAccountRestricted'
+  | 'deletionBlocked'
+  | 'staffDeletion'
+  | 'alreadyDeleted'
+  | 'noDeletionRequest'
+  | 'deletedAccount'
   | 'offline'
   | 'sessionExpired'
   | 'forbidden'
@@ -41,6 +55,8 @@ export type AdminErrorKind =
 export interface AdminError {
   kind: AdminErrorKind;
   message: string;
+  /** For deletionBlocked: what must be finished first. */
+  blockers?: DeletionBlocker[];
 }
 
 export type AdminResult<T> = { ok: true; data: T } | { ok: false; error: AdminError };
@@ -55,13 +71,19 @@ const messages: Record<AdminErrorKind, string> = {
   duplicateName: 'A community with this name already exists. Choose a different name.',
   otherAccountRestricted:
     'This person’s account is restricted, so their request can’t be approved. You can decline it instead.',
+  deletionBlocked: 'Some rides or payments need to be finished first.',
+  staffDeletion:
+    'Staff accounts can’t be deleted from the app. Ask the VROAM operator to remove the staff role first.',
+  alreadyDeleted: 'This account has already been deleted.',
+  noDeletionRequest: 'There’s no deletion request to cancel.',
+  deletedAccount: 'This account was deleted and can’t be changed or reinstated.',
   offline: 'You seem to be offline. Check your connection and try again.',
   sessionExpired: 'Your session has expired. Please sign in again.',
   forbidden: 'You don’t have permission to do that.',
   unknown: 'Something went wrong. Please try again.',
 };
 
-/** Error codes raised by the changelog 012 admin functions. */
+/** Error codes raised by the changelog 012 admin and 014 account deletion functions. */
 const adminCodes: Record<string, AdminErrorKind> = {
   VRA01: 'notAuthorized',
   VRA02: 'notFound',
@@ -70,11 +92,25 @@ const adminCodes: Record<string, AdminErrorKind> = {
   VRA05: 'protectedAccount',
   VRA06: 'duplicateName',
   VRU02: 'otherAccountRestricted',
+  VRD01: 'noDeletionRequest',
+  VRD02: 'deletionBlocked',
+  VRD03: 'staffDeletion',
+  VRD04: 'alreadyDeleted',
+  VRD05: 'deletedAccount',
 };
 
 /** Exported for tests. */
-export function toAdminError(error: Pick<PostgrestError, 'code' | 'message'>): AdminError {
+export function toAdminError(
+  error: Pick<PostgrestError, 'code' | 'message'> & { hint?: string | null },
+): AdminError {
   const adminKind = adminCodes[error.code];
+  if (adminKind === 'deletionBlocked') {
+    return {
+      kind: adminKind,
+      message: messages[adminKind],
+      blockers: parseBlockerHint(error.hint),
+    };
+  }
   if (adminKind) return { kind: adminKind, message: messages[adminKind] };
   const general = toRepositoryError(error).kind;
   const kind: AdminErrorKind =
@@ -84,7 +120,9 @@ export function toAdminError(error: Pick<PostgrestError, 'code' | 'message'>): A
   return { kind, message: messages[kind] };
 }
 
-const fail = <T>(error: Pick<PostgrestError, 'code' | 'message'>): AdminResult<T> => ({
+const fail = <T>(
+  error: Pick<PostgrestError, 'code' | 'message'> & { hint?: string | null },
+): AdminResult<T> => ({
   ok: false,
   error: toAdminError(error),
 });
@@ -158,6 +196,16 @@ export interface AdminRepository {
     reason: string,
   ): Promise<AdminResult<ReportStatus>>;
   listActions(cursor: BeforeCursor | null): Promise<AdminResult<Page<AdminAction, BeforeCursor>>>;
+  /** The signed-in user's own latest deletion request and what blocks deleting now. */
+  getMyDeletion(): Promise<AdminResult<MyAccountDeletion>>;
+  /** Asks for the signed-in user's own account to be deleted; repeating changes nothing. */
+  requestDeletion(): Promise<AdminResult<'requested'>>;
+  cancelDeletion(): Promise<AdminResult<'cancelled'>>;
+  /** Admins only: pending requests, oldest first. */
+  listDeletionRequests(
+    cursor: DeletionRequestCursor | null,
+  ): Promise<AdminResult<Page<DeletionRequest, DeletionRequestCursor>>>;
+  processDeletion(requestId: string, reason: string): Promise<AdminResult<'completed'>>;
 }
 
 const communityArgs = (input: CommunityInput) => ({
@@ -311,6 +359,36 @@ export function createAdminRepository(client: SupabaseClient): AdminRepository {
         },
         parseAdminAction,
         (last) => ({ beforeCreatedAt: last.createdAtRaw, beforeId: last.actionId }),
+      ),
+
+    async getMyDeletion() {
+      const { data, error } = await client.rpc('get_my_account_deletion');
+      if (error) return fail(error);
+      const mine =
+        Array.isArray(data) && data.length === 1 ? parseMyAccountDeletion(data[0]) : null;
+      return mine ? { ok: true, data: mine } : unexpected();
+    },
+
+    requestDeletion: () => scalar('request_account_deletion', {}, isOneOf('requested')),
+
+    cancelDeletion: () => scalar('cancel_account_deletion', {}, isOneOf('cancelled')),
+
+    listDeletionRequests: (cursor) =>
+      list(
+        'admin_list_deletion_requests',
+        {
+          p_after_requested_at: cursor?.afterRequestedAt ?? null,
+          p_after_id: cursor?.afterId ?? null,
+        },
+        parseDeletionRequest,
+        (last) => ({ afterRequestedAt: last.requestedAtRaw, afterId: last.requestId }),
+      ),
+
+    processDeletion: (requestId, reason) =>
+      scalar(
+        'admin_process_account_deletion',
+        { p_request_id: requestId, p_reason: reason.trim() },
+        isOneOf('completed'),
       ),
   };
 }

@@ -15,9 +15,11 @@ import {
 } from '../../components';
 import { useAccountAccess } from '../../features/admin/AdminProvider';
 import { useAuth } from '../../features/auth/AuthProvider';
+import { openPrivacyPolicy } from '../../features/legal/openPrivacyPolicy';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
 import { useRidesRepository } from '../../features/rides/RidesProvider';
 import type { ComingSoonFeature, MainTabScreenProps } from '../../navigation/types';
+import { PRIVACY_POLICY_URL } from '../../config/app';
 import { sizes, spacing } from '../../theme';
 
 /** Saved places and settings have no data model or approved scope yet (placeholders). */
@@ -44,6 +46,7 @@ export function ProfileScreen({ navigation }: MainTabScreenProps<'Profile'>) {
   const [confirming, setConfirming] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [policyError, setPolicyError] = useState(false);
 
   const profile = state.status === 'ready' ? state.snapshot.profile : null;
   const email = authState.status === 'signedIn' ? authState.session.user.email : undefined;
@@ -141,7 +144,31 @@ export function ProfileScreen({ navigation }: MainTabScreenProps<'Profile'>) {
             <Divider />
           </View>
         ))}
+        <ListRow
+          label="Privacy policy"
+          icon="document-text-outline"
+          accessibilityHint="Opens the VROAM privacy policy in a browser."
+          onPress={() => {
+            setPolicyError(false);
+            void openPrivacyPolicy().then((opened) => setPolicyError(!opened));
+          }}
+        />
+        <Divider />
+        <ListRow
+          label="Delete account"
+          icon="trash-outline"
+          onPress={() => navigation.navigate('DeleteAccount')}
+        />
+        <Divider />
       </View>
+      {policyError ? (
+        <InfoPanel
+          tone="danger"
+          live
+          title="Couldn’t open the privacy policy"
+          message={`Visit ${PRIVACY_POLICY_URL} in your browser.`}
+        />
+      ) : null}
       {signOutError ? (
         <InfoPanel title="Couldn’t sign out" message={signOutError} tone="danger" live />
       ) : null}

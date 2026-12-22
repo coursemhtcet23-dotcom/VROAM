@@ -535,5 +535,110 @@ it('staff deciding one membership request at once: one decision, one audit row, 
     assert.equal(activeMembers(second.ride), 2);
     restore(riders[2]);
   });
+
+  /** A new active community member with no rides (VROAM-14 account deletion tests). */
+  const freshUser = (name) => {
+    const user = randomUUID();
+    sql(`
+      INSERT INTO auth.users (id) VALUES ('${user}');
+      INSERT INTO public.profiles (id, display_name) VALUES ('${user}', '${name}');
+      INSERT INTO public.community_members (community_id, user_id, status) VALUES ('${ids.community}', '${user}', 'active');
+    `);
+    return user;
+  };
+  const deletionStatus = (user) =>
+    sql(`SELECT status FROM public.account_deletion_requests WHERE user_id = '${user}' ORDER BY requested_at DESC LIMIT 1`)[0];
+
+  it('processing a deletion racing its cancellation: exactly one wins, with one event and at most one audit row', async () => {
+    sql(`INSERT INTO public.admin_roles (user_id, role) VALUES ('${ids.admin}', 'admin') ON CONFLICT DO NOTHING;`);
+    for (let round = 0; round < 5; round += 1) {
+      const user = freshUser(`Deleting ${round}`);
+      sql(asUser(user, 'SELECT public.request_account_deletion();'));
+      const [request] = sql(`SELECT id FROM public.account_deletion_requests WHERE user_id = '${user}'`);
+      const [processing, cancelling] = await Promise.all([
+        session(asUser(ids.admin, `SELECT public.admin_process_account_deletion('${request}', 'round ${round}');`)),
+        session(asUser(user, 'SELECT public.cancel_account_deletion();')),
+      ]);
+      const status = deletionStatus(user);
+      if (status === 'completed') {
+        assert.equal(processing.code, 0, processing.stderr);
+        assert.match(cancelling.stderr, /VRD04/);
+        assert.deepEqual(sql(`SELECT display_name, status FROM public.profiles WHERE id = '${user}'`), ['Deleted user|blocked']);
+      } else {
+        assert.equal(status, 'cancelled');
+        assert.equal(cancelling.code, 0, cancelling.stderr);
+        assert.match(processing.stderr, /VRA04/);
+        assert.deepEqual(sql(`SELECT display_name, status FROM public.profiles WHERE id = '${user}'`), [`Deleting ${round}|active`]);
+      }
+      assert.deepEqual(sql(`SELECT count(*) FROM public.account_deletion_events WHERE request_id = '${request}'`), ['2']);
+      assert.deepEqual(
+        sql(`SELECT count(*) FROM public.admin_actions WHERE action_type = 'account_deleted' AND target_id = '${user}'`),
+        [status === 'completed' ? '1' : '0'],
+      );
+    }
+  });
+
+  it('a deletion request and a seat acceptance: whichever commits first wins, the other is refused', async () => {
+    const waiting = freshUser('Request first');
+    const first = rideWithRequests(3, [waiting]);
+    const requesting = session(asUser(waiting, 'SELECT public.request_account_deletion();\nSELECT pg_sleep(1.5);'));
+    await sleep(500);
+    const refused = await session(asUser(ids.cara, `SELECT public.respond_to_join_request('${first.requests[0]}', true);`));
+    assert.equal((await requesting).code, 0);
+    assert.match(refused.stderr, /VRU02/, refused.stderr);
+    assert.ok(refused.ms >= 700, `acceptance took ${refused.ms}ms; it should wait for the request`);
+    assert.equal(activeMembers(first.ride), 1);
+
+    const seated = freshUser('Accepted first');
+    const second = rideWithRequests(3, [seated]);
+    const accepting = session(
+      asUser(ids.cara, `SELECT public.respond_to_join_request('${second.requests[0]}', true);\nSELECT pg_sleep(1.5);`),
+    );
+    await sleep(500);
+    const requested = await session(asUser(seated, 'SELECT public.request_account_deletion();'));
+    assert.equal((await accepting).code, 0);
+    assert.match(requested.stderr, /VRD02/, requested.stderr);
+    assert.ok(requested.ms >= 700, `request took ${requested.ms}ms; it should wait for the acceptance`);
+    assert.equal(deletionStatus(seated), undefined, 'the refused request wrote nothing');
+    assert.equal(activeMembers(second.ride), 2);
+  });
+
+  it('processing racing a new ride, a seat acceptance and a staff approval: no deadlock, nothing new gets in', async () => {
+    sql(`INSERT INTO public.admin_roles (user_id, role) VALUES ('${ids.admin}', 'admin') ON CONFLICT DO NOTHING;`);
+    for (let round = 0; round < 3; round += 1) {
+      const user = freshUser(`Leaving ${round}`);
+      const { ride, requests } = rideWithRequests(4, [user]);
+      const community = randomUUID();
+      sql(`
+        INSERT INTO public.communities (id, name, type, access_type, status, created_by)
+        VALUES ('${community}', 'Deletion race ${round}', 'company', 'restricted', 'active', '${ids.admin}');
+        INSERT INTO public.community_members (community_id, user_id, status) VALUES ('${community}', '${user}', 'pending');
+      `);
+      const [membership] = sql(`SELECT id FROM public.community_members WHERE community_id = '${community}'`);
+      sql(asUser(user, 'SELECT public.request_account_deletion();'));
+      const [request] = sql(`SELECT id FROM public.account_deletion_requests WHERE user_id = '${user}'`);
+      const [processing, posting, accepting, approving] = await Promise.all([
+        session(asUser(ids.admin, `SELECT public.admin_process_account_deletion('${request}', 'round ${round}');`)),
+        session(
+          asUser(
+            user,
+            `SELECT public.create_ride(gen_random_uuid(), 'Andheri', 'NMIMS', now() + interval '4 hours', 2, 'auto', 'equal', NULL, NULL, ARRAY['${ids.community}']::uuid[]);`,
+          ),
+        ),
+        session(asUser(ids.cara, `SELECT public.respond_to_join_request('${requests[0]}', true);`)),
+        session(asUser(ids.admin, `SELECT public.admin_decide_membership('${membership}', true, 'race');`)),
+      ]);
+      for (const r of [processing, posting, accepting, approving]) assert.doesNotMatch(r.stderr, /deadlock/);
+      if (approving.code !== 0) assert.match(approving.stderr, /VRA04/, approving.stderr);
+      assert.deepEqual(sql(`SELECT status FROM public.community_members WHERE id = '${membership}'`), ['left']);
+      assert.equal(processing.code, 0, processing.stderr);
+      assert.match(posting.stderr, /VRD06|VRU01|VRR04/, posting.stderr);
+      assert.notEqual(accepting.code, 0, accepting.stderr);
+      assert.equal(deletionStatus(user), 'completed');
+      assert.deepEqual(sql(`SELECT count(*) FROM public.ride_members WHERE user_id = '${user}'`), ['0']);
+      assert.deepEqual(sql(`SELECT count(*) FROM public.rides WHERE creator_id = '${user}'`), ['0']);
+      assert.equal(activeMembers(ride), 1);
+    }
+  });
 });
 
