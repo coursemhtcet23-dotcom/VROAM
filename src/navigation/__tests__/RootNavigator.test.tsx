@@ -1,6 +1,7 @@
 import { getStateFromPath, NavigationContainer } from '@react-navigation/native';
 import type { Session } from '@supabase/supabase-js';
 import { render, screen, userEvent } from '@testing-library/react-native';
+import { Linking } from 'react-native';
 import type { ReactElement } from 'react';
 
 import { community, fakeCommunitiesRepository } from '../../../jest/communityFixtures';
@@ -11,9 +12,12 @@ import {
   feedRide,
   lobbyMember,
   myJoinRequest,
+  myPayment,
   myRideMembership,
   rideDetail,
   rideRequest,
+  settlement,
+  settlementPayment,
 } from '../../../jest/rideFixtures';
 import type { MyJoinRequest } from '../../features/rides/joinRequests';
 
@@ -1458,6 +1462,309 @@ describe('RootNavigator', () => {
         expect(screen.queryByRole('button', { name: 'Confirm fare split' })).toBeNull();
         expect(rides.previewRideFare).not.toHaveBeenCalled();
         expect(rides.finalizeRideFare).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('settlement', () => {
+      const settlingDetail = (creator: boolean) =>
+        rideDetail({
+          isCreator: creator,
+          viewerRole: creator ? 'creator' : 'rider',
+          joinable: false,
+          filledSeats: 3,
+          status: 'awaiting_settlement',
+          availability: 'awaiting_settlement',
+        });
+
+      /** A rider whose payment status follows what they report, like the database. */
+      const riderFake = (
+        initial = myPayment(),
+        overrides: Partial<jest.Mocked<RidesRepository>> = {},
+      ) => {
+        let current = initial;
+        return fakeRidesRepository({
+          listCommunityRides: jest.fn().mockResolvedValue(page([feedRide()])),
+          getRide: jest.fn().mockResolvedValue({ ok: true, data: settlingDetail(false) }),
+          getMyJoinRequest: jest
+            .fn()
+            .mockResolvedValue({ ok: true, data: myJoinRequest({ status: 'accepted' }) }),
+          getMyRideMembership: jest.fn().mockResolvedValue({ ok: true, data: myRideMembership() }),
+          getMyPayment: jest.fn().mockImplementation(async () => ({ ok: true, data: current })),
+          reportPayment: jest
+            .fn()
+            .mockImplementation(async (_ride: string, method: 'upi' | 'cash') => {
+              current = { ...current, paymentId: 'payment-1', status: 'payer_reported', method };
+              return { ok: true, data: 'payer_reported' };
+            }),
+          cancelPayment: jest.fn().mockImplementation(async () => {
+            current = { ...current, status: 'cancelled' };
+            return { ok: true, data: 'cancelled' };
+          }),
+          ...overrides,
+        });
+      };
+
+      const openMyPayment = async (rides: jest.Mocked<RidesRepository>) => {
+        const user = await openFeed(rides);
+        await user.press(await screen.findByText('Dhruv Shah'));
+        await user.press(await screen.findByRole('button', { name: 'Your payment' }));
+        expect(await screen.findByTestId('ride-payment-screen')).toBeOnTheScreen();
+        return user;
+      };
+
+      afterEach(() => jest.restoreAllMocks());
+
+      it('hands off to a UPI app with the exact amount, writes nothing on return, and records only the rider’s report', async () => {
+        const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+        const rides = riderFake();
+        const user = await openMyPayment(rides);
+
+        expect(await screen.findByText('₹268.05 still to pay')).toBeOnTheScreen();
+        expect(screen.getByLabelText('Total cab fare: ₹684')).toBeOnTheScreen();
+        expect(screen.getByLabelText('Owed to creator: ₹447.95')).toBeOnTheScreen();
+        expect(screen.getByLabelText('Your unpaid share: ₹268.05')).toBeOnTheScreen();
+        expect(screen.queryByRole('button', { name: 'Raise a dispute' })).toBeNull();
+
+        await user.press(screen.getByRole('button', { name: 'View payment options' }));
+        expect(await screen.findByText('Test User · Ride payment')).toBeOnTheScreen();
+        expect(screen.getByTestId('pay-amount')).toHaveTextContent('₹268.05');
+        expect(screen.getByText('Your share, payable to Dhruv Shah')).toBeOnTheScreen();
+        expect(rides.startUpiPayment).not.toHaveBeenCalled();
+
+        await user.press(screen.getByRole('button', { name: 'Open UPI app to pay ₹268.05' }));
+        expect(rides.startUpiPayment).toHaveBeenCalledWith('ride-1');
+        expect(openURL).toHaveBeenCalledWith(
+          'upi://pay?pa=dhruv.test%40oksbi&pn=Dhruv%20Shah&am=268.05&cu=INR&tn=VROAM%20ride%20to%20NMIMS',
+        );
+        expect(await screen.findByTestId('upi-did-you-pay')).toBeOnTheScreen();
+        // Returning from the UPI app changes nothing by itself, and the payee ID is never shown.
+        expect(rides.reportPayment).not.toHaveBeenCalled();
+        expect(rides.confirmPayment).not.toHaveBeenCalled();
+        expect(screen.queryByText(/dhruv\.test@oksbi/)).toBeNull();
+
+        await user.press(screen.getByRole('button', { name: 'Report paid' }));
+        expect(rides.reportPayment).toHaveBeenCalledTimes(1);
+        expect(rides.reportPayment).toHaveBeenCalledWith('ride-1', 'upi');
+        expect(await screen.findByText('₹268.05 reported paid')).toBeOnTheScreen();
+        expect(screen.getByText(/It counts once Dhruv Shah confirms/)).toBeOnTheScreen();
+        expect(screen.queryByRole('button', { name: 'View payment options' })).toBeNull();
+      });
+
+      it('explains when no UPI app is installed and reports nothing', async () => {
+        jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('No activity found'));
+        const rides = riderFake();
+        const user = await openMyPayment(rides);
+        await user.press(await screen.findByRole('button', { name: 'View payment options' }));
+        await user.press(
+          await screen.findByRole('button', { name: 'Open UPI app to pay ₹268.05' }),
+        );
+        expect(await screen.findByText('No UPI app found')).toBeOnTheScreen();
+        expect(screen.queryByTestId('upi-did-you-pay')).toBeNull();
+        expect(rides.reportPayment).not.toHaveBeenCalled();
+      });
+
+      it('falls back to cash when the creator has no usable UPI ID', async () => {
+        // Linking.openURL is a shared jest mock here; drop calls from earlier tests.
+        const openURL = jest.spyOn(Linking, 'openURL');
+        openURL.mockClear();
+        const rides = riderFake(myPayment({ payeeUpiAvailable: false }));
+        const user = await openMyPayment(rides);
+        await user.press(await screen.findByRole('button', { name: 'View payment options' }));
+        expect(await screen.findByTestId('upi-not-available')).toBeOnTheScreen();
+        expect(screen.getByRole('radio', { name: 'UPI' })).toBeDisabled();
+        expect(screen.getByText('Pay cash to Dhruv Shah')).toBeOnTheScreen();
+        await user.press(screen.getByRole('button', { name: 'Report cash payment' }));
+        expect(rides.reportPayment).toHaveBeenCalledWith('ride-1', 'cash');
+        expect(rides.startUpiPayment).not.toHaveBeenCalled();
+        expect(openURL).not.toHaveBeenCalled();
+        expect(await screen.findByText('₹268.05 reported paid')).toBeOnTheScreen();
+      });
+
+      it('lets a rider withdraw a mistaken report but never confirm their own payment', async () => {
+        const rides = riderFake(
+          myPayment({ paymentId: 'payment-1', status: 'payer_reported', method: 'cash' }),
+        );
+        const user = await openMyPayment(rides);
+        expect(await screen.findByText('₹268.05 reported paid')).toBeOnTheScreen();
+        expect(screen.queryByRole('button', { name: /Confirm/ })).toBeNull();
+        await user.press(screen.getByRole('button', { name: 'I haven’t paid yet' }));
+        expect(rides.cancelPayment).toHaveBeenCalledWith('ride-1');
+        expect(await screen.findByText('₹268.05 still to pay')).toBeOnTheScreen();
+      });
+
+      it('shows a disputed payment as still to pay again', async () => {
+        const rides = riderFake(
+          myPayment({ paymentId: 'payment-1', status: 'disputed', method: 'upi' }),
+        );
+        await openMyPayment(rides);
+        expect(await screen.findByText('₹268.05 disputed')).toBeOnTheScreen();
+        expect(screen.getByText(/Dhruv Shah hasn’t received your UPI payment/)).toBeOnTheScreen();
+        expect(screen.getByRole('button', { name: 'View payment options' })).toBeOnTheScreen();
+      });
+
+      describe('creator', () => {
+        const reported = settlementPayment({
+          paymentId: 'payment-1',
+          status: 'payer_reported',
+          method: 'upi',
+        });
+        const mahir = (overrides = {}) =>
+          settlementPayment({
+            fareShareId: 'share-2',
+            riderName: 'Mahir Mehta',
+            amountPaise: 17990,
+            ...overrides,
+          });
+
+        const creatorFake = (
+          payments = [
+            reported,
+            mahir({ paymentId: 'payment-2', status: 'confirmed', method: 'cash' }),
+          ],
+        ) => {
+          let rows = payments;
+          let rideStatus: 'awaiting_settlement' | 'completed' = 'awaiting_settlement';
+          const set = (fareShareId: string, status: 'confirmed' | 'disputed') => {
+            rows = rows.map((p) => (p.fareShareId === fareShareId ? { ...p, status } : p));
+          };
+          return fakeRidesRepository({
+            listCommunityRides: jest.fn().mockResolvedValue(page([feedRide({ isCreator: true })])),
+            getRide: jest.fn().mockResolvedValue({ ok: true, data: settlingDetail(true) }),
+            listRideMembers: jest.fn().mockResolvedValue({
+              ok: true,
+              data: [lobbyMember({ id: 'm-c', name: 'Dhruv Shah', isCreator: true })],
+            }),
+            getSettlement: jest.fn().mockImplementation(async () => ({
+              ok: true,
+              data: settlement(rows, { rideStatus }),
+            })),
+            confirmPayment: jest.fn().mockImplementation(async () => {
+              set('share-1', 'confirmed');
+              return { ok: true, data: 'confirmed' };
+            }),
+            disputePayment: jest.fn().mockImplementation(async () => {
+              set('share-1', 'disputed');
+              return { ok: true, data: 'disputed' };
+            }),
+            completeRide: jest.fn().mockImplementation(async () => {
+              rideStatus = 'completed';
+              return { ok: true, data: 'completed' };
+            }),
+          });
+        };
+
+        const openSettlement = async (rides: jest.Mocked<RidesRepository>) => {
+          const user = await openFeed(rides);
+          await user.press(await screen.findByText('Dhruv Shah · Your ride'));
+          await user.press(await screen.findByRole('button', { name: 'Open ride lobby' }));
+          await user.press(await screen.findByRole('button', { name: 'Payment status' }));
+          expect(await screen.findByTestId('settlement-screen')).toBeOnTheScreen();
+          return user;
+        };
+
+        it('reconciles totals, confirms a reported payment, and ends the ride only when all are confirmed', async () => {
+          const rides = creatorFake();
+          const user = await openSettlement(rides);
+
+          expect(await screen.findByTestId('settlement-fare')).toHaveTextContent(
+            'Total cab fare₹684',
+          );
+          expect(screen.getByTestId('settlement-owed')).toHaveTextContent(
+            'Amount owed to creator₹447.95',
+          );
+          expect(screen.getByLabelText('Akanksha Iyer, ₹268.05, Reported paid')).toBeOnTheScreen();
+          expect(
+            screen.getByLabelText('Mahir Mehta, ₹179.90, Confirmed by creator'),
+          ).toBeOnTheScreen();
+          // Reported money is not collected: only the creator-confirmed ₹179.90 counts.
+          expect(screen.getByTestId('settlement-collected')).toHaveTextContent(
+            'Confirmed by creator₹179.90 / ₹447.95',
+          );
+          expect(screen.getByTestId('settlement-remaining')).toHaveTextContent(
+            'Not yet confirmed₹268.05',
+          );
+          expect(screen.getByTestId('settlement-reported')).toHaveTextContent(
+            'Reported paid, waiting for you₹268.05',
+          );
+          expect(screen.getByRole('button', { name: 'End Ride' })).toBeDisabled();
+
+          await user.press(screen.getByLabelText('Akanksha Iyer, ₹268.05, Reported paid'));
+          expect(await screen.findByText('₹268.05 reported paid')).toBeOnTheScreen();
+          expect(screen.getByText(/VROAM doesn’t verify transfers/)).toBeOnTheScreen();
+          await user.press(screen.getByRole('button', { name: 'Confirm payment' }));
+          expect(rides.confirmPayment).toHaveBeenCalledTimes(1);
+          expect(rides.confirmPayment).toHaveBeenCalledWith('payment-1');
+
+          expect(await screen.findByTestId('settlement-all-set')).toBeOnTheScreen();
+          expect(
+            screen.getByText('You confirmed ₹447.95 in rider reimbursements.'),
+          ).toBeOnTheScreen();
+          expect(screen.getByTestId('settlement-remaining')).toHaveTextContent(
+            'Not yet confirmed₹0',
+          );
+          await user.press(screen.getByRole('button', { name: 'End Ride' }));
+          expect(rides.completeRide).toHaveBeenCalledWith('ride-1');
+          expect(await screen.findByTestId('settlement-completed')).toBeOnTheScreen();
+          expect(screen.queryByRole('button', { name: 'End Ride' })).toBeNull();
+        });
+
+        it('marks a payment not received without counting it as collected', async () => {
+          const rides = creatorFake();
+          const user = await openSettlement(rides);
+          await user.press(await screen.findByLabelText('Akanksha Iyer, ₹268.05, Reported paid'));
+          await user.press(await screen.findByRole('button', { name: 'Not received' }));
+          expect(rides.disputePayment).toHaveBeenCalledWith('payment-1');
+          expect(
+            await screen.findByLabelText('Akanksha Iyer, ₹268.05, Disputed'),
+          ).toBeOnTheScreen();
+          expect(screen.getByTestId('settlement-disputed')).toHaveTextContent(
+            'Marked not received₹268.05',
+          );
+          expect(screen.getByTestId('settlement-collected')).toHaveTextContent(
+            'Confirmed by creator₹179.90 / ₹447.95',
+          );
+          expect(screen.getByRole('button', { name: 'End Ride' })).toBeDisabled();
+          expect(rides.confirmPayment).not.toHaveBeenCalled();
+        });
+
+        it('treats a confirmed payment as final', async () => {
+          const rides = creatorFake();
+          const user = await openSettlement(rides);
+          await user.press(
+            await screen.findByLabelText('Mahir Mehta, ₹179.90, Confirmed by creator'),
+          );
+          expect(await screen.findByText('₹179.90 confirmed')).toBeOnTheScreen();
+          expect(screen.getByText(/Confirmed payments can’t be changed/)).toBeOnTheScreen();
+          expect(screen.queryByRole('button', { name: 'Confirm payment' })).toBeNull();
+          expect(screen.queryByRole('button', { name: 'Not received' })).toBeNull();
+        });
+
+        it('offers no confirmation for a payment the rider hasn’t reported', async () => {
+          const rides = creatorFake([settlementPayment(), mahir()]);
+          const user = await openSettlement(rides);
+          await user.press(await screen.findByLabelText('Akanksha Iyer, ₹268.05, Not paid'));
+          expect(await screen.findByText('₹268.05 not paid yet')).toBeOnTheScreen();
+          expect(screen.queryByRole('button', { name: 'Confirm payment' })).toBeNull();
+          expect(screen.queryByRole('button', { name: 'Not received' })).toBeNull();
+        });
+
+        it('shows the database’s refusal when ending the ride with payments outstanding', async () => {
+          const rides = creatorFake([
+            settlementPayment({ paymentId: 'payment-1', status: 'confirmed', method: 'upi' }),
+            mahir({ paymentId: 'payment-2', status: 'confirmed', method: 'cash' }),
+          ]);
+          rides.completeRide.mockResolvedValue({
+            ok: false,
+            error: {
+              kind: 'paymentsOutstanding',
+              message: 'Confirm every rider’s payment before ending the ride.',
+            },
+          });
+          const user = await openSettlement(rides);
+          await user.press(await screen.findByRole('button', { name: 'End Ride' }));
+          expect(await screen.findByText('Ride not ended')).toBeOnTheScreen();
+          expect(rides.getSettlement.mock.calls.length).toBeGreaterThan(1);
+        });
       });
     });
   });

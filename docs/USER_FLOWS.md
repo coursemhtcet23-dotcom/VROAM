@@ -172,6 +172,8 @@ Participants choose UPI or cash. The UPI flow opens an external UPI app and retu
 
 The creator can end the ride once the designed settlement conditions are met. Define whether unpaid or disputed balances block ending the ride, or whether the creator can end it with outstanding balances clearly recorded.
 
+**Implemented (Task 09), interim rules:** the creator can end the ride only after confirming every rider’s payment, and only the creator can mark a payment disputed (“Not received”). Payment screens show exact amounts, and there is no receipt upload. See decision log #3 and #14.
+
 ## 7. Profile and future scope
 
 The profile screen shows account summary and navigation to rides, payment history, saved places, communities, and settings. Ratings appear in a frame explicitly marked **Future scope** and unavailable in the MVP. Keep the rating UI out of MVP acceptance criteria unless that scope changes.

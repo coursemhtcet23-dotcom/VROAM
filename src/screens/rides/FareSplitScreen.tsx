@@ -72,6 +72,7 @@ export function FareSplitScreen({ navigation, route }: RootStackScreenProps<'Far
     setConfirmError(result.error);
   };
 
+  const viewer = split ? viewerShare(split) : undefined;
   const method = split?.splitMethod ?? ride?.splitMethod;
   const title = method === 'distance' ? 'Distance-based fare split' : 'Equal fare split';
 
@@ -88,6 +89,16 @@ export function FareSplitScreen({ navigation, route }: RootStackScreenProps<'Far
       footer={
         reviewing && split ? (
           <Button label="Confirm fare split" loading={confirming} onPress={() => void confirm()} />
+        ) : split && viewer?.isCreator ? (
+          <Button
+            label="Payment status"
+            onPress={() => navigation.navigate('Settlement', { rideId })}
+          />
+        ) : split && viewer ? (
+          <Button
+            label="Your payment"
+            onPress={() => navigation.navigate('RidePayment', { rideId })}
+          />
         ) : undefined
       }
     >

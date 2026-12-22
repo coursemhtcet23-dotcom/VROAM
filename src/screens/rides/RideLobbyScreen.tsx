@@ -96,11 +96,17 @@ export function RideLobbyScreen({ navigation, route }: RootStackScreenProps<'Rid
             onPress={() => navigation.navigate('EnterFare', { rideId })}
           />
         ) : isFareEntered(ride.status) ? (
-          <Button
-            label="View fare split"
-            variant="secondary"
-            onPress={() => navigation.navigate('FareSplit', { rideId })}
-          />
+          <View style={styles.actions}>
+            <Button
+              label="Payment status"
+              onPress={() => navigation.navigate('Settlement', { rideId })}
+            />
+            <Button
+              label="View fare split"
+              variant="secondary"
+              onPress={() => navigation.navigate('FareSplit', { rideId })}
+            />
+          </View>
         ) : undefined
       }
     >

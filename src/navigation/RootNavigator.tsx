@@ -14,6 +14,10 @@ import { LeaveRideScreen } from '../screens/rides/LeaveRideScreen';
 import { RemoveRiderScreen } from '../screens/rides/RemoveRiderScreen';
 import { EnterFareScreen } from '../screens/rides/EnterFareScreen';
 import { FareSplitScreen } from '../screens/rides/FareSplitScreen';
+import { PayShareScreen } from '../screens/rides/PayShareScreen';
+import { PaymentReviewScreen } from '../screens/rides/PaymentReviewScreen';
+import { RidePaymentScreen } from '../screens/rides/RidePaymentScreen';
+import { SettlementScreen } from '../screens/rides/SettlementScreen';
 import { RideLobbyScreen } from '../screens/rides/RideLobbyScreen';
 import { RideRequestsScreen } from '../screens/rides/RideRequestsScreen';
 import { StartRideScreen } from '../screens/rides/StartRideScreen';
@@ -107,6 +111,10 @@ export function RootNavigator() {
           <Root.Screen name="StartRide" component={StartRideScreen} />
           <Root.Screen name="EnterFare" component={EnterFareScreen} />
           <Root.Screen name="FareSplit" component={FareSplitScreen} />
+          <Root.Screen name="RidePayment" component={RidePaymentScreen} />
+          <Root.Screen name="PayShare" component={PayShareScreen} />
+          <Root.Screen name="Settlement" component={SettlementScreen} />
+          <Root.Screen name="PaymentReview" component={PaymentReviewScreen} />
           <Root.Screen name="LeaveRide" component={LeaveRideScreen} />
           <Root.Screen name="RemoveRider" component={RemoveRiderScreen} />
           <Root.Screen name="CancelRide" component={CancelRideScreen} />

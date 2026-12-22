@@ -25,6 +25,17 @@ import {
   type RideMemberStatus,
 } from './rideLifecycle';
 import type { StoredRideType } from './rideSummary';
+import {
+  isPaymentStatus,
+  parseMyPayment,
+  parseSettlement,
+  parseUpiHandoff,
+  type MyPayment,
+  type PaymentMethod,
+  type PaymentStatus,
+  type Settlement,
+  type UpiHandoff,
+} from './settlement';
 
 export type RideStatus =
   'open' | 'locked' | 'in_progress' | 'awaiting_settlement' | 'completed' | 'cancelled';
@@ -132,6 +143,14 @@ export type RideErrorKind =
   | 'fareFinalized'
   | 'distanceMissing'
   | 'fareLocked'
+  | 'notPayer'
+  | 'notSettling'
+  | 'upiUnavailable'
+  | 'paymentMethod'
+  | 'paymentChange'
+  | 'paymentsOutstanding'
+  | 'paymentMismatch'
+  | 'paymentHistory'
   | 'offline'
   | 'sessionExpired'
   | 'profileMissing'
@@ -181,6 +200,15 @@ const messages: Record<RideErrorKind, string> = {
   distanceMissing:
     'Distance-based split needs a recorded distance for every rider, and some are missing. VROAM never estimates distances, so this fare can’t be split yet.',
   fareLocked: 'This fare split is final and can’t be changed.',
+  notPayer: 'You don’t owe a share on this ride.',
+  notSettling: 'This ride isn’t being settled right now, so payments can’t change.',
+  upiUnavailable:
+    'The creator hasn’t added a valid UPI ID, so a UPI app can’t be opened for this payment. Pay in cash instead.',
+  paymentMethod: 'Choose UPI or cash.',
+  paymentChange: 'This payment has moved on since you opened it. Check its status and try again.',
+  paymentsOutstanding: 'Confirm every rider’s payment before ending the ride.',
+  paymentMismatch: 'This payment doesn’t match the ride’s rider and creator.',
+  paymentHistory: 'Payment history can’t be changed.',
   offline: 'You seem to be offline. Check your connection and try again.',
   sessionExpired: 'Your session has expired. Please sign in again.',
   profileMissing: 'Finish setting up your profile before posting a ride.',
@@ -190,7 +218,7 @@ const messages: Record<RideErrorKind, string> = {
 
 /**
  * Error codes raised by changelogs 005 (creation), 006 (discovery), 007 (join requests),
- * 008 (lifecycle) and 009 (fares).
+ * 008 (lifecycle), 009 (fares) and 010 (settlement).
  */
 const rideCodes: Record<string, RideErrorKind> = {
   VRR01: 'route',
@@ -223,6 +251,14 @@ const rideCodes: Record<string, RideErrorKind> = {
   VRF03: 'fareFinalized',
   VRF04: 'distanceMissing',
   VRF05: 'fareLocked',
+  VRP01: 'notPayer',
+  VRP02: 'notSettling',
+  VRP03: 'upiUnavailable',
+  VRP04: 'paymentMethod',
+  VRP05: 'paymentChange',
+  VRP06: 'paymentsOutstanding',
+  VRP07: 'paymentMismatch',
+  VRP08: 'paymentHistory',
 };
 
 /** Exported for tests. */
@@ -441,13 +477,33 @@ export interface RidesRepository {
   ): Promise<RideResult<'finalized' | 'already_finalized'>>;
   /** The committed split for the creator and riders who travelled; null before it is entered. */
   getRideFare(rideId: string): Promise<RideResult<FareSplit | null>>;
+  /** The caller's own share and payment as a rider; null when they owe nothing (yet). */
+  getMyPayment(rideId: string): Promise<RideResult<MyPayment | null>>;
+  /**
+   * Rider: the creator's UPI ID, name and exact amount for an external UPI app, recording a
+   * pending UPI payment. The only call that returns a UPI ID; it confirms nothing.
+   */
+  startUpiPayment(rideId: string): Promise<RideResult<UpiHandoff>>;
+  /** Rider: reports having paid. Not proof of payment; the creator confirms. */
+  reportPayment(rideId: string, method: PaymentMethod): Promise<RideResult<PaymentStatus>>;
+  /** Rider: withdraws a pending payment or an unconfirmed report. */
+  cancelPayment(rideId: string): Promise<RideResult<PaymentStatus>>;
+  /** Creator only: confirms a reported or disputed payment after checking they received it. */
+  confirmPayment(paymentId: string): Promise<RideResult<PaymentStatus>>;
+  /** Creator only: marks a reported payment as not received. */
+  disputePayment(paymentId: string): Promise<RideResult<PaymentStatus>>;
+  /** Creator only: per-rider payment status and reconciled totals. */
+  getSettlement(rideId: string): Promise<RideResult<Settlement>>;
+  /** Creator only: ends the ride once every rider payment is creator-confirmed. */
+  completeRide(rideId: string): Promise<RideResult<'completed'>>;
 }
 
 /**
  * Ride data access. All writes go through create_ride (changelog 005); discovery reads go
  * through list_community_rides/get_ride (changelog 006), which enforce visibility; join
  * requests go through the changelog 007 functions, lifecycle changes through changelog 008,
- * and fare entry through changelog 009 (amounts always travel as integer paise).
+ * fare entry through changelog 009 and settlement through changelog 010 (amounts always
+ * travel as integer paise).
  */
 export function createRidesRepository(client: SupabaseClient): RidesRepository {
   return {
@@ -638,6 +694,65 @@ export function createRidesRepository(client: SupabaseClient): RidesRepository {
       return data === 'finalized' || data === 'already_finalized'
         ? { ok: true, data }
         : unexpected();
+    },
+
+    async getMyPayment(rideId) {
+      const { data, error } = await client.rpc('get_my_payment', { p_ride_id: rideId });
+      if (error) return fail(error);
+      if (!Array.isArray(data) || data.length > 1) return unexpected();
+      if (data.length === 0) return { ok: true, data: null };
+      const payment = parseMyPayment(data[0]);
+      return payment ? { ok: true, data: payment } : unexpected();
+    },
+
+    async startUpiPayment(rideId) {
+      const { data, error } = await client.rpc('start_upi_payment', { p_ride_id: rideId });
+      if (error) return fail(error);
+      const handoff = Array.isArray(data) && data.length === 1 ? parseUpiHandoff(data[0]) : null;
+      // A missing or malformed payee never becomes a UPI link.
+      return handoff
+        ? { ok: true, data: handoff }
+        : { ok: false, error: toRideError({ code: 'VRP03', message: '' }) };
+    },
+
+    async reportPayment(rideId, method) {
+      const { data, error } = await client.rpc('report_payment', {
+        p_ride_id: rideId,
+        p_method: method,
+      });
+      if (error) return fail(error);
+      return isPaymentStatus(data) ? { ok: true, data } : unexpected();
+    },
+
+    async cancelPayment(rideId) {
+      const { data, error } = await client.rpc('cancel_payment', { p_ride_id: rideId });
+      if (error) return fail(error);
+      return isPaymentStatus(data) ? { ok: true, data } : unexpected();
+    },
+
+    async confirmPayment(paymentId) {
+      const { data, error } = await client.rpc('confirm_payment', { p_payment_id: paymentId });
+      if (error) return fail(error);
+      return isPaymentStatus(data) ? { ok: true, data } : unexpected();
+    },
+
+    async disputePayment(paymentId) {
+      const { data, error } = await client.rpc('dispute_payment', { p_payment_id: paymentId });
+      if (error) return fail(error);
+      return isPaymentStatus(data) ? { ok: true, data } : unexpected();
+    },
+
+    async getSettlement(rideId) {
+      const { data, error } = await client.rpc('get_settlement', { p_ride_id: rideId });
+      if (error) return fail(error);
+      const settlement = parseSettlement(data);
+      return settlement ? { ok: true, data: settlement } : unexpected();
+    },
+
+    async completeRide(rideId) {
+      const { data, error } = await client.rpc('complete_ride', { p_ride_id: rideId });
+      if (error) return fail(error);
+      return data === 'completed' ? { ok: true, data } : unexpected();
     },
 
     async getRideFare(rideId) {

@@ -1,6 +1,6 @@
 // Real-PostgreSQL checks that PGlite (single connection) cannot do: concurrent last-seat
 // acceptances and concurrent duplicate requests (Task 06), start racing acceptance and leave
-// racing acceptance (Task 07), duplicate fare finalization (Task 08), plus the full changelog round trip on a real server. Run with `npm run test:db:pg`.
+// racing acceptance (Task 07), duplicate fare finalization (Task 08), duplicate payment reports and cancel racing completion (Task 09), plus the full changelog round trip on a real server. Run with `npm run test:db:pg`.
 //
 // Uses locally installed PostgreSQL binaries (initdb, pg_ctl, psql; found on PATH or in
 // PG_BIN) to create a throwaway cluster in the OS temp directory on a free localhost port,
@@ -414,6 +414,58 @@ describe('real PostgreSQL (disposable cluster)', { skip: binDir ? false : 'Postg
         sql(`SELECT sum(amount) * 100 FROM public.fare_shares WHERE ride_id = '${ride}'`),
         stored,
       );
+    }
+  });
+  /** A ride whose fare is entered (equal split of ₹300 among the creator and the riders). */
+  function settlingRide(riderIds) {
+    const ride = startedRide(riderIds);
+    sql(asUser(ids.cara, `SELECT public.finalize_ride_fare('${ride}', 30000);`));
+    return ride;
+  }
+  const paymentRows = (ride) =>
+    sql(`SELECT p.status FROM public.payments p JOIN public.fare_shares s ON s.id = p.fare_share_id WHERE s.ride_id = '${ride}' ORDER BY p.status`);
+
+  it('simultaneous first payment reports from one rider create one payment and one notification', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const ride = settlingRide([riders[0], riders[1]]);
+      const results = await Promise.all(
+        ['cash', 'cash', 'upi', 'cash'].map((method) =>
+          session(asUser(riders[0], `SELECT public.report_payment('${ride}', '${method}');`)),
+        ),
+      );
+      for (const r of results) assert.equal(r.code, 0, r.stderr);
+      assert.deepEqual(paymentRows(ride), ['payer_reported']);
+      const notifications = Number(
+        sql(`SELECT count(*) FROM public.notifications WHERE type = 'payment_reported' AND entity_id = '${ride}'`)[0],
+      );
+      // One per change actually made: the first report, plus one more if a later call switched the method.
+      assert.ok(notifications >= 1 && notifications <= 3, `${notifications} notifications`);
+    }
+  });
+
+  it('a rider cancelling while the creator ends the ride: the ride never ends with an unconfirmed payment', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const ride = settlingRide([riders[0]]);
+      sql(asUser(riders[0], `SELECT public.report_payment('${ride}', 'cash');`));
+      const payment = sql(
+        `SELECT p.id FROM public.payments p JOIN public.fare_shares s ON s.id = p.fare_share_id WHERE s.ride_id = '${ride}'`,
+      )[0];
+      const [cancelled, confirmedThenEnded] = await Promise.all([
+        session(asUser(riders[0], `SELECT public.cancel_payment('${ride}');`)),
+        session(asUser(ids.cara, `SELECT public.confirm_payment('${payment}');\nSELECT public.complete_ride('${ride}');`)),
+      ]);
+      const [status] = sql(`SELECT status FROM public.rides WHERE id = '${ride}'`);
+      const [paymentStatus] = paymentRows(ride);
+      if (status === 'completed') {
+        assert.equal(paymentStatus, 'confirmed');
+        assert.notEqual(cancelled.code, 0);
+        assert.match(cancelled.stderr, /VRP05|VRP02/);
+      } else {
+        assert.equal(status, 'awaiting_settlement');
+        assert.equal(paymentStatus, 'cancelled');
+        assert.notEqual(confirmedThenEnded.code, 0);
+        assert.match(confirmedThenEnded.stderr, /VRP05/);
+      }
     }
   });
 });

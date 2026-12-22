@@ -158,13 +158,13 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
   ) : ride.viewerRole === 'rider' && isFareEntered(ride.status) ? (
     <View style={styles.actions}>
       <Button
-        label="View fare split"
-        onPress={() => navigation.navigate('FareSplit', { rideId: ride.id })}
+        label="Your payment"
+        onPress={() => navigation.navigate('RidePayment', { rideId: ride.id })}
       />
       <Button
-        label="View your seat"
+        label="View fare split"
         variant="secondary"
-        onPress={() => navigation.navigate('JoinRequest', { rideId: ride.id })}
+        onPress={() => navigation.navigate('FareSplit', { rideId: ride.id })}
       />
     </View>
   ) : canRequest ? (
