@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
+import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import {
@@ -14,25 +15,27 @@ import {
 } from '../../components';
 import { useAuth } from '../../features/auth/AuthProvider';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
+import { useRidesRepository } from '../../features/rides/RidesProvider';
 import type { ComingSoonFeature, MainTabScreenProps } from '../../navigation/types';
 import { sizes, spacing } from '../../theme';
 
-/** `communities` opens the membership screen; other items are later-task placeholders. */
+/** Saved places and settings have no data model or approved scope yet (placeholders). */
 const menu: readonly {
   label: string;
   icon: IconName;
-  target: ComingSoonFeature | 'communities';
+  target: ComingSoonFeature | 'communities' | 'rides' | 'payments';
 }[] = [
-  { label: 'My Rides', icon: 'person-outline', target: 'myRides' },
-  { label: 'Payment History', icon: 'wallet-outline', target: 'paymentHistory' },
+  { label: 'My Rides', icon: 'person-outline', target: 'rides' },
+  { label: 'Payment History', icon: 'wallet-outline', target: 'payments' },
   { label: 'Saved Places', icon: 'location-outline', target: 'savedPlaces' },
   { label: 'My Communities', icon: 'chatbubble-outline', target: 'communities' },
   { label: 'Settings', icon: 'settings-outline', target: 'settings' },
 ];
 
 /**
- * Profile (Figma 2:82). Shows the signed-in user's own profile. Ride statistics need ride
- * history (later tasks) and are not shown; ratings are out of MVP scope.
+ * Profile (Figma 2:82). Shows the signed-in user's own profile and how many rides they have
+ * completed, counted by the database. "Payment Reliability" has no agreed definition and is
+ * not shown; ratings are out of MVP scope.
  */
 export function ProfileScreen({ navigation }: MainTabScreenProps<'Profile'>) {
   const { state: authState, signOut } = useAuth();
@@ -43,6 +46,37 @@ export function ProfileScreen({ navigation }: MainTabScreenProps<'Profile'>) {
 
   const profile = state.status === 'ready' ? state.snapshot.profile : null;
   const email = authState.status === 'signedIn' ? authState.session.user.email : undefined;
+  const repository = useRidesRepository();
+  const [completed, setCompleted] = useState<number | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void repository.countCompletedRides().then((result) => {
+        // Leave the line out if the count can't be read; it is not essential to the screen.
+        if (active) setCompleted(result.ok ? result.data : null);
+      });
+      return () => {
+        active = false;
+      };
+    }, [repository]),
+  );
+
+  const openItem = (target: (typeof menu)[number]['target']) => {
+    switch (target) {
+      case 'communities':
+        navigation.navigate('Communities');
+        return;
+      case 'rides':
+        navigation.navigate('Rides');
+        return;
+      case 'payments':
+        navigation.navigate('PaymentHistory');
+        return;
+      default:
+        navigation.navigate('ComingSoon', { feature: target });
+    }
+  };
 
   const confirmSignOut = async () => {
     setSigningOut(true);
@@ -65,6 +99,11 @@ export function ProfileScreen({ navigation }: MainTabScreenProps<'Profile'>) {
           <AppText variant="name" accessibilityRole="header">
             {profile?.displayName ?? 'Your profile'}
           </AppText>
+          {completed !== null ? (
+            <AppText variant="subtitleStrong" color="success" testID="profile-completed-rides">
+              {completed === 1 ? '1 completed ride' : `${completed} completed rides`}
+            </AppText>
+          ) : null}
           {email ? (
             <AppText variant="subtitle" color="secondary" numberOfLines={1}>
               {email}
@@ -76,15 +115,7 @@ export function ProfileScreen({ navigation }: MainTabScreenProps<'Profile'>) {
       <View>
         {menu.map((item) => (
           <View key={item.target}>
-            <ListRow
-              label={item.label}
-              icon={item.icon}
-              onPress={() =>
-                item.target === 'communities'
-                  ? navigation.navigate('Communities')
-                  : navigation.navigate('ComingSoon', { feature: item.target })
-              }
-            />
+            <ListRow label={item.label} icon={item.icon} onPress={() => openItem(item.target)} />
             <Divider />
           </View>
         ))}

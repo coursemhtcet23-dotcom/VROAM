@@ -6,14 +6,17 @@ import type { ReactElement } from 'react';
 
 import { community, fakeCommunitiesRepository } from '../../../jest/communityFixtures';
 import {
+  appNotification,
   distanceFareSplit,
   fakeRidesRepository,
   fareSplit,
   feedRide,
+  historyRide,
   lobbyMember,
   myJoinRequest,
   myPayment,
   myRideMembership,
+  paymentHistoryItem,
   rideDetail,
   rideRequest,
   settlement,
@@ -310,6 +313,12 @@ describe('RootNavigator', () => {
     expect(screen.getByText('test.user@example.invalid')).toBeOnTheScreen();
 
     await user.press(screen.getByRole('button', { name: 'Payment History' }));
+    expect(await screen.findByTestId('payment-history-empty')).toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: 'Go back' }));
+    expect(await screen.findByTestId('profile-screen')).toBeOnTheScreen();
+
+    // Saved places and settings have no approved scope yet and stay placeholders.
+    await user.press(screen.getByRole('button', { name: 'Settings' }));
     expect(await screen.findByTestId('coming-soon-screen')).toBeOnTheScreen();
     await user.press(screen.getByRole('button', { name: 'Go back' }));
     expect(await screen.findByTestId('profile-screen')).toBeOnTheScreen();
@@ -329,6 +338,235 @@ describe('RootNavigator', () => {
     const buttons = await screen.findAllByRole('button', { name: 'Sign out' });
     await user.press(buttons[buttons.length - 1]!);
     expect(authValue.signOut).toHaveBeenCalledTimes(1);
+  });
+
+  describe('notifications and history', () => {
+    const signedIn = (rides: jest.Mocked<RidesRepository>) =>
+      renderWith(
+        { status: 'signedIn', session },
+        ready(completedProfile),
+        {},
+        fakeCommunitiesRepository(),
+        rides,
+      );
+
+    it('shows unread count on the bell, opens a notification’s ride, and marks it read', async () => {
+      const user = userEvent.setup();
+      // Like the database: reads persist and the next load reflects them.
+      let items = [
+        appNotification(),
+        appNotification({
+          id: 'notification-2',
+          type: 'ride_started',
+          title: 'Ride started',
+          message: 'Stale ride.',
+          rideId: null,
+        }),
+      ];
+      const readAt = new Date('2026-12-22T10:00:00Z');
+      const rides = fakeRidesRepository({
+        countUnreadNotifications: jest.fn().mockResolvedValue({ ok: true, data: 2 }),
+        listNotifications: jest
+          .fn()
+          .mockImplementation(async () => ({ ok: true, data: { items, nextCursor: null } })),
+        markNotificationRead: jest.fn().mockImplementation(async (id: string) => {
+          items = items.map((n) => (n.id === id ? { ...n, readAt } : n));
+          return { ok: true, data: readAt };
+        }),
+      });
+      await signedIn(rides);
+      await user.press(await screen.findByRole('button', { name: 'Notifications, 2 unread' }));
+      expect(await screen.findByTestId('notifications-screen')).toBeOnTheScreen();
+      expect(rides.markNotificationRead).not.toHaveBeenCalled();
+
+      await user.press(screen.getByLabelText(/^Unread\. Amount due\. You owe Dhruv Shah ₹268\.05/));
+      expect(rides.markNotificationRead).toHaveBeenCalledWith('notification-1');
+      expect(await screen.findByTestId('ride-payment-screen')).toBeOnTheScreen();
+      expect(rides.getMyPayment).toHaveBeenCalledWith('ride-1');
+
+      await user.press(screen.getByRole('button', { name: 'Go back' }));
+      expect(await screen.findByLabelText(/^Amount due\. You owe/)).toBeOnTheScreen();
+
+      // A notification whose ride no longer exists is marked read but opens nothing.
+      await user.press(screen.getByLabelText(/^Unread\. Ride started\. Stale ride\./));
+      expect(rides.markNotificationRead).toHaveBeenCalledWith('notification-2');
+      expect(await screen.findByLabelText(/^Ride started\. Stale ride\./)).toBeOnTheScreen();
+      expect(screen.getByTestId('notifications-screen')).toBeOnTheScreen();
+    });
+
+    it('marks everything read and loads older notifications', async () => {
+      const user = userEvent.setup();
+      const cursor = {
+        beforeCreatedAt: '2026-12-22T09:55:00.123456+00:00',
+        beforeId: 'notification-1',
+      };
+      const rides = fakeRidesRepository({
+        listNotifications: jest.fn().mockImplementation(async (after: typeof cursor | null) =>
+          after
+            ? {
+                ok: true,
+                data: {
+                  items: [
+                    appNotification({
+                      id: 'notification-old',
+                      title: 'Older one',
+                      readAt: new Date(),
+                    }),
+                  ],
+                  nextCursor: null,
+                },
+              }
+            : { ok: true, data: { items: [appNotification()], nextCursor: cursor } },
+        ),
+        markAllNotificationsRead: jest.fn().mockResolvedValue({ ok: true, data: 1 }),
+      });
+      await signedIn(rides);
+      await user.press(await screen.findByRole('button', { name: 'Notifications' }));
+      await user.press(await screen.findByRole('button', { name: 'Load more' }));
+      expect(rides.listNotifications).toHaveBeenLastCalledWith(cursor);
+      expect(await screen.findByText('Older one')).toBeOnTheScreen();
+      expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+
+      await user.press(screen.getByRole('button', { name: 'Mark all as read' }));
+      expect(rides.markAllNotificationsRead).toHaveBeenCalledTimes(1);
+      expect(await screen.findByLabelText(/^Amount due\./)).toBeOnTheScreen();
+      expect(screen.queryByRole('button', { name: 'Mark all as read' })).toBeNull();
+    });
+
+    it('shows an empty inbox, and a retry when it fails to load', async () => {
+      const user = userEvent.setup();
+      const rides = fakeRidesRepository({
+        listNotifications: jest
+          .fn()
+          .mockResolvedValueOnce({
+            ok: false,
+            error: { kind: 'offline', message: 'You seem to be offline.' },
+          })
+          .mockResolvedValue({ ok: true, data: { items: [], nextCursor: null } }),
+      });
+      await signedIn(rides);
+      await user.press(await screen.findByRole('button', { name: 'Notifications' }));
+      expect(await screen.findByText('Notifications didn’t load')).toBeOnTheScreen();
+      await user.press(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByTestId('notifications-empty')).toBeOnTheScreen();
+    });
+
+    it('lists active and past rides from the database and opens the right screen', async () => {
+      const user = userEvent.setup();
+      const rides = fakeRidesRepository({
+        listMyRides: jest.fn().mockImplementation(async (scope: 'active' | 'past') => ({
+          ok: true,
+          data: {
+            items:
+              scope === 'active'
+                ? [
+                    historyRide(),
+                    historyRide({
+                      rideId: 'ride-2',
+                      role: 'creator',
+                      creatorName: 'Test User',
+                      mySharePaise: 23605,
+                      paymentStatus: null,
+                      owedPaise: 44795,
+                      collectedPaise: 17990,
+                    }),
+                  ]
+                : [
+                    historyRide({
+                      rideId: 'ride-3',
+                      status: 'open',
+                      seatStatus: 'cancelled',
+                      farePaise: null,
+                      mySharePaise: null,
+                      paymentStatus: null,
+                    }),
+                  ],
+            nextCursor: null,
+          },
+        })),
+      });
+      await signedIn(rides);
+      await user.press(await screen.findByRole('tab', { name: 'Rides' }));
+      expect(await screen.findByTestId('rides-list-active')).toBeOnTheScreen();
+      expect(rides.listMyRides).toHaveBeenCalledWith('active', null);
+      expect(screen.queryByText('No rides yet')).toBeNull();
+      expect(screen.getByText('Your share ₹268.05 · Not paid')).toBeOnTheScreen();
+      expect(screen.getByText('Confirmed ₹179.90 of ₹447.95 owed to you')).toBeOnTheScreen();
+
+      await user.press(screen.getByTestId('ride-history-ride-1'));
+      expect(await screen.findByTestId('ride-payment-screen')).toBeOnTheScreen();
+      await user.press(screen.getByRole('button', { name: 'Go back' }));
+      await user.press(await screen.findByTestId('ride-history-ride-2'));
+      expect(await screen.findByTestId('settlement-screen')).toBeOnTheScreen();
+      await user.press(screen.getByRole('button', { name: 'Go back' }));
+
+      await user.press(await screen.findByRole('radio', { name: 'Past' }));
+      expect(await screen.findByTestId('rides-list-past')).toBeOnTheScreen();
+      expect(rides.listMyRides).toHaveBeenCalledWith('past', null);
+      expect(screen.getByText('You left')).toBeOnTheScreen();
+      await user.press(screen.getByTestId('ride-history-ride-3'));
+      expect(await screen.findByTestId('join-request-screen')).toBeOnTheScreen();
+    });
+
+    it('shows empty states for each ride list', async () => {
+      const user = userEvent.setup();
+      await signedIn(fakeRidesRepository());
+      await user.press(await screen.findByRole('tab', { name: 'Rides' }));
+      expect(await screen.findByTestId('rides-empty-active')).toBeOnTheScreen();
+      await user.press(screen.getByRole('radio', { name: 'Past' }));
+      expect(await screen.findByTestId('rides-empty-past')).toBeOnTheScreen();
+    });
+
+    it('lists payment history from Profile and opens each side of a payment', async () => {
+      const user = userEvent.setup();
+      const rides = fakeRidesRepository({
+        countCompletedRides: jest.fn().mockResolvedValue({ ok: true, data: 3 }),
+        listPaymentHistory: jest.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            items: [
+              paymentHistoryItem({ status: 'payer_reported', method: 'upi' }),
+              paymentHistoryItem({
+                fareShareId: 'share-9',
+                rideId: 'ride-9',
+                direction: 'owed_to_you',
+                counterpartyName: 'Mahir Mehta',
+                amountPaise: 17990,
+                status: 'confirmed',
+                method: 'cash',
+              }),
+            ],
+            nextCursor: null,
+          },
+        }),
+      });
+      await signedIn(rides);
+      await user.press(await screen.findByRole('tab', { name: 'Profile' }));
+      expect(await screen.findByText('3 completed rides')).toBeOnTheScreen();
+      await user.press(screen.getByRole('button', { name: 'Payment History' }));
+      expect(await screen.findByTestId('payment-history-list')).toBeOnTheScreen();
+      expect(
+        screen.getByLabelText(/^You owe Dhruv Shah ₹268\.05, Reported paid\./),
+      ).toBeOnTheScreen();
+      expect(
+        screen.getByLabelText(/^Mahir Mehta owes you ₹179\.90, Confirmed by creator\./),
+      ).toBeOnTheScreen();
+
+      await user.press(screen.getByTestId('payment-history-share-1'));
+      expect(await screen.findByTestId('ride-payment-screen')).toBeOnTheScreen();
+      await user.press(screen.getByRole('button', { name: 'Go back' }));
+      await user.press(await screen.findByTestId('payment-history-share-9'));
+      expect(await screen.findByTestId('payment-review-screen')).toBeOnTheScreen();
+      expect(rides.getSettlement).toHaveBeenCalledWith('ride-9');
+    });
+
+    it('opens the Rides tab from Profile “My Rides”', async () => {
+      const user = userEvent.setup();
+      await signedIn(fakeRidesRepository());
+      await user.press(await screen.findByRole('tab', { name: 'Profile' }));
+      await user.press(await screen.findByRole('button', { name: 'My Rides' }));
+      expect(await screen.findByTestId('rides-screen')).toBeOnTheScreen();
+    });
   });
 
   describe('communities', () => {

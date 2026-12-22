@@ -370,7 +370,8 @@ describe('real PostgreSQL (disposable cluster)', { skip: binDir ? false : 'Postg
   const fareCounts = (ride) =>
     sql(`SELECT (SELECT count(*) FROM public.ride_fares WHERE ride_id = '${ride}') || '|' ||
                 (SELECT count(*) FROM public.fare_shares WHERE ride_id = '${ride}') || '|' ||
-                (SELECT count(*) FROM public.notifications WHERE type = 'fare_finalized' AND entity_id = '${ride}')`)[0];
+                (SELECT count(*) FROM public.notifications WHERE type = 'fare_finalized' AND entity_id = '${ride}') || '|' ||
+                (SELECT count(*) FROM public.notifications WHERE type = 'payment_due' AND entity_id = '${ride}')`)[0];
 
   it('simultaneous fare finalizations with the same amount write one fare and one set of shares', async () => {
     for (let round = 0; round < 5; round += 1) {
@@ -383,8 +384,8 @@ describe('real PostgreSQL (disposable cluster)', { skip: binDir ? false : 'Postg
       for (const r of results) assert.equal(r.code, 0, r.stderr);
       const outcomes = results.map((r) => r.stdout.trim()).sort();
       assert.deepEqual(outcomes, ['already_finalized', 'already_finalized', 'already_finalized', 'finalized']);
-      // One fare, three shares, two rider notifications.
-      assert.equal(fareCounts(ride), '1|3|2');
+      // One fare, three shares, two fare and two amount-due rider notifications.
+      assert.equal(fareCounts(ride), '1|3|2|2');
       assert.deepEqual(
         sql(`SELECT sum(amount) FROM public.fare_shares WHERE ride_id = '${ride}'`),
         ['684.00'],
@@ -409,7 +410,7 @@ describe('real PostgreSQL (disposable cluster)', { skip: binDir ? false : 'Postg
       }
       const stored = sql(`SELECT actual_fare * 100 FROM public.ride_fares WHERE ride_id = '${ride}'`);
       assert.equal(stored.length, 1);
-      assert.equal(fareCounts(ride), '1|2|1');
+      assert.equal(fareCounts(ride), '1|2|1|1');
       assert.deepEqual(
         sql(`SELECT sum(amount) * 100 FROM public.fare_shares WHERE ride_id = '${ride}'`),
         stored,

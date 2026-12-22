@@ -29,3 +29,6 @@ databaseChangeLog:
   - include:
       file: changelog/010-settlement.sql
       relativeToChangelogFile: true
+  - include:
+      file: changelog/011-notifications-history.sql
+      relativeToChangelogFile: true

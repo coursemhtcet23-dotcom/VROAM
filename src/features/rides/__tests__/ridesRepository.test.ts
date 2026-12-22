@@ -492,3 +492,89 @@ describe('settlement', () => {
     expect(rpc).toHaveBeenCalledWith('get_settlement', { p_ride_id: 'r1' });
   });
 });
+
+describe('notifications and history', () => {
+  const repo = (rpc: jest.Mock) => createRidesRepository(clientWith(rpc));
+  const ok = (data: unknown) => jest.fn().mockResolvedValue({ data, error: null });
+  const notificationRow = (i: number) => ({
+    id: `n${i}`,
+    type: 'ride_started',
+    title: 'Ride started',
+    message: 'Dhruv started the ride to NMIMS.',
+    entity_type: 'ride',
+    entity_id: 'r1',
+    ride_id: 'r1',
+    read_at: null,
+    created_at: `2026-12-22T09:00:00.12345${i % 10}+00:00`,
+  });
+
+  it('pages notifications with the exact last created_at as the cursor', async () => {
+    const full = ok(Array.from({ length: 20 }, (_, i) => notificationRow(i)));
+    const page = await repo(full).listNotifications(null);
+    expect(full).toHaveBeenCalledWith('list_my_notifications', {
+      p_limit: 20,
+      p_before_created_at: null,
+      p_before_id: null,
+    });
+    expect(page).toMatchObject({
+      ok: true,
+      data: {
+        nextCursor: { beforeCreatedAt: '2026-12-22T09:00:00.123459+00:00', beforeId: 'n19' },
+      },
+    });
+
+    const last = ok([notificationRow(1)]);
+    const end = await repo(last).listNotifications({ beforeCreatedAt: 'x', beforeId: 'n19' });
+    expect(last).toHaveBeenCalledWith('list_my_notifications', {
+      p_limit: 20,
+      p_before_created_at: 'x',
+      p_before_id: 'n19',
+    });
+    expect(end).toMatchObject({ ok: true, data: { nextCursor: null } });
+  });
+
+  it('refuses a page with a malformed row', async () => {
+    expect(await repo(ok([notificationRow(1), { id: 1 }])).listNotifications(null)).toMatchObject({
+      ok: false,
+      error: { kind: 'unknown' },
+    });
+  });
+
+  it('marks read, maps a missing notification, and counts', async () => {
+    const mark = ok('2026-12-22T10:00:00Z');
+    expect(await repo(mark).markNotificationRead('n1')).toMatchObject({ ok: true });
+    expect(mark).toHaveBeenCalledWith('mark_notification_read', { p_notification_id: 'n1' });
+    const missing = jest
+      .fn()
+      .mockResolvedValue({ data: null, error: { code: 'VRN01', message: '' } });
+    expect(await repo(missing).markNotificationRead('n9')).toMatchObject({
+      ok: false,
+      error: { kind: 'notificationNotFound' },
+    });
+    expect(await repo(ok(3)).countUnreadNotifications()).toEqual({ ok: true, data: 3 });
+    expect(await repo(ok(-1)).countUnreadNotifications()).toMatchObject({ ok: false });
+    expect(await repo(ok(4)).markAllNotificationsRead()).toEqual({ ok: true, data: 4 });
+    expect(await repo(ok(2)).countCompletedRides()).toEqual({ ok: true, data: 2 });
+  });
+
+  it('passes the history scope and cursor through', async () => {
+    const rides = ok([]);
+    await repo(rides).listMyRides('past', { beforeDeparture: 'd', beforeId: 'r9' });
+    expect(rides).toHaveBeenCalledWith('list_my_rides', {
+      p_scope: 'past',
+      p_limit: 20,
+      p_before_departure: 'd',
+      p_before_id: 'r9',
+    });
+    const payments = ok([]);
+    expect(await repo(payments).listPaymentHistory(null)).toEqual({
+      ok: true,
+      data: { items: [], nextCursor: null },
+    });
+    expect(payments).toHaveBeenCalledWith('list_my_payment_history', {
+      p_limit: 20,
+      p_before_departure: null,
+      p_before_id: null,
+    });
+  });
+});

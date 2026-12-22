@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect } from '@react-navigation/native';
-import { Fragment, useCallback } from 'react';
+import { Fragment, useCallback, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import {
@@ -17,6 +17,7 @@ import { useMyCommunities } from '../../features/communities/CommunitiesProvider
 import { myCommunitySubtitle } from '../../features/communities/communityCopy';
 import { firstNameOf, greetingFor } from '../../features/onboarding/greeting';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
+import { useRidesRepository } from '../../features/rides/RidesProvider';
 import type { MainTabScreenProps } from '../../navigation/types';
 import { colors, sizes, spacing } from '../../theme';
 
@@ -32,11 +33,21 @@ export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
   const name =
     state.status === 'ready' ? firstNameOf(state.snapshot.profile?.displayName ?? '') : '';
   const greeting = `${greetingFor(new Date())} 👋`;
+  const repository = useRidesRepository();
+  const [unread, setUnread] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
       void refresh();
-    }, [refresh]),
+      let active = true;
+      void repository.countUnreadNotifications().then((result) => {
+        // The badge is a hint only; without a count the bell still opens the inbox.
+        if (active) setUnread(result.ok ? result.data : 0);
+      });
+      return () => {
+        active = false;
+      };
+    }, [refresh, repository]),
   );
 
   const openCommunities = () => navigation.navigate('Communities');
@@ -53,9 +64,28 @@ export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
         />
       }
     >
-      <AppText variant="greeting" accessibilityRole="header" style={styles.greeting}>
-        {name ? `${greeting}\n${name}` : greeting}
-      </AppText>
+      <View style={styles.header}>
+        <AppText variant="greeting" accessibilityRole="header" style={styles.headerText}>
+          {name ? `${greeting}\n${name}` : greeting}
+        </AppText>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
+          onPress={() => navigation.navigate('Notifications')}
+          hitSlop={spacing.xl}
+          style={styles.bell}
+          testID="home-bell"
+        >
+          <Ionicons name="notifications-outline" size={22} color={colors.textPrimary} />
+          {unread > 0 ? (
+            <View style={styles.badge} testID="home-bell-badge">
+              <AppText variant="microStrong" color="onPrimary" maxFontSizeMultiplier={1.2}>
+                {unread > 9 ? '9+' : String(unread)}
+              </AppText>
+            </View>
+          ) : null}
+        </Pressable>
+      </View>
       <View style={styles.section}>
         <View style={styles.heading}>
           <AppText variant="section" accessibilityRole="header" style={styles.headingText}>
@@ -120,7 +150,21 @@ export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
 }
 
 const styles = StyleSheet.create({
-  greeting: { marginTop: spacing.md },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg, marginTop: spacing.md },
+  headerText: { flex: 1 },
+  bell: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  badge: {
+    position: 'absolute',
+    top: 4,
+    right: 2,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary,
+  },
   section: { gap: spacing.xxl },
   heading: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
   headingText: { flex: 1 },

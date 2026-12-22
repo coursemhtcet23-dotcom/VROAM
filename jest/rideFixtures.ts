@@ -2,6 +2,8 @@ import type { FareShare, FareSplit } from '../src/features/rides/fares';
 import type { MyJoinRequest, RideRequest } from '../src/features/rides/joinRequests';
 import type { LobbyMember, MyRideMembership } from '../src/features/rides/rideLifecycle';
 import type { FeedRide, RideDetail, RidesRepository } from '../src/features/rides/ridesRepository';
+import type { AppNotification } from '../src/features/rides/notifications';
+import type { HistoryRide, PaymentHistoryItem } from '../src/features/rides/rideHistory';
 import type {
   MyPayment,
   Settlement,
@@ -75,6 +77,19 @@ export const fakeRidesRepository = (
   disputePayment: jest.fn().mockResolvedValue({ ok: true, data: 'disputed' }),
   getSettlement: jest.fn().mockResolvedValue({ ok: true, data: settlement() }),
   completeRide: jest.fn().mockResolvedValue({ ok: true, data: 'completed' }),
+  listNotifications: jest
+    .fn()
+    .mockResolvedValue({ ok: true, data: { items: [], nextCursor: null } }),
+  countUnreadNotifications: jest.fn().mockResolvedValue({ ok: true, data: 0 }),
+  markNotificationRead: jest
+    .fn()
+    .mockResolvedValue({ ok: true, data: new Date('2026-12-22T10:00:00Z') }),
+  markAllNotificationsRead: jest.fn().mockResolvedValue({ ok: true, data: 0 }),
+  listMyRides: jest.fn().mockResolvedValue({ ok: true, data: { items: [], nextCursor: null } }),
+  listPaymentHistory: jest
+    .fn()
+    .mockResolvedValue({ ok: true, data: { items: [], nextCursor: null } }),
+  countCompletedRides: jest.fn().mockResolvedValue({ ok: true, data: 0 }),
   ...overrides,
 });
 
@@ -258,3 +273,54 @@ export const settlement = (
     ...overrides,
   };
 };
+
+export const appNotification = (overrides: Partial<AppNotification> = {}): AppNotification => ({
+  id: 'notification-1',
+  type: 'payment_due',
+  title: 'Amount due',
+  message:
+    'You owe Dhruv Shah ₹268.05 for the ride to NMIMS. Pay them directly, then report it in VROAM.',
+  rideId: 'ride-1',
+  readAt: null,
+  createdAt: new Date('2026-12-22T09:55:00Z'),
+  createdAtRaw: '2026-12-22T09:55:00.123456+00:00',
+  ...overrides,
+});
+
+export const historyRide = (overrides: Partial<HistoryRide> = {}): HistoryRide => ({
+  rideId: 'ride-1',
+  origin: 'Borivali West',
+  destination: 'NMIMS',
+  departure: new Date('2026-12-22T02:15:00Z'),
+  departureRaw: '2026-12-22T02:15:00+00:00',
+  status: 'awaiting_settlement',
+  role: 'rider',
+  seatStatus: 'active',
+  creatorName: 'Dhruv Shah',
+  seatsLimit: 4,
+  filledSeats: 3,
+  farePaise: 68400,
+  mySharePaise: 26805,
+  paymentStatus: 'unpaid',
+  owedPaise: null,
+  collectedPaise: null,
+  ...overrides,
+});
+
+export const paymentHistoryItem = (
+  overrides: Partial<PaymentHistoryItem> = {},
+): PaymentHistoryItem => ({
+  fareShareId: 'share-1',
+  rideId: 'ride-1',
+  origin: 'Borivali West',
+  destination: 'NMIMS',
+  departure: new Date('2026-12-22T02:15:00Z'),
+  departureRaw: '2026-12-22T02:15:00+00:00',
+  rideStatus: 'awaiting_settlement',
+  direction: 'you_owe',
+  counterpartyName: 'Dhruv Shah',
+  amountPaise: 26805,
+  status: 'unpaid',
+  method: null,
+  ...overrides,
+});

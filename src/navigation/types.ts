@@ -5,7 +5,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { SignInFailureReason } from '../features/auth/googleSignIn';
 
 /** Features reachable from the shell that later tasks will implement. */
-export type ComingSoonFeature = 'myRides' | 'paymentHistory' | 'savedPlaces' | 'settings';
+export type ComingSoonFeature = 'savedPlaces' | 'settings';
 
 /** Signed-out screens. */
 export type OnboardingStackParamList = {
@@ -99,6 +99,10 @@ export type RootStackParamList = {
   Settlement: { rideId: string };
   /** The creator reviews one rider's payment: confirm or mark not received (layout 14:81). */
   PaymentReview: { rideId: string; fareShareId: string };
+  /** The signed-in user's notification inbox, from the Home bell (2:26). */
+  Notifications: undefined;
+  /** Shares the user owes or is owed, from Profile → Payment History (2:82). */
+  PaymentHistory: undefined;
   ComingSoon: { feature: ComingSoonFeature };
 };
 

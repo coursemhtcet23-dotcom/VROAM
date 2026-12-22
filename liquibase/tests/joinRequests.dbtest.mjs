@@ -285,8 +285,11 @@ describe('join requests (changelog 007)', () => {
     });
 
     it('notifications are not readable by clients', async () => {
-      const rows = await as(ids.cara, (tx) => tx.query('SELECT id FROM public.notifications'));
-      assert.equal(rows.rows.length, 0);
+      // Changelog 011 revokes table privileges; the inbox reads through list_my_notifications.
+      assert.equal(
+        await sqlStateOf(as(ids.cara, (tx) => tx.query('SELECT id FROM public.notifications'))),
+        '42501',
+      );
     });
 
     it('only the requester can withdraw; only the creator can decide', async () => {
