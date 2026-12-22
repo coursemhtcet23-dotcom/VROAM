@@ -39,6 +39,12 @@
       "expo-web-browser",
       "@react-native-community/datetimepicker"
     ],
-    "scheme": "vroam"
+    "scheme": "vroam",
+    "extra": {
+      "eas": {
+        "projectId": "9238964a-7fa3-47a3-91c1-bb3262f76320"
+      }
+    },
+    "owner": "coursemhtcet23-dotcom"
   }
 }
