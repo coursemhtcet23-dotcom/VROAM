@@ -104,6 +104,8 @@ export type RootStackParamList = {
   Notifications: undefined;
   /** Shares the user owes or is owed, from Profile → Payment History (2:82). */
   PaymentHistory: undefined;
+  /** Profile → UPI ID (VROAM-15): add a UPI ID, or view and change the saved one. */
+  UpiId: undefined;
   /** Profile → Delete account (VROAM-14): delete your own account once nothing blocks it. */
   DeleteAccount: undefined;
   ComingSoon: { feature: ComingSoonFeature };
