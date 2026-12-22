@@ -18,6 +18,8 @@ import { createCommunitiesRepository } from './features/communities/communitiesR
 import { CommunitiesRepositoryProvider } from './features/communities/CommunitiesProvider';
 import { createOnboardingRepository } from './features/onboarding/onboardingRepository';
 import { OnboardingProvider } from './features/onboarding/OnboardingProvider';
+import { createPushRepository } from './features/push/pushRepository';
+import { PushProvider } from './features/push/PushProvider';
 import { createRidesRepository } from './features/rides/ridesRepository';
 import { RidesRepositoryProvider } from './features/rides/RidesProvider';
 import { getSupabaseClient } from './lib/supabase';
@@ -39,7 +41,7 @@ const navigationTheme: Theme = {
   },
 };
 
-/** Connects onboarding, community, ride and admin data to the current Supabase user. */
+/** Connects onboarding, community, ride, admin and push data to the current Supabase user. */
 function SessionScopedData({ children }: { children: ReactNode }) {
   const { state } = useAuth();
   const userId = state.status === 'signedIn' ? state.session.user.id : null;
@@ -53,6 +55,7 @@ function SessionScopedData({ children }: { children: ReactNode }) {
       communities: createCommunitiesRepository(client),
       rides: createRidesRepository(client),
       admin: createAdminRepository(client),
+      push: createPushRepository(client),
     };
   }, [signedIn]);
 
@@ -64,7 +67,12 @@ function SessionScopedData({ children }: { children: ReactNode }) {
       <CommunitiesRepositoryProvider repository={repositories?.communities ?? null}>
         <RidesRepositoryProvider repository={repositories?.rides ?? null}>
           <AdminRepositoryProvider repository={repositories?.admin ?? null}>
-            {children}
+            <PushProvider
+              repository={repositories?.push ?? null}
+              userId={repositories ? userId : null}
+            >
+              {children}
+            </PushProvider>
           </AdminRepositoryProvider>
         </RidesRepositoryProvider>
       </CommunitiesRepositoryProvider>

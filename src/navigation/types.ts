@@ -106,6 +106,8 @@ export type RootStackParamList = {
   PaymentHistory: undefined;
   /** Profile → UPI ID (VROAM-15): add a UPI ID, or view and change the saved one. */
   UpiId: undefined;
+  /** Profile → Push notifications (VROAM-16): turn push on or off for this phone. */
+  PushNotifications: undefined;
   /** Profile → Delete account (VROAM-14): delete your own account once nothing blocks it. */
   DeleteAccount: undefined;
   ComingSoon: { feature: ComingSoonFeature };

@@ -16,3 +16,20 @@ jest.mock('@react-native-community/datetimepicker', () => ({
   default: () => null,
   DateTimePickerAndroid: { open: jest.fn(), dismiss: jest.fn() },
 }));
+
+// expo-notifications needs the native module; push code is tested through its own mocks of
+// src/features/push/pushDevice. Android-only features stay off under the default iOS preset.
+jest.mock('expo-notifications', () => ({
+  AndroidImportance: { HIGH: 6 },
+  DEFAULT_ACTION_IDENTIFIER: 'expo.modules.notifications.actions.DEFAULT',
+  setNotificationChannelAsync: jest.fn().mockResolvedValue(null),
+  getPermissionsAsync: jest.fn().mockResolvedValue({ granted: false, canAskAgain: true }),
+  requestPermissionsAsync: jest.fn().mockResolvedValue({ granted: false, canAskAgain: true }),
+  getExpoPushTokenAsync: jest.fn().mockRejectedValue(new Error('No push in tests')),
+  setNotificationHandler: jest.fn(),
+  addPushTokenListener: jest.fn(() => ({ remove: jest.fn() })),
+  addNotificationReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
+  addNotificationResponseReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
+  getLastNotificationResponseAsync: jest.fn().mockResolvedValue(null),
+  clearLastNotificationResponseAsync: jest.fn().mockResolvedValue(undefined),
+}));

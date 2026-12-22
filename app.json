@@ -11,7 +11,7 @@
     },
     "android": {
       "package": "com.vroam.app",
-      "permissions": [],
+      "permissions": ["android.permission.POST_NOTIFICATIONS"],
       "adaptiveIcon": {
         "backgroundColor": "#352C94",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -36,6 +36,14 @@
       ],
       "expo-asset",
       "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#352C94",
+          "defaultChannel": "ride-updates"
+        }
+      ],
       "expo-web-browser",
       "@react-native-community/datetimepicker"
     ],

@@ -21,6 +21,7 @@ import {
 import type { RideError } from '../../features/rides/ridesRepository';
 import { useRidesRepository } from '../../features/rides/RidesProvider';
 import { usePagedList } from '../../features/rides/usePagedList';
+import { openNotificationTarget } from '../../navigation/openNotificationTarget';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { colors, radius, spacing } from '../../theme';
 
@@ -28,7 +29,8 @@ import { colors, radius, spacing } from '../../theme';
  * In-app notification inbox (Task 10), opened from the Home bell (Figma 2:26). Shows only the
  * signed-in user's notifications, newest first. Opening one marks it read and goes to the
  * ride screen it is about; that screen checks access again, so a link to a ride the user can
- * no longer see shows its "not available" state. No push delivery.
+ * no longer see shows its "not available" state. The same notifications also arrive as
+ * Android push notifications (VROAM-16), which open the same screens.
  */
 export function NotificationsScreen({ navigation }: RootStackScreenProps<'Notifications'>) {
   const repository = useRidesRepository();
@@ -57,35 +59,7 @@ export function NotificationsScreen({ navigation }: RootStackScreenProps<'Notifi
       }
     }
     const target = notificationTarget(notification);
-    if (!target) return;
-    if (target.screen === 'Communities') {
-      navigation.navigate('Communities');
-      return;
-    }
-    const params = { rideId: target.rideId };
-    switch (target.screen) {
-      case 'RideRequests':
-        navigation.navigate('RideRequests', params);
-        return;
-      case 'JoinRequest':
-        navigation.navigate('JoinRequest', params);
-        return;
-      case 'RideLobby':
-        navigation.navigate('RideLobby', params);
-        return;
-      case 'FareSplit':
-        navigation.navigate('FareSplit', params);
-        return;
-      case 'RidePayment':
-        navigation.navigate('RidePayment', params);
-        return;
-      case 'Settlement':
-        navigation.navigate('Settlement', params);
-        return;
-      case 'RideDetail':
-        navigation.navigate('RideDetail', params);
-        return;
-    }
+    if (target) openNotificationTarget(navigation, target);
   };
 
   const markAll = async () => {

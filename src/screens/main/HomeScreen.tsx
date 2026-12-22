@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect } from '@react-navigation/native';
-import { Fragment, useCallback, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import {
@@ -17,15 +17,18 @@ import { useMyCommunities } from '../../features/communities/CommunitiesProvider
 import { myCommunitySubtitle } from '../../features/communities/communityCopy';
 import { firstNameOf, greetingFor } from '../../features/onboarding/greeting';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
+import { usePush } from '../../features/push/PushProvider';
 import { useRidesRepository } from '../../features/rides/RidesProvider';
 import type { MainTabScreenProps } from '../../navigation/types';
 import { colors, sizes, spacing } from '../../theme';
+import { PushPromptCard } from './PushPromptCard';
 
 /**
  * Home (Figma 2:26). The greeting uses the signed-in user's profile; "My Communities" lists
  * the user's active memberships (with exact member counts) and pending requests from the
  * database, refreshed whenever Home comes into focus. An active community opens its ride
- * feed (2:30); a pending request has no feed yet.
+ * feed (2:30); a pending request has no feed yet. The bell count also refreshes when a push
+ * arrives while the app is open (VROAM-16), and a one-time card offers push notifications.
  */
 export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
   const { state } = useOnboarding();
@@ -35,20 +38,31 @@ export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
   const greeting = `${greetingFor(new Date())} 👋`;
   const repository = useRidesRepository();
   const [unread, setUnread] = useState(0);
+  const { inboxVersion } = usePush();
+
+  const loadUnread = useCallback(() => {
+    let active = true;
+    void repository.countUnreadNotifications().then((result) => {
+      // The badge is a hint only; without a count the bell still opens the inbox.
+      if (active) setUnread(result.ok ? result.data : 0);
+    });
+    return () => {
+      active = false;
+    };
+  }, [repository]);
 
   useFocusEffect(
     useCallback(() => {
       void refresh();
-      let active = true;
-      void repository.countUnreadNotifications().then((result) => {
-        // The badge is a hint only; without a count the bell still opens the inbox.
-        if (active) setUnread(result.ok ? result.data : 0);
-      });
-      return () => {
-        active = false;
-      };
-    }, [refresh, repository]),
+      return loadUnread();
+    }, [refresh, loadUnread]),
   );
+
+  // A push arrived or was opened: refresh the bell without interrupting.
+  useEffect(() => {
+    if (inboxVersion === 0) return undefined;
+    return loadUnread();
+  }, [inboxVersion, loadUnread]);
 
   const openCommunities = () => navigation.navigate('Communities');
 
@@ -86,6 +100,7 @@ export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
           ) : null}
         </Pressable>
       </View>
+      <PushPromptCard />
       <View style={styles.section}>
         <View style={styles.heading}>
           <AppText variant="section" accessibilityRole="header" style={styles.headingText}>

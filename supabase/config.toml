@@ -1,0 +1,5 @@
+# Supabase CLI settings used when deploying Edge Functions (VROAM-16).
+# push-dispatch is called by the database with a secret key, not a user JWT, so the
+# platform JWT check is off; the function checks the "push_dispatch" secret key itself.
+[functions.push-dispatch]
+verify_jwt = false

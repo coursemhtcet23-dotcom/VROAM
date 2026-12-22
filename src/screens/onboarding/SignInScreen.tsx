@@ -8,6 +8,7 @@ import { useAuth } from '../../features/auth/AuthProvider';
 import type { SignInFailureReason } from '../../features/auth/googleSignIn';
 import { useGoogleSignInAction } from '../../features/auth/useGoogleSignInAction';
 import { openPrivacyPolicy } from '../../features/legal/openPrivacyPolicy';
+import { usePush } from '../../features/push/PushProvider';
 import type { OnboardingScreenProps } from '../../navigation/types';
 import { colors, spacing } from '../../theme';
 
@@ -24,6 +25,8 @@ export function SignInScreen({ navigation }: OnboardingScreenProps<'SignIn'>) {
   );
   const { start, busy, cancelled } = useGoogleSignInAction(onFailed);
   const notice = state.status === 'signedOut' ? state.notice : undefined;
+  // A tapped push opens after sign-in (VROAM-16).
+  const { pendingTap } = usePush();
   const [policyError, setPolicyError] = useState(false);
 
   return (
@@ -35,6 +38,14 @@ export function SignInScreen({ navigation }: OnboardingScreenProps<'SignIn'>) {
         Sign in with Google to get started. You’ll add your phone number and profile details next.
       </AppText>
       {notice ? <InfoPanel title="Signed out" message={notice} live /> : null}
+      {pendingTap ? (
+        <InfoPanel
+          testID="sign-in-push-pending"
+          title="Sign in to see this update"
+          message="Sign in to the account the notification was sent to, and we’ll open it for you."
+          live
+        />
+      ) : null}
       <Button
         label="Continue with Google"
         leading={<Ionicons name="logo-google" size={16} color={colors.textOnPrimary} />}

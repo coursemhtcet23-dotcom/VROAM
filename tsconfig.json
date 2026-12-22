@@ -5,5 +5,6 @@
     "noUncheckedIndexedAccess": true,
     "types": ["jest"]
   },
-  "include": ["**/*.ts", "**/*.tsx"]
+  "include": ["**/*.ts", "**/*.tsx"],
+  "exclude": ["node_modules", "supabase/functions/*/index.ts"]
 }
