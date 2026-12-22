@@ -26,10 +26,11 @@ import { sizes, spacing } from '../../theme';
 const menu: readonly {
   label: string;
   icon: IconName;
-  target: ComingSoonFeature | 'communities' | 'rides' | 'payments';
+  target: ComingSoonFeature | 'communities' | 'rides' | 'payments' | 'upi';
 }[] = [
   { label: 'My Rides', icon: 'person-outline', target: 'rides' },
   { label: 'Payment History', icon: 'wallet-outline', target: 'payments' },
+  { label: 'UPI ID', icon: 'card-outline', target: 'upi' },
   { label: 'Saved Places', icon: 'location-outline', target: 'savedPlaces' },
   { label: 'My Communities', icon: 'chatbubble-outline', target: 'communities' },
   { label: 'Settings', icon: 'settings-outline', target: 'settings' },
@@ -79,6 +80,9 @@ export function ProfileScreen({ navigation }: MainTabScreenProps<'Profile'>) {
         return;
       case 'payments':
         navigation.navigate('PaymentHistory');
+        return;
+      case 'upi':
+        navigation.navigate('UpiId');
         return;
       default:
         navigation.navigate('ComingSoon', { feature: target });

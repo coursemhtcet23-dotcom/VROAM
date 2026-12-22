@@ -609,6 +609,72 @@ describe('settlement (changelog 010)', () => {
       assert.deepEqual([s.fare_entered, s.can_complete, s.payments], [false, false, []]);
     });
   });
+
+  // VROAM-15: the UPI ID can be changed from Profile after setup, through the same function.
+  describe('changing a UPI ID after setup (VROAM-15)', () => {
+    const original = 'cara.shah@oksbi';
+    const setUpi = (userId, value) => h.call(userId, 'SELECT public.set_my_upi_id($1)', [value]);
+    const upiOf = async (userId) =>
+      (await db.query('SELECT upi_id, upi_verified_at FROM public.user_private_details WHERE user_id = $1', [userId]))
+        .rows[0];
+
+    it('a new UPI ID is used the next time an unpaid rider opens UPI; past payments are unchanged', async () => {
+      try {
+        const ride = await h.settlingRide();
+        assert.equal((await h.startUpi(ids.alice, ride)).payee_upi_id, original);
+        await h.report(ids.alice, ride, 'upi');
+        await h.confirm(ids.cara, (await h.paymentOf(ride, ids.alice)).id);
+        const paidBefore = await h.paymentOf(ride, ids.alice);
+        const eventsBefore = await h.events(paidBefore.id);
+
+        await setUpi(ids.cara, 'cara.new@examplebank');
+        assert.deepEqual(await upiOf(ids.cara), { upi_id: 'cara.new@examplebank', upi_verified_at: null });
+
+        // Bob still owes his share: his next handoff carries the new ID.
+        assert.equal((await h.startUpi(ids.bob, ride)).payee_upi_id, 'cara.new@examplebank');
+        // Alice's confirmed payment and its history are untouched; payments never store a UPI ID.
+        assert.deepEqual(await h.paymentOf(ride, ids.alice), paidBefore);
+        assert.deepEqual(await h.events(paidBefore.id), eventsBefore);
+        const upiColumns = await db.query(
+          `SELECT table_name, column_name FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name IN ('payments', 'payment_events', 'fare_shares')
+             AND column_name ILIKE '%upi%'`,
+        );
+        assert.deepEqual(upiColumns.rows, []);
+      } finally {
+        await setUpi(ids.cara, original);
+      }
+    });
+
+    it('another user can’t read or change someone’s UPI ID, even with direct calls', async () => {
+      // Direct reads and writes of the creator's row are filtered or refused by RLS.
+      const read = await h.call(ids.alice, `SELECT upi_id FROM public.user_private_details WHERE user_id = '${ids.cara}'`);
+      assert.equal(read.rows.length, 0);
+      const update = await h.call(
+        ids.alice,
+        `UPDATE public.user_private_details SET upi_id = 'alice.took@ybl' WHERE user_id = '${ids.cara}'`,
+      );
+      assert.equal(update.rowCount, 0);
+      assert.equal(
+        await sqlStateOf(
+          h.call(ids.dave, `INSERT INTO public.user_private_details (user_id, upi_id) VALUES ('${ids.cara}', 'dave.took@ybl')`),
+        ),
+        '42501',
+      );
+      assert.equal(
+        await sqlStateOf(
+          h.call(ids.dave, `INSERT INTO public.user_private_details (user_id, upi_id) VALUES ('${ids.nina}', 'dave.took@ybl')`),
+        ),
+        '42501',
+      );
+      // set_my_upi_id only ever writes the caller's own row.
+      await setUpi(ids.alice, 'alice.new@examplebank');
+      assert.equal((await upiOf(ids.alice)).upi_id, 'alice.new@examplebank');
+      assert.deepEqual(await upiOf(ids.cara), { upi_id: original, upi_verified_at: null });
+      assert.equal(await upiOf(ids.nina), undefined);
+      await setUpi(ids.alice, 'alice@okicici');
+    });
+  });
 });
 
 describe('legacy malformed UPI ID (changelog 010)', () => {

@@ -292,7 +292,13 @@ describe('RootNavigator', () => {
     );
 
     expect(await screen.findByTestId('payment-setup-screen')).toBeOnTheScreen();
-    expect(screen.getByLabelText('UPI ID (optional)').props.value).toBe('saved.name@okaxis');
+    expect(screen.getByTestId('upi-name-input').props.value).toBe('saved.name');
+    expect(
+      screen.getByRole('button', { name: 'UPI handle, part after @: @okaxis' }),
+    ).toBeOnTheScreen();
+    expect(screen.getByTestId('upi-id-preview')).toHaveTextContent('saved.name@okaxis', {
+      exact: false,
+    });
   });
 
   it('uses the saved profile name rather than the Google name for an existing user', async () => {
@@ -2621,5 +2627,281 @@ describe('account deletion and privacy (VROAM-14)', () => {
     await user.press(await screen.findByRole('button', { name: 'Admin tools' }));
     expect(await screen.findByRole('button', { name: 'Audit log' })).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Deletion requests' })).not.toBeOnTheScreen();
+  });
+});
+
+describe('UPI ID input, setup and Profile (VROAM-15)', () => {
+  // Example values only; none is a real person's UPI ID.
+  const inSetup = (upiId: string | null = null) =>
+    renderWith(
+      { status: 'signedIn', session },
+      ready({
+        profile: { ...completedProfile.profile!, onboardingCompletedAt: null },
+        privateDetails: { phone: null, upiId },
+      }),
+    );
+  const openProfileUpi = async (upiId: string | null) => {
+    const user = userEvent.setup();
+    const rendered = await renderWith(
+      { status: 'signedIn', session },
+      ready({ ...completedProfile, privateDetails: { phone: null, upiId } }),
+    );
+    await user.press(await screen.findByRole('tab', { name: 'Profile' }));
+    await user.press(await screen.findByRole('button', { name: 'UPI ID' }));
+    expect(await screen.findByTestId('upi-id-screen')).toBeOnTheScreen();
+    return { user, ...rendered };
+  };
+  const nameInput = () => screen.getByTestId('upi-name-input');
+  const handleButton = () => screen.getByTestId('upi-handle-button');
+  const search = () => screen.getByLabelText('Search by handle, app or bank');
+  const preview = () => screen.getByTestId('upi-id-preview');
+
+  it('saves a listed handle found by app name in setup', async () => {
+    const user = userEvent.setup();
+    const { onboardingValue } = await inSetup();
+    await screen.findByTestId('payment-setup-screen');
+
+    await user.type(nameInput(), 'test.name');
+    await user.press(handleButton());
+    expect(screen.getByTestId('upi-handle-picker')).toBeOnTheScreen();
+    // Popular apps come first.
+    expect(screen.getByText('Popular apps')).toBeOnTheScreen();
+    await user.type(search(), 'PhonePe');
+    expect(screen.getByTestId('upi-handle-ybl')).toBeOnTheScreen();
+    expect(screen.queryByTestId('upi-handle-oksbi')).toBeNull();
+    expect(screen.getByTestId('upi-handle-other')).toBeOnTheScreen();
+    await user.press(screen.getByTestId('upi-handle-ybl'));
+
+    expect(
+      screen.getByRole('button', { name: 'UPI handle, part after @: @ybl' }),
+    ).toBeOnTheScreen();
+    expect(preview()).toHaveTextContent('test.name@ybl', { exact: false });
+    await user.press(screen.getByRole('button', { name: 'Continue' }));
+    expect(onboardingValue.saveUpiId).toHaveBeenCalledWith('test.name@ybl');
+    expect(await screen.findByTestId('community-selection-screen')).toBeOnTheScreen();
+  });
+
+  it('offers Other when a search matches nothing and saves the unlisted handle', async () => {
+    const user = userEvent.setup();
+    const { onboardingValue } = await inSetup();
+    await screen.findByTestId('payment-setup-screen');
+
+    await user.type(nameInput(), 'test.name');
+    await user.press(handleButton());
+    await user.type(search(), 'examplebank');
+    expect(screen.getByTestId('upi-handle-no-match')).toBeOnTheScreen();
+    await user.press(screen.getByTestId('upi-handle-other'));
+
+    expect(screen.getByLabelText('Your handle (the part after @)').props.value).toBe('examplebank');
+    expect(screen.getByText(/Check the spelling/)).toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: 'Continue' }));
+    expect(onboardingValue.saveUpiId).toHaveBeenCalledWith('test.name@examplebank');
+  });
+
+  it('searches by handle and by bank name', async () => {
+    const user = userEvent.setup();
+    await inSetup();
+    await screen.findByTestId('payment-setup-screen');
+    await user.press(handleButton());
+
+    await user.type(search(), '@okic');
+    expect(screen.getByTestId('upi-handle-okicici')).toBeOnTheScreen();
+    expect(screen.queryByTestId('upi-handle-ybl')).toBeNull();
+
+    await user.clear(search());
+    await user.type(search(), 'Punjab');
+    expect(screen.getByTestId('upi-handle-pnb')).toBeOnTheScreen();
+    expect(screen.getByTestId('upi-handle-other')).toBeOnTheScreen();
+  });
+
+  it('drops a leading @ under Other and selects a handle that is already listed', async () => {
+    const user = userEvent.setup();
+    const { onboardingValue } = await inSetup();
+    await screen.findByTestId('payment-setup-screen');
+
+    await user.type(nameInput(), 'test.name');
+    await user.press(handleButton());
+    await user.press(screen.getByTestId('upi-handle-other'));
+    await user.type(screen.getByLabelText('Your handle (the part after @)'), '@OkIcici');
+    await user.press(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(onboardingValue.saveUpiId).toHaveBeenCalledWith('test.name@okicici');
+  });
+
+  it('splits a pasted full UPI ID with a listed or an unlisted handle', async () => {
+    const user = userEvent.setup();
+    await inSetup();
+    await screen.findByTestId('payment-setup-screen');
+
+    await user.paste(nameInput(), 'test.name@oksbi');
+    expect(nameInput().props.value).toBe('test.name');
+    expect(
+      screen.getByRole('button', { name: 'UPI handle, part after @: @oksbi' }),
+    ).toBeOnTheScreen();
+
+    await user.clear(nameInput());
+    await user.paste(nameInput(), 'other.name@examplebank');
+    expect(nameInput().props.value).toBe('other.name');
+    expect(
+      screen.getByRole('button', { name: 'UPI handle, part after @: Other' }),
+    ).toBeOnTheScreen();
+    expect(screen.getByLabelText('Your handle (the part after @)').props.value).toBe('examplebank');
+    expect(preview()).toHaveTextContent('other.name@examplebank', { exact: false });
+  });
+
+  it('requires both parts and rejects invalid input without saving', async () => {
+    const user = userEvent.setup();
+    const { onboardingValue } = await inSetup();
+    await screen.findByTestId('payment-setup-screen');
+    const cont = () => screen.getByRole('button', { name: 'Continue' });
+
+    await user.type(nameInput(), 'test.name');
+    await user.press(cont());
+    expect(screen.getByText('Choose the part after @.')).toBeOnTheScreen();
+
+    await user.clear(nameInput());
+    await user.press(handleButton());
+    await user.press(screen.getByTestId('upi-handle-oksbi'));
+    await user.press(cont());
+    expect(screen.getByText('Enter the part before @.')).toBeOnTheScreen();
+
+    await user.type(nameInput(), 'test name');
+    await user.press(cont());
+    expect(
+      screen.getByText(/Use only letters, numbers, dots, hyphens and underscores/),
+    ).toBeOnTheScreen();
+
+    await user.clear(nameInput());
+    await user.paste(nameInput(), 'test@upi@bank');
+    await user.press(cont());
+    expect(screen.getByText('A UPI ID has only one @. Check the part after @.')).toBeOnTheScreen();
+
+    await user.clear(screen.getByLabelText('Your handle (the part after @)'));
+    await user.press(cont());
+    expect(screen.getByText('Enter the part after @.')).toBeOnTheScreen();
+
+    expect(onboardingValue.saveUpiId).not.toHaveBeenCalled();
+    expect(screen.getByTestId('payment-setup-screen')).toBeOnTheScreen();
+  });
+
+  it('keeps skipping optional and says a UPI ID can be added later in Profile', async () => {
+    const user = userEvent.setup();
+    const { onboardingValue } = await inSetup();
+    await screen.findByTestId('payment-setup-screen');
+    expect(screen.getByText(/add or change your UPI ID later in Profile/)).toBeOnTheScreen();
+
+    await user.press(screen.getByRole('button', { name: 'Skip for now' }));
+    expect(await screen.findByTestId('community-selection-screen')).toBeOnTheScreen();
+    expect(onboardingValue.saveUpiId).not.toHaveBeenCalled();
+  });
+
+  it('keeps what was typed in setup when saving fails, and saves on retry', async () => {
+    const user = userEvent.setup();
+    const { onboardingValue } = await inSetup();
+    await screen.findByTestId('payment-setup-screen');
+    jest.mocked(onboardingValue.saveUpiId).mockResolvedValueOnce({
+      ok: false,
+      error: { kind: 'offline', message: 'You seem to be offline.' },
+    });
+
+    await user.paste(nameInput(), 'test.name@ybl');
+    await user.press(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('Couldn’t save your UPI ID')).toBeOnTheScreen();
+    expect(nameInput().props.value).toBe('test.name');
+    expect(screen.getByTestId('payment-setup-screen')).toBeOnTheScreen();
+
+    await user.press(screen.getByRole('button', { name: 'Continue' }));
+    expect(onboardingValue.saveUpiId).toHaveBeenLastCalledWith('test.name@ybl');
+    expect(await screen.findByTestId('community-selection-screen')).toBeOnTheScreen();
+  });
+
+  it('adds a UPI ID from Profile after skipping setup, showing success only once saved', async () => {
+    const { user, onboardingValue } = await openProfileUpi(null);
+    expect(screen.getByTestId('upi-current-value')).toHaveTextContent('None yet');
+    expect(screen.queryByText(/verified/i)).toBeNull();
+
+    let resolveSave: (value: { ok: true; data: null }) => void = () => undefined;
+    jest
+      .mocked(onboardingValue.saveUpiId)
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveSave = resolve)));
+    await user.type(nameInput(), 'test.name');
+    await user.press(handleButton());
+    await user.press(screen.getByTestId('upi-handle-other'));
+    await user.type(screen.getByLabelText('Your handle (the part after @)'), 'examplebank');
+    await user.press(screen.getByRole('button', { name: 'Save UPI ID' }));
+
+    expect(onboardingValue.saveUpiId).toHaveBeenCalledWith('test.name@examplebank');
+    expect(screen.queryByTestId('upi-saved')).toBeNull();
+    resolveSave({ ok: true, data: null });
+    expect(await screen.findByTestId('upi-saved')).toHaveTextContent(
+      /next time they open a UPI payment/,
+    );
+    expect(screen.getByTestId('upi-current-value')).toHaveTextContent('test.name@examplebank');
+  });
+
+  it('shows a saved unlisted handle under Other and updates it to a listed one', async () => {
+    const { user, onboardingValue } = await openProfileUpi('saved.name@examplebank');
+    expect(screen.getByTestId('upi-current-value')).toHaveTextContent('saved.name@examplebank');
+    expect(nameInput().props.value).toBe('saved.name');
+    expect(
+      screen.getByRole('button', { name: 'UPI handle, part after @: Other' }),
+    ).toBeOnTheScreen();
+    expect(screen.getByLabelText('Your handle (the part after @)').props.value).toBe('examplebank');
+    expect(
+      screen.getByText(/Payments that are already made or reported don’t change/),
+    ).toBeOnTheScreen();
+
+    await user.press(handleButton());
+    await user.type(search(), 'State Bank');
+    await user.press(screen.getByTestId('upi-handle-oksbi'));
+    await user.press(screen.getByRole('button', { name: 'Save UPI ID' }));
+
+    expect(onboardingValue.saveUpiId).toHaveBeenCalledWith('saved.name@oksbi');
+    expect(await screen.findByTestId('upi-saved')).toBeOnTheScreen();
+    expect(screen.getByTestId('upi-current-value')).toHaveTextContent('saved.name@oksbi');
+  });
+
+  it('saves nothing when the saved UPI ID is left as it is, or the screen is left', async () => {
+    const { user, onboardingValue } = await openProfileUpi('Saved.Name@OKAXIS');
+    // Shown exactly as saved, under Other, because the list only has lower-case @okaxis.
+    expect(screen.getByLabelText('Your handle (the part after @)').props.value).toBe('OKAXIS');
+    await user.press(screen.getByRole('button', { name: 'Save UPI ID' }));
+    expect(await screen.findByText('This is already your saved UPI ID.')).toBeOnTheScreen();
+
+    await user.clear(nameInput());
+    await user.type(nameInput(), 'changed.name');
+    await user.press(screen.getByRole('button', { name: 'Go back' }));
+    expect(await screen.findByTestId('profile-screen')).toBeOnTheScreen();
+    expect(onboardingValue.saveUpiId).not.toHaveBeenCalled();
+  });
+
+  it('does not remove a UPI ID from Profile when the input is emptied', async () => {
+    const { user, onboardingValue } = await openProfileUpi('saved.name@ybl');
+    await user.clear(nameInput());
+    await user.press(screen.getByRole('button', { name: 'Save UPI ID' }));
+    expect(screen.getByText('Enter the part before @.')).toBeOnTheScreen();
+    expect(onboardingValue.saveUpiId).not.toHaveBeenCalled();
+  });
+
+  it('keeps what was typed in Profile when saving fails, and saves on retry', async () => {
+    const { user, onboardingValue } = await openProfileUpi('saved.name@ybl');
+    jest.mocked(onboardingValue.saveUpiId).mockResolvedValueOnce({
+      ok: false,
+      error: { kind: 'offline', message: 'You seem to be offline.' },
+    });
+
+    await user.clear(nameInput());
+    await user.type(nameInput(), 'new.name');
+    await user.press(screen.getByRole('button', { name: 'Save UPI ID' }));
+    expect(await screen.findByTestId('upi-save-failed')).toHaveTextContent(
+      /Your saved UPI ID hasn’t changed/,
+    );
+    expect(screen.queryByTestId('upi-saved')).toBeNull();
+    expect(nameInput().props.value).toBe('new.name');
+    expect(screen.getByTestId('upi-current-value')).toHaveTextContent('saved.name@ybl');
+
+    await user.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(onboardingValue.saveUpiId).toHaveBeenLastCalledWith('new.name@ybl');
+    expect(await screen.findByTestId('upi-saved')).toBeOnTheScreen();
   });
 });

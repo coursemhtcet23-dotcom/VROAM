@@ -25,6 +25,7 @@ import { NotificationsScreen } from '../screens/rides/NotificationsScreen';
 import { PayShareScreen } from '../screens/rides/PayShareScreen';
 import { PaymentHistoryScreen } from '../screens/rides/PaymentHistoryScreen';
 import { DeleteAccountScreen } from '../screens/main/DeleteAccountScreen';
+import { UpiIdScreen } from '../screens/main/UpiIdScreen';
 import { PaymentReviewScreen } from '../screens/rides/PaymentReviewScreen';
 import { RidePaymentScreen } from '../screens/rides/RidePaymentScreen';
 import { SettlementScreen } from '../screens/rides/SettlementScreen';
@@ -130,6 +131,7 @@ export function RootNavigator() {
           <Root.Screen name="CancelRide" component={CancelRideScreen} />
           <Root.Screen name="Notifications" component={NotificationsScreen} />
           <Root.Screen name="PaymentHistory" component={PaymentHistoryScreen} />
+          <Root.Screen name="UpiId" component={UpiIdScreen} />
           <Root.Screen name="Admin" component={AdminHomeScreen} />
           <Root.Screen name="AdminMembershipRequests" component={MembershipRequestsScreen} />
           <Root.Screen name="AdminReports" component={ReportsScreen} />
