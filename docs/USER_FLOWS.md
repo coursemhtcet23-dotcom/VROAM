@@ -178,6 +178,8 @@ The creator can end the ride once the designed settlement conditions are met. De
 
 The profile screen shows account summary and navigation to rides, payment history, saved places, communities, and settings. Ratings appear in a frame explicitly marked **Future scope** and unavailable in the MVP. Keep the rating UI out of MVP acceptance criteria unless that scope changes.
 
+**Implemented (Task 10):** the Home bell opens the in-app notification inbox (unread badge, mark read, mark all read, links to the ride screen each one is about). The Rides tab and Profile → My Rides list the user’s active and past rides; Profile → Payment History lists shares owed and owed to the user; Profile shows the completed-ride count. Saved Places and Settings remain placeholders. See decision log #15.
+
 | Screen | Figma frame |
 | --- | --- |
 | Profile | [Open profile](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-82) |

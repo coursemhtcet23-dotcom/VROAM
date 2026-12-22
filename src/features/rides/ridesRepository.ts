@@ -36,6 +36,22 @@ import {
   type Settlement,
   type UpiHandoff,
 } from './settlement';
+import {
+  NOTIFICATION_PAGE_SIZE,
+  parseNotification,
+  type NotificationCursor,
+  type NotificationPage,
+} from './notifications';
+import {
+  HISTORY_PAGE_SIZE,
+  parseHistoryRide,
+  parsePaymentHistoryItem,
+  type HistoryCursor,
+  type HistoryPage,
+  type HistoryRide,
+  type HistoryScope,
+  type PaymentHistoryItem,
+} from './rideHistory';
 
 export type RideStatus =
   'open' | 'locked' | 'in_progress' | 'awaiting_settlement' | 'completed' | 'cancelled';
@@ -151,6 +167,7 @@ export type RideErrorKind =
   | 'paymentsOutstanding'
   | 'paymentMismatch'
   | 'paymentHistory'
+  | 'notificationNotFound'
   | 'offline'
   | 'sessionExpired'
   | 'profileMissing'
@@ -209,6 +226,7 @@ const messages: Record<RideErrorKind, string> = {
   paymentsOutstanding: 'Confirm every rider’s payment before ending the ride.',
   paymentMismatch: 'This payment doesn’t match the ride’s rider and creator.',
   paymentHistory: 'Payment history can’t be changed.',
+  notificationNotFound: 'This notification is no longer available.',
   offline: 'You seem to be offline. Check your connection and try again.',
   sessionExpired: 'Your session has expired. Please sign in again.',
   profileMissing: 'Finish setting up your profile before posting a ride.',
@@ -218,7 +236,7 @@ const messages: Record<RideErrorKind, string> = {
 
 /**
  * Error codes raised by changelogs 005 (creation), 006 (discovery), 007 (join requests),
- * 008 (lifecycle), 009 (fares) and 010 (settlement).
+ * 008 (lifecycle), 009 (fares), 010 (settlement) and 011 (notifications and history).
  */
 const rideCodes: Record<string, RideErrorKind> = {
   VRR01: 'route',
@@ -259,6 +277,7 @@ const rideCodes: Record<string, RideErrorKind> = {
   VRP06: 'paymentsOutstanding',
   VRP07: 'paymentMismatch',
   VRP08: 'paymentHistory',
+  VRN01: 'notificationNotFound',
 };
 
 /** Exported for tests. */
@@ -280,6 +299,21 @@ const fail = <T>(error: Pick<PostgrestError, 'code' | 'message'>): RideResult<T>
   ok: false,
   error: toRideError(error),
 });
+
+/** Parses every row, or returns null if the response isn't a list or any row is malformed. */
+function parseRows<T>(data: unknown, parse: (row: unknown) => T | null): T[] | null {
+  if (!Array.isArray(data)) return null;
+  const items: T[] = [];
+  for (const row of data) {
+    const item = parse(row);
+    if (!item) return null;
+    items.push(item);
+  }
+  return items;
+}
+
+const isCount = (data: unknown): data is number =>
+  typeof data === 'number' && Number.isSafeInteger(data) && data >= 0;
 
 const unexpected = <T>(): RideResult<T> => ({
   ok: false,
@@ -496,6 +530,23 @@ export interface RidesRepository {
   getSettlement(rideId: string): Promise<RideResult<Settlement>>;
   /** Creator only: ends the ride once every rider payment is creator-confirmed. */
   completeRide(rideId: string): Promise<RideResult<'completed'>>;
+  /** The caller's own notifications, newest first. */
+  listNotifications(cursor: NotificationCursor | null): Promise<RideResult<NotificationPage>>;
+  countUnreadNotifications(): Promise<RideResult<number>>;
+  /** Marks one of the caller's notifications read; repeating keeps the first read time. */
+  markNotificationRead(notificationId: string): Promise<RideResult<Date>>;
+  /** Marks every unread notification read; returns how many changed. */
+  markAllNotificationsRead(): Promise<RideResult<number>>;
+  /** Rides the caller created or had a seat on: still under way ('active') or not ('past'). */
+  listMyRides(
+    scope: HistoryScope,
+    cursor: HistoryCursor | null,
+  ): Promise<RideResult<HistoryPage<HistoryRide>>>;
+  /** Fare shares the caller owes or is owed as creator, with their payment status. */
+  listPaymentHistory(
+    cursor: HistoryCursor | null,
+  ): Promise<RideResult<HistoryPage<PaymentHistoryItem>>>;
+  countCompletedRides(): Promise<RideResult<number>>;
 }
 
 /**
@@ -753,6 +804,100 @@ export function createRidesRepository(client: SupabaseClient): RidesRepository {
       const { data, error } = await client.rpc('complete_ride', { p_ride_id: rideId });
       if (error) return fail(error);
       return data === 'completed' ? { ok: true, data } : unexpected();
+    },
+
+    async listNotifications(cursor) {
+      const { data, error } = await client.rpc('list_my_notifications', {
+        p_limit: NOTIFICATION_PAGE_SIZE,
+        p_before_created_at: cursor?.beforeCreatedAt ?? null,
+        p_before_id: cursor?.beforeId ?? null,
+      });
+      if (error) return fail(error);
+      const items = parseRows(data, parseNotification);
+      if (!items) return unexpected();
+      const last = items[items.length - 1];
+      return {
+        ok: true,
+        data: {
+          items,
+          nextCursor:
+            items.length === NOTIFICATION_PAGE_SIZE && last
+              ? { beforeCreatedAt: last.createdAtRaw, beforeId: last.id }
+              : null,
+        },
+      };
+    },
+
+    async countUnreadNotifications() {
+      const { data, error } = await client.rpc('count_my_unread_notifications');
+      if (error) return fail(error);
+      return isCount(data) ? { ok: true, data } : unexpected();
+    },
+
+    async markNotificationRead(notificationId) {
+      const { data, error } = await client.rpc('mark_notification_read', {
+        p_notification_id: notificationId,
+      });
+      if (error) return fail(error);
+      const readAt = typeof data === 'string' ? new Date(data) : null;
+      return readAt && !Number.isNaN(readAt.getTime()) ? { ok: true, data: readAt } : unexpected();
+    },
+
+    async markAllNotificationsRead() {
+      const { data, error } = await client.rpc('mark_all_notifications_read');
+      if (error) return fail(error);
+      return isCount(data) ? { ok: true, data } : unexpected();
+    },
+
+    async listMyRides(scope, cursor) {
+      const { data, error } = await client.rpc('list_my_rides', {
+        p_scope: scope,
+        p_limit: HISTORY_PAGE_SIZE,
+        p_before_departure: cursor?.beforeDeparture ?? null,
+        p_before_id: cursor?.beforeId ?? null,
+      });
+      if (error) return fail(error);
+      const items = parseRows(data, parseHistoryRide);
+      if (!items) return unexpected();
+      const last = items[items.length - 1];
+      return {
+        ok: true,
+        data: {
+          items,
+          nextCursor:
+            items.length === HISTORY_PAGE_SIZE && last
+              ? { beforeDeparture: last.departureRaw, beforeId: last.rideId }
+              : null,
+        },
+      };
+    },
+
+    async listPaymentHistory(cursor) {
+      const { data, error } = await client.rpc('list_my_payment_history', {
+        p_limit: HISTORY_PAGE_SIZE,
+        p_before_departure: cursor?.beforeDeparture ?? null,
+        p_before_id: cursor?.beforeId ?? null,
+      });
+      if (error) return fail(error);
+      const items = parseRows(data, parsePaymentHistoryItem);
+      if (!items) return unexpected();
+      const last = items[items.length - 1];
+      return {
+        ok: true,
+        data: {
+          items,
+          nextCursor:
+            items.length === HISTORY_PAGE_SIZE && last
+              ? { beforeDeparture: last.departureRaw, beforeId: last.fareShareId }
+              : null,
+        },
+      };
+    },
+
+    async countCompletedRides() {
+      const { data, error } = await client.rpc('count_my_completed_rides');
+      if (error) return fail(error);
+      return isCount(data) ? { ok: true, data } : unexpected();
     },
 
     async getRideFare(rideId) {
