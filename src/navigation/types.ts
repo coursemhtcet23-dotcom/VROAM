@@ -91,6 +91,14 @@ export type RootStackParamList = {
    * step 2 of 2; without it, the committed split.
    */
   FareSplit: { rideId: string; farePaise?: number };
+  /** A rider's own payment status (layout from 14:77). */
+  RidePayment: { rideId: string };
+  /** Pay the creator by UPI handoff (2:62) or cash (2:66), then report it. */
+  PayShare: { rideId: string };
+  /** The creator's settlement dashboard (2:70; all confirmed 2:74). */
+  Settlement: { rideId: string };
+  /** The creator reviews one rider's payment: confirm or mark not received (layout 14:81). */
+  PaymentReview: { rideId: string; fareShareId: string };
   ComingSoon: { feature: ComingSoonFeature };
 };
 

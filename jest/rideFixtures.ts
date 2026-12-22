@@ -2,6 +2,12 @@ import type { FareShare, FareSplit } from '../src/features/rides/fares';
 import type { MyJoinRequest, RideRequest } from '../src/features/rides/joinRequests';
 import type { LobbyMember, MyRideMembership } from '../src/features/rides/rideLifecycle';
 import type { FeedRide, RideDetail, RidesRepository } from '../src/features/rides/ridesRepository';
+import type {
+  MyPayment,
+  Settlement,
+  SettlementPayment,
+  UpiHandoff,
+} from '../src/features/rides/settlement';
 
 /** Test fixtures only; never used by the app. */
 export const feedRide = (overrides: Partial<FeedRide> = {}): FeedRide => ({
@@ -61,6 +67,14 @@ export const fakeRidesRepository = (
   previewRideFare: jest.fn().mockResolvedValue({ ok: true, data: fareSplit({ finalized: false }) }),
   finalizeRideFare: jest.fn().mockResolvedValue({ ok: true, data: 'finalized' }),
   getRideFare: jest.fn().mockResolvedValue({ ok: true, data: null }),
+  getMyPayment: jest.fn().mockResolvedValue({ ok: true, data: null }),
+  startUpiPayment: jest.fn().mockResolvedValue({ ok: true, data: upiHandoff() }),
+  reportPayment: jest.fn().mockResolvedValue({ ok: true, data: 'payer_reported' }),
+  cancelPayment: jest.fn().mockResolvedValue({ ok: true, data: 'cancelled' }),
+  confirmPayment: jest.fn().mockResolvedValue({ ok: true, data: 'confirmed' }),
+  disputePayment: jest.fn().mockResolvedValue({ ok: true, data: 'disputed' }),
+  getSettlement: jest.fn().mockResolvedValue({ ok: true, data: settlement() }),
+  completeRide: jest.fn().mockResolvedValue({ ok: true, data: 'completed' }),
   ...overrides,
 });
 
@@ -173,3 +187,74 @@ export const distanceFareSplit = (overrides: Partial<FareSplit> = {}): FareSplit
     ],
     ...overrides,
   });
+
+/** Akanksha's ₹268.05 share of the ₹684 distance example, still unpaid. */
+export const myPayment = (overrides: Partial<MyPayment> = {}): MyPayment => ({
+  fareShareId: 'share-1',
+  amountPaise: 26805,
+  farePaise: 68400,
+  owedToCreatorPaise: 44795,
+  creatorName: 'Dhruv Shah',
+  creatorPhotoUrl: null,
+  paymentId: null,
+  status: 'unpaid',
+  method: null,
+  reportedAt: null,
+  confirmedAt: null,
+  payeeUpiAvailable: true,
+  rideStatus: 'awaiting_settlement',
+  ...overrides,
+});
+
+/** A fake payee only; never a real account. */
+export const upiHandoff = (overrides: Partial<UpiHandoff> = {}): UpiHandoff => ({
+  paymentId: 'payment-1',
+  payeeUpiId: 'dhruv.test@oksbi',
+  payeeName: 'Dhruv Shah',
+  amount: '268.05',
+  note: 'VROAM ride to NMIMS',
+  ...overrides,
+});
+
+export const settlementPayment = (
+  overrides: Partial<SettlementPayment> = {},
+): SettlementPayment => ({
+  fareShareId: 'share-1',
+  paymentId: null,
+  riderName: 'Akanksha Iyer',
+  riderPhotoUrl: null,
+  amountPaise: 26805,
+  status: 'unpaid',
+  method: null,
+  reportedAt: null,
+  confirmedAt: null,
+  ...overrides,
+});
+
+/** Builds a dashboard whose totals reconcile with its rows, as the database computes them. */
+export const settlement = (
+  payments: SettlementPayment[] = [
+    settlementPayment(),
+    settlementPayment({ fareShareId: 'share-2', riderName: 'Mahir Mehta', amountPaise: 17990 }),
+  ],
+  overrides: Partial<Settlement> = {},
+): Settlement => {
+  const sum = (status?: SettlementPayment['status']) =>
+    payments.filter((p) => !status || p.status === status).reduce((t, p) => t + p.amountPaise, 0);
+  const owed = sum();
+  const collected = sum('confirmed');
+  return {
+    rideStatus: 'awaiting_settlement',
+    fareEntered: true,
+    farePaise: 23605 + owed,
+    creatorSharePaise: 23605,
+    owedPaise: owed,
+    reportedPaise: sum('payer_reported'),
+    collectedPaise: collected,
+    disputedPaise: sum('disputed'),
+    remainingPaise: owed - collected,
+    canComplete: owed === collected,
+    payments,
+    ...overrides,
+  };
+};

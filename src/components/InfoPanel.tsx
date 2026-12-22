@@ -3,12 +3,15 @@ import { StyleSheet, View } from 'react-native';
 import { colors, radius, spacing } from '../theme';
 import { AppText } from './AppText';
 
-export type InfoPanelTone = 'brand' | 'danger';
+export type InfoPanelTone = 'brand' | 'danger' | 'success';
 
-const tones: Record<InfoPanelTone, { background: string; title: 'brand' | 'danger' }> = {
-  brand: { background: colors.primarySoft, title: 'brand' },
-  danger: { background: colors.dangerSoft, title: 'danger' },
-};
+const tones: Record<InfoPanelTone, { background: string; title: 'brand' | 'danger' | 'success' }> =
+  {
+    brand: { background: colors.primarySoft, title: 'brand' },
+    danger: { background: colors.dangerSoft, title: 'danger' },
+    /** "All set" panel from Payment completed (2:74). */
+    success: { background: colors.successSoft, title: 'success' },
+  };
 
 export interface InfoPanelProps {
   title: string;

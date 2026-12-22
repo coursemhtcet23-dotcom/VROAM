@@ -368,3 +368,127 @@ describe('fares', () => {
     }
   });
 });
+
+describe('settlement', () => {
+  const repo = (rpc: jest.Mock) => createRidesRepository(clientWith(rpc));
+  const ok = (data: unknown) => jest.fn().mockResolvedValue({ data, error: null });
+
+  it.each([
+    ['VRP01', 'notPayer'],
+    ['VRP02', 'notSettling'],
+    ['VRP03', 'upiUnavailable'],
+    ['VRP04', 'paymentMethod'],
+    ['VRP05', 'paymentChange'],
+    ['VRP06', 'paymentsOutstanding'],
+    ['VRP07', 'paymentMismatch'],
+    ['VRP08', 'paymentHistory'],
+  ])('maps %s to %s', (code, kind) => {
+    expect(toRideError({ code, message: '' }).kind).toBe(kind);
+  });
+
+  it('reads no payment as null and refuses more than one row', async () => {
+    expect(await repo(ok([])).getMyPayment('r1')).toEqual({ ok: true, data: null });
+    const row = {
+      fare_share_id: 's1',
+      amount_paise: 100,
+      fare_paise: 300,
+      owed_to_creator_paise: 200,
+      creator_name: 'Dhruv',
+      creator_photo_url: null,
+      payment_id: null,
+      status: 'unpaid',
+      method: null,
+      reported_at: null,
+      confirmed_at: null,
+      payee_upi_available: false,
+      ride_status: 'awaiting_settlement',
+    };
+    const rpc = ok([row]);
+    expect(await repo(rpc).getMyPayment('r1')).toMatchObject({
+      ok: true,
+      data: { amountPaise: 100 },
+    });
+    expect(rpc).toHaveBeenCalledWith('get_my_payment', { p_ride_id: 'r1' });
+    expect(await repo(ok([row, row])).getMyPayment('r1')).toMatchObject({ ok: false });
+  });
+
+  it('treats a malformed UPI handoff as UPI unavailable', async () => {
+    const rpc = ok([
+      { payment_id: 'p1', payee_upi_id: 'bad@@id', payee_name: 'D', amount: '1.00', note: '' },
+    ]);
+    expect(await repo(rpc).startUpiPayment('r1')).toMatchObject({
+      ok: false,
+      error: { kind: 'upiUnavailable' },
+    });
+    expect(rpc).toHaveBeenCalledWith('start_upi_payment', { p_ride_id: 'r1' });
+  });
+
+  it('passes the ride, method and payment ids the database expects', async () => {
+    const report = ok('payer_reported');
+    expect(await repo(report).reportPayment('r1', 'cash')).toEqual({
+      ok: true,
+      data: 'payer_reported',
+    });
+    expect(report).toHaveBeenCalledWith('report_payment', { p_ride_id: 'r1', p_method: 'cash' });
+
+    const cancel = ok('cancelled');
+    await repo(cancel).cancelPayment('r1');
+    expect(cancel).toHaveBeenCalledWith('cancel_payment', { p_ride_id: 'r1' });
+
+    const confirm = ok('confirmed');
+    expect(await repo(confirm).confirmPayment('p1')).toEqual({ ok: true, data: 'confirmed' });
+    expect(confirm).toHaveBeenCalledWith('confirm_payment', { p_payment_id: 'p1' });
+
+    const dispute = ok('disputed');
+    await repo(dispute).disputePayment('p1');
+    expect(dispute).toHaveBeenCalledWith('dispute_payment', { p_payment_id: 'p1' });
+
+    const complete = ok('completed');
+    expect(await repo(complete).completeRide('r1')).toEqual({ ok: true, data: 'completed' });
+    expect(complete).toHaveBeenCalledWith('complete_ride', { p_ride_id: 'r1' });
+  });
+
+  it('refuses unexpected statuses and maps refusals', async () => {
+    expect(await repo(ok('paid')).reportPayment('r1', 'upi')).toMatchObject({ ok: false });
+    const refused = jest
+      .fn()
+      .mockResolvedValue({ data: null, error: { code: 'VRP06', message: '' } });
+    expect(await repo(refused).completeRide('r1')).toMatchObject({
+      ok: false,
+      error: { kind: 'paymentsOutstanding' },
+    });
+  });
+
+  it('refuses a dashboard whose totals do not reconcile', async () => {
+    const rpc = ok({
+      ride_status: 'awaiting_settlement',
+      fare_entered: true,
+      fare_paise: 300,
+      creator_share_paise: 100,
+      owed_paise: 200,
+      reported_paise: 0,
+      collected_paise: 200,
+      disputed_paise: 0,
+      remaining_paise: 0,
+      can_complete: true,
+      payments: [
+        {
+          fare_share_id: 's1',
+          payment_id: 'p1',
+          rider_name: 'A',
+          rider_photo_url: null,
+          amount_paise: 200,
+          status: 'payer_reported',
+          method: 'upi',
+          reported_at: null,
+          confirmed_at: null,
+        },
+      ],
+    });
+    expect(await repo(rpc).getSettlement('r1')).toMatchObject({
+      ok: false,
+      error: { kind: 'unknown' },
+    });
+    expect(rpc).toHaveBeenCalledWith('get_settlement', { p_ride_id: 'r1' });
+  });
+});
