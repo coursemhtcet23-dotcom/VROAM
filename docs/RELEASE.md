@@ -13,6 +13,10 @@ Android package name: **`com.vroam.app`** (permanent once uploaded to Google Pla
 | Database URL, user, password (Liquibase)                    | GitHub environment `supabase-production` secrets (`SUPABASE_DB_URL`, `SUPABASE_DB_USERNAME`, `SUPABASE_DB_PASSWORD`); locally the ignored `liquibase/liquibase.properties` | In the repo or workflow logs                            |
 | Google OAuth client secret                                  | Supabase dashboard → Authentication → Providers → Google                                                     | In the app or repo                                      |
 | Android upload/signing key                                  | Managed by EAS (remote credentials) and Google Play App Signing                                              | In the repo (`*.jks`, `*.keystore` are ignored)         |
+| Firebase `google-services.json` (push, VROAM-16)            | EAS file variable `GOOGLE_SERVICES_JSON` (visibility *secret*); locally the git-ignored project-root file    | In the repo                                             |
+| FCM V1 service account key (push)                           | Uploaded to Expo (`eas credentials` or expo.dev → Credentials); delete the downloaded JSON afterwards          | In the repo, EAS variables or Supabase                  |
+| Supabase secret key named `push_dispatch` (push)            | Supabase Vault (`push_dispatch_key`), set with `liquibase/operator/push-dispatch-setup.sql` in the SQL editor | In the app, the repo, files or chat                     |
+| `EXPO_ACCESS_TOKEN` (optional, push)                        | Supabase Edge Function secret (`supabase secrets set`)                                                        | In the app or repo                                      |
 
 - In GitHub → Settings → Environments → `supabase-production`, add **required reviewers** so no one can run a production migration or rollback alone.
 - Prefer a separate Supabase project for testing. Never run tests against production users' data.
@@ -31,12 +35,12 @@ Follow [AUTH_SETUP.md](AUTH_SETUP.md). For the release build:
 ## 3. Database migrations
 
 1. Back up first (section 8).
-2. Open a PR with the changeset; the Liquibase check validates, applies, rolls back all 42 changesets and re-applies them on PostgreSQL 16.
+2. Open a PR with the changeset; the Liquibase check validates, applies, rolls back all 48 changesets and re-applies them on PostgreSQL 16.
 3. After review and merge, run **Actions → Liquibase → Run workflow** with `operation: update`. A reviewer approves the `supabase-production` environment.
 4. In the Supabase SQL editor run `NOTIFY pgrst, 'reload schema';` so the API sees new functions.
 5. Verify (section 4).
 
-Changelogs up to `013-release-hardening.sql` must be applied before the release build is tested.
+Changelogs up to `013-release-hardening.sql` must be applied before the release build is tested. Push notifications (VROAM-16) also need changelog `015-push-notifications.sql`, the `push-dispatch` Edge Function and the one-time setup in [NOTIFICATIONS.md](NOTIFICATIONS.md#owner-setup); without that setup the app works and the inbox fills, but no pushes are sent.
 
 **Rollback vs forward fix:** fix production problems with a new forward changeset. Rollback runs the changesets' `--rollback` statements and **can drop tables, columns and data**. The workflow refuses a rollback unless `rollback_count` is a positive number and `confirm_rollback` is exactly `ROLLBACK <count>`, and the environment reviewer must approve it. Never edit an applied changeset (including `001`).
 
@@ -65,7 +69,7 @@ SELECT user_id FROM public.user_private_details
 WHERE upi_verified_at IS NOT NULL OR phone_verified_at IS NOT NULL;
 ```
 
-Also check `SELECT count(*) FROM public.databasechangelog;` equals the number of changesets (42 after changelog `013`). The same checks, and more, run automatically in `liquibase/tests/security.dbtest.mjs`. VROAM uses no Supabase Storage buckets; if one is added later it needs its own reviewed policies.
+Also check `SELECT count(*) FROM public.databasechangelog;` equals the number of changesets (48 after changelog `015`). The same checks, and more, run automatically in `liquibase/tests/security.dbtest.mjs`. VROAM uses no Supabase Storage buckets; if one is added later it needs its own reviewed policies.
 
 ## 5. Staff, communities and test users
 
@@ -97,7 +101,7 @@ eas env:create --environment production --name EXPO_PUBLIC_SUPABASE_URL --value 
 eas env:create --environment production --name EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY --value "<publishable key>" --visibility plaintext
 ```
 
-Commit the `app.json` change from `eas init` (the project id is not a secret). `.env.local` is not uploaded to EAS, so a build without these variables opens the app's configuration-error screen.
+Commit the `app.json` change from `eas init` (the project id is not a secret). For push notifications also add the Firebase file and FCM key ([NOTIFICATIONS.md](NOTIFICATIONS.md#owner-setup), steps 1–3); a build without them works, but can't receive pushes. `.env.local` is not uploaded to EAS, so a build without these variables opens the app's configuration-error screen.
 
 Builds (profiles are in `eas.json`):
 
@@ -129,8 +133,11 @@ Play Console steps:
 | User payment info (UPI ID)              | Yes       | No\*   | App functionality              | Yes               |
 | Other user-generated content (ride labels, notes, pickup/drop-off) | Yes | No | App functionality   | No                |
 | App interactions (requests, payment reports) | Yes  | No     | App functionality              | No                |
+| Device or other IDs (Expo push token, VROAM-16) | Yes | No\*\* | App functionality (push notifications) | Yes (push can be off) |
 
 \* The payee's UPI ID goes to the payer's own UPI app only when the payer starts a UPI payment (a user-initiated action). Supabase and Google act as service providers. Data is encrypted in transit. Deletion: users delete their account themselves in the app (Profile → Delete account), effective at once, or ask by email from the deletion page (handled within 30 days); ride and payment records are kept anonymised (decision log #18). No location, contacts, files, advertising ID or analytics are collected.
+
+\*\* Sent through Expo and Google Firebase Cloud Messaging as service providers to deliver pushes; deleted on sign-out on that phone or account deletion. Draft privacy-policy wording is in [NOTIFICATIONS.md](NOTIFICATIONS.md#privacy-policy-and-data-safety-draft-changes-for-review); the app also requests the `POST_NOTIFICATIONS` permission (Android 13+).
 
 ## 8. Monitoring and backups
 
@@ -149,7 +156,7 @@ Play Console steps:
 - No automatic UPI payment confirmation: VROAM never moves or verifies money. Riders report payments and the ride creator confirms them.
 - UPI ID check is format only; no account, ownership or receive-capability verification. Phone numbers are unverified.
 - No maps, location or route matching; routes are typed labels. Distance split is disabled for new rides.
-- Ratings are future scope. Chat is not implemented. Push notifications are not implemented (in-app inbox only).
+- Ratings are future scope. Chat is not implemented. Push notifications are Android only and untested on real devices so far; see [NOTIFICATIONS.md](NOTIFICATIONS.md#known-limitations).
 - Women Only rides are disabled until an eligibility and privacy policy is approved.
 - Riders cannot file reports from the app yet; staff can review reports. Archived communities can be restored only with SQL.
 - A creator can end a ride only after every rider's payment is confirmed (interim decision).
@@ -184,3 +191,4 @@ Women Only, UPI verification and phone verification are not blockers: they stay 
 | Expo and Play Console accounts, store listing, Data safety, content rating | **Owner**                                                                                                |
 | Account deletion, privacy policy, target audience            | Built (VROAM-14). **Owner:** enable GitHub Pages, review the policy wording, test account deletion (its Supabase Auth step is untested) on a non-production Supabase project |
 | Closed test: 12 testers for 14 days                          | **Owner**                                                                                                             |
+| Push notifications (VROAM-16)                                | Built and tested without devices (database, Edge Function logic, app). **Owner:** Firebase, FCM key, `push_dispatch` key, deploy, operator SQL, then the [real-device tests](NOTIFICATIONS.md#real-device-test-steps); update the privacy policy and Data safety first |

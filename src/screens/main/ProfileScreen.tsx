@@ -17,6 +17,7 @@ import { useAccountAccess } from '../../features/admin/AdminProvider';
 import { useAuth } from '../../features/auth/AuthProvider';
 import { openPrivacyPolicy } from '../../features/legal/openPrivacyPolicy';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
+import { usePush } from '../../features/push/PushProvider';
 import { useRidesRepository } from '../../features/rides/RidesProvider';
 import type { ComingSoonFeature, MainTabScreenProps } from '../../navigation/types';
 import { PRIVACY_POLICY_URL } from '../../config/app';
@@ -56,6 +57,7 @@ export function ProfileScreen({ navigation }: MainTabScreenProps<'Profile'>) {
   // Decides only what to show; the admin functions check the role again.
   const { state: accessState } = useAccountAccess();
   const access = accessState.status === 'ready' ? accessState.access : null;
+  const { state: pushState } = usePush();
 
   useFocusEffect(
     useCallback(() => {
@@ -148,6 +150,16 @@ export function ProfileScreen({ navigation }: MainTabScreenProps<'Profile'>) {
             <Divider />
           </View>
         ))}
+        {pushState.supported ? (
+          <View>
+            <ListRow
+              label="Push notifications"
+              icon="notifications-outline"
+              onPress={() => navigation.navigate('PushNotifications')}
+            />
+            <Divider />
+          </View>
+        ) : null}
         <ListRow
           label="Privacy policy"
           icon="document-text-outline"

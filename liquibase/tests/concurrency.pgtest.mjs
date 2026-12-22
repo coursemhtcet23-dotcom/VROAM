@@ -1,7 +1,7 @@
 // Real-PostgreSQL checks that PGlite (single connection) cannot do: concurrent last-seat
 // acceptances and concurrent duplicate requests (Task 06), start racing acceptance and leave
 // racing acceptance (Task 07), duplicate fare finalization (Task 08), duplicate payment reports and cancel racing completion (Task 09), simultaneous membership
-// decisions and suspension racing a seat acceptance (Task 11), account deletion racing acceptances and new actions (VROAM-14), plus the full changelog round trip on a real server. Run with `npm run test:db:pg`.
+// decisions and suspension racing a seat acceptance (Task 11), account deletion racing acceptances and new actions (VROAM-14), concurrent push dispatcher claims (VROAM-16), plus the full changelog round trip on a real server. Run with `npm run test:db:pg`.
 //
 // Uses locally installed PostgreSQL binaries (initdb, pg_ctl, psql; found on PATH or in
 // PG_BIN) to create a throwaway cluster in the OS temp directory on a free localhost port,
@@ -623,5 +623,33 @@ it('staff deciding one membership request at once: one decision, one audit row, 
       }
       assert.ok(activeMembers(ride) <= 2);
     }
+  });
+
+  it('two push dispatcher runs never claim the same queued push (VROAM-16)', async () => {
+    const user = freshUser('Push target');
+    sql(`
+      DELETE FROM public.push_deliveries;
+      INSERT INTO public.push_devices (user_id, token, platform) VALUES
+        ('${user}', 'ExponentPushToken[pg-a]', 'android'), ('${user}', 'ExponentPushToken[pg-b]', 'android');
+      INSERT INTO public.notifications (user_id, type, title, message)
+        SELECT '${user}', 'ride_started', 'Ride update', 'Ride ' || g FROM generate_series(1, 30) g;
+    `);
+    assert.deepEqual(sql(`SELECT count(*) FROM public.push_deliveries WHERE status = 'queued'`), ['60']);
+    const claim = () =>
+      session('BEGIN;\nSELECT delivery_id FROM public.claim_push_deliveries(40);\nSELECT pg_sleep(0.8);\nCOMMIT;\n');
+    const results = await Promise.all([claim(), claim()]);
+    const claimed = results.flatMap((r) => {
+      assert.equal(r.code, 0, r.stderr);
+      return r.stdout
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => /^[0-9a-f-]{36}$/.test(l));
+    });
+    assert.equal(claimed.length, 60, 'every queued push was claimed by exactly one run');
+    assert.equal(new Set(claimed).size, 60, 'no push was claimed twice');
+    assert.deepEqual(
+      sql(`SELECT count(*) FROM public.push_deliveries WHERE status = 'sending' AND attempts = 1`),
+      ['60'],
+    );
   });
 });

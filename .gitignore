@@ -40,3 +40,7 @@ liquibase/liquibase.properties
 # TypeScript / test output
 *.tsbuildinfo
 coverage/
+
+# Firebase Android config (VROAM-16): provided to EAS builds as the GOOGLE_SERVICES_JSON file
+# environment variable, or kept locally for development builds. Never committed.
+google-services.json

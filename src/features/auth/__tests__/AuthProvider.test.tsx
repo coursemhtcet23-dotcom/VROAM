@@ -1,10 +1,12 @@
 import type { AuthChangeEvent, Session, SupabaseClient } from '@supabase/supabase-js';
-import { act, render, screen, userEvent } from '@testing-library/react-native';
-import { useState } from 'react';
+import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
+import { useEffect, useState } from 'react';
 import { Pressable, Text } from 'react-native';
 
 import {
   AuthProvider,
+  BEFORE_SIGN_OUT_TIMEOUT_MS,
+  type BeforeSignOutTask,
   SESSION_EXPIRED_NOTICE,
   SESSION_RESTORE_FAILED_NOTICE,
   SIGN_OUT_FAILED_MESSAGE,
@@ -156,5 +158,88 @@ describe('AuthProvider', () => {
 
     expect(await screen.findByText(SIGN_OUT_FAILED_MESSAGE)).toBeOnTheScreen();
     expect(screen.getByTestId('status')).toHaveTextContent('signedIn');
+  });
+
+  describe('before-sign-out tasks (VROAM-16)', () => {
+    function TaskProbe({ task }: { task: BeforeSignOutTask }) {
+      const { registerBeforeSignOut } = useAuth();
+      useEffect(() => registerBeforeSignOut?.(task), [registerBeforeSignOut, task]);
+      return null;
+    }
+
+    const renderWithTask = (client: SupabaseClient, task: BeforeSignOutTask) =>
+      render(
+        <AuthProvider getClient={() => client}>
+          <TaskProbe task={task} />
+          <Probe />
+        </AuthProvider>,
+      );
+
+    it('runs them while the session still exists, then signs out', async () => {
+      const user = userEvent.setup();
+      const fake = createFakeClient(async () => ({ data: { session }, error: null }));
+      const order: string[] = [];
+      fake.auth.signOut.mockImplementation(async () => {
+        order.push('signOut');
+        return { error: null };
+      });
+      const task = jest.fn(async () => {
+        order.push('task');
+        return undefined;
+      });
+      await renderWithTask(fake.client, task);
+      await screen.findByText('signedIn');
+
+      await user.press(screen.getByRole('button', { name: 'Sign out' }));
+
+      expect(await screen.findByText('ok')).toBeOnTheScreen();
+      expect(order).toEqual(['task', 'signOut']);
+    });
+
+    it('still signs out when a task fails', async () => {
+      const user = userEvent.setup();
+      const fake = createFakeClient(async () => ({ data: { session }, error: null }));
+      await renderWithTask(fake.client, async () => {
+        throw new Error('offline');
+      });
+      await screen.findByText('signedIn');
+
+      await user.press(screen.getByRole('button', { name: 'Sign out' }));
+
+      expect(await screen.findByText('ok')).toBeOnTheScreen();
+      expect(fake.auth.signOut).toHaveBeenCalled();
+    });
+
+    it('runs the undo when signing out fails', async () => {
+      const user = userEvent.setup();
+      const fake = createFakeClient(async () => ({ data: { session }, error: null }));
+      fake.auth.signOut.mockResolvedValueOnce({ error: new Error('nope') });
+      const undo = jest.fn();
+      await renderWithTask(fake.client, async () => undo);
+      await screen.findByText('signedIn');
+
+      await user.press(screen.getByRole('button', { name: 'Sign out' }));
+
+      expect(await screen.findByText(SIGN_OUT_FAILED_MESSAGE)).toBeOnTheScreen();
+      expect(undo).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not wait longer than the timeout for a slow task', async () => {
+      jest.useFakeTimers();
+      try {
+        const fake = createFakeClient(async () => ({ data: { session }, error: null }));
+        await renderWithTask(fake.client, () => new Promise(() => undefined));
+        await screen.findByText('signedIn');
+
+        fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+        await act(async () => {
+          jest.advanceTimersByTime(BEFORE_SIGN_OUT_TIMEOUT_MS);
+        });
+
+        expect(fake.auth.signOut).toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 });

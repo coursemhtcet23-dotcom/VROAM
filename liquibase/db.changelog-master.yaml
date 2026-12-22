@@ -41,3 +41,6 @@ databaseChangeLog:
   - include:
       file: changelog/014-account-deletion.sql
       relativeToChangelogFile: true
+  - include:
+      file: changelog/015-push-notifications.sql
+      relativeToChangelogFile: true

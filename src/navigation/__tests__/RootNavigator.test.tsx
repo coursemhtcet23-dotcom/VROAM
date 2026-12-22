@@ -1,6 +1,13 @@
 import { getStateFromPath, NavigationContainer } from '@react-navigation/native';
 import type { Session } from '@supabase/supabase-js';
-import { render, screen, userEvent, waitFor, within } from '@testing-library/react-native';
+import {
+  fireEvent,
+  render,
+  screen,
+  userEvent,
+  waitFor,
+  within,
+} from '@testing-library/react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { Linking } from 'react-native';
 import type { ReactElement } from 'react';
@@ -55,6 +62,7 @@ import {
   type OnboardingContextValue,
   type OnboardingState,
 } from '../../features/onboarding/OnboardingProvider';
+import { PushContextProvider, type PushContextValue } from '../../features/push/PushProvider';
 import { linkingConfig } from '../linkingConfig';
 import { RootNavigator } from '../RootNavigator';
 
@@ -86,6 +94,7 @@ const renderWith = async (
   communities: jest.Mocked<CommunitiesRepository> = fakeCommunitiesRepository(),
   rides: jest.Mocked<RidesRepository> = fakeRidesRepository(),
   admin: jest.Mocked<AdminRepository> = fakeAdminRepository(),
+  push?: PushContextValue,
 ) => {
   const authValue: AuthContextValue = {
     state: auth,
@@ -107,9 +116,17 @@ const renderWith = async (
         <CommunitiesRepositoryProvider repository={communities}>
           <RidesRepositoryProvider repository={rides}>
             <AdminRepositoryProvider repository={admin}>
-              <NavigationContainer>
-                <RootNavigator />
-              </NavigationContainer>
+              {push ? (
+                <PushContextProvider value={push}>
+                  <NavigationContainer>
+                    <RootNavigator />
+                  </NavigationContainer>
+                </PushContextProvider>
+              ) : (
+                <NavigationContainer>
+                  <RootNavigator />
+                </NavigationContainer>
+              )}
             </AdminRepositoryProvider>
           </RidesRepositoryProvider>
         </CommunitiesRepositoryProvider>
@@ -2903,5 +2920,184 @@ describe('UPI ID input, setup and Profile (VROAM-15)', () => {
     await user.press(screen.getByRole('button', { name: 'Try again' }));
     expect(onboardingValue.saveUpiId).toHaveBeenLastCalledWith('new.name@ybl');
     expect(await screen.findByTestId('upi-saved')).toBeOnTheScreen();
+  });
+});
+
+const fireEventValueChange = (element: ReturnType<typeof screen.getByTestId>, value: boolean) =>
+  fireEvent(element, 'valueChange', value);
+
+describe('push notifications (VROAM-16)', () => {
+  const NOTIFICATION = '10000000-0000-4000-8000-000000000001';
+  const RIDE = '20000000-0000-4000-8000-000000000001';
+
+  const pushValue = (overrides: Partial<PushContextValue> = {}): PushContextValue => ({
+    state: { supported: true, permission: 'granted', enabled: true, busy: false, error: null },
+    turnOn: jest.fn().mockResolvedValue(undefined),
+    turnOff: jest.fn().mockResolvedValue(undefined),
+    openSettings: jest.fn().mockResolvedValue(undefined),
+    promptVisible: false,
+    dismissPrompt: jest.fn(),
+    pendingTap: null,
+    clearPendingTap: jest.fn(),
+    inboxVersion: 0,
+    noteInboxChanged: jest.fn(),
+    ...overrides,
+  });
+
+  const signedInWith = (push: PushContextValue, rides = fakeRidesRepository()) =>
+    renderWith(
+      { status: 'signedIn', session },
+      ready(completedProfile),
+      {},
+      fakeCommunitiesRepository(),
+      rides,
+      fakeAdminRepository(),
+      push,
+    );
+
+  it('opens the screen a tapped push is about and marks it read', async () => {
+    const push = pushValue({
+      pendingTap: { notificationId: NOTIFICATION, type: 'ride_started', rideId: RIDE },
+    });
+    const { rides } = await signedInWith(push);
+    expect(await screen.findByTestId('ride-detail-screen')).toBeOnTheScreen();
+    expect(push.clearPendingTap).toHaveBeenCalled();
+    expect(rides.markNotificationRead).toHaveBeenCalledWith(NOTIFICATION);
+    expect(rides.getRide).toHaveBeenCalledWith(RIDE);
+    expect(push.noteInboxChanged).toHaveBeenCalled();
+  });
+
+  it('opens Communities from a tapped membership push', async () => {
+    const push = pushValue({
+      pendingTap: { notificationId: NOTIFICATION, type: 'membership_approved', rideId: null },
+    });
+    await signedInWith(push);
+    expect(await screen.findByTestId('communities-screen')).toBeOnTheScreen();
+  });
+
+  it('does not open a push meant for another account that used this phone', async () => {
+    const rides = fakeRidesRepository({
+      markNotificationRead: jest.fn().mockResolvedValue({
+        ok: false,
+        error: { kind: 'notificationNotFound', message: 'Not found' },
+      }),
+    });
+    const push = pushValue({
+      pendingTap: { notificationId: NOTIFICATION, type: 'ride_started', rideId: RIDE },
+    });
+    await signedInWith(push, rides);
+    await waitFor(() => expect(rides.markNotificationRead).toHaveBeenCalled());
+    expect(screen.getByTestId('home-screen')).toBeOnTheScreen();
+    expect(screen.queryByTestId('ride-detail-screen')).toBeNull();
+    expect(rides.getRide).not.toHaveBeenCalled();
+  });
+
+  it('still opens the screen when marking read fails for another reason (it checks access itself)', async () => {
+    const rides = fakeRidesRepository({
+      markNotificationRead: jest.fn().mockResolvedValue({
+        ok: false,
+        error: { kind: 'offline', message: 'You seem to be offline.' },
+      }),
+    });
+    await signedInWith(
+      pushValue({
+        pendingTap: { notificationId: NOTIFICATION, type: 'ride_started', rideId: RIDE },
+      }),
+      rides,
+    );
+    expect(await screen.findByTestId('ride-detail-screen')).toBeOnTheScreen();
+  });
+
+  it('asks a signed-out user to sign in first and keeps the tap', async () => {
+    const push = pushValue({
+      pendingTap: { notificationId: NOTIFICATION, type: 'ride_started', rideId: RIDE },
+    });
+    await renderWith(
+      { status: 'signedOut' },
+      { status: 'idle' },
+      {},
+      fakeCommunitiesRepository(),
+      fakeRidesRepository(),
+      fakeAdminRepository(),
+      push,
+    );
+    expect(await screen.findByTestId('sign-in-push-pending')).toBeOnTheScreen();
+    expect(push.clearPendingTap).not.toHaveBeenCalled();
+  });
+
+  it('offers push once on Home and asks Android only after Turn on', async () => {
+    const user = userEvent.setup();
+    const push = pushValue({
+      promptVisible: true,
+      state: {
+        supported: true,
+        permission: 'undetermined',
+        enabled: null,
+        busy: false,
+        error: null,
+      },
+    });
+    await signedInWith(push);
+    expect(await screen.findByTestId('push-prompt-card')).toBeOnTheScreen();
+    expect(push.turnOn).not.toHaveBeenCalled();
+    await user.press(screen.getByRole('button', { name: 'Turn on' }));
+    expect(push.turnOn).toHaveBeenCalledTimes(1);
+    expect(push.dismissPrompt).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the Home card for good with Not now', async () => {
+    const user = userEvent.setup();
+    const push = pushValue({
+      promptVisible: true,
+      state: {
+        supported: true,
+        permission: 'undetermined',
+        enabled: null,
+        busy: false,
+        error: null,
+      },
+    });
+    await signedInWith(push);
+    await user.press(await screen.findByRole('button', { name: 'Not now' }));
+    expect(push.dismissPrompt).toHaveBeenCalledTimes(1);
+    expect(push.turnOn).not.toHaveBeenCalled();
+  });
+
+  it('turns push off for this phone from Profile', async () => {
+    const user = userEvent.setup();
+    const push = pushValue();
+    await signedInWith(push);
+    await user.press(await screen.findByRole('tab', { name: 'Profile' }));
+    await user.press(await screen.findByRole('button', { name: 'Push notifications' }));
+    const toggle = await screen.findByTestId('push-switch');
+    expect(toggle.props.value).toBe(true);
+    fireEventValueChange(toggle, false);
+    expect(push.turnOff).toHaveBeenCalledTimes(1);
+  });
+
+  it('links to phone settings when Android blocks notifications', async () => {
+    const user = userEvent.setup();
+    const push = pushValue({
+      state: { supported: true, permission: 'blocked', enabled: null, busy: false, error: null },
+    });
+    await signedInWith(push);
+    await user.press(await screen.findByRole('tab', { name: 'Profile' }));
+    await user.press(await screen.findByRole('button', { name: 'Push notifications' }));
+    expect(await screen.findByTestId('push-blocked')).toBeOnTheScreen();
+    expect(screen.getByTestId('push-switch').props.disabled).toBe(true);
+    await user.press(screen.getByRole('button', { name: 'Open phone settings' }));
+    expect(push.openSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no push item where push is not supported', async () => {
+    const user = userEvent.setup();
+    await signedInWith(
+      pushValue({
+        state: { supported: false, permission: null, enabled: null, busy: false, error: null },
+      }),
+    );
+    await user.press(await screen.findByRole('tab', { name: 'Profile' }));
+    expect(await screen.findByTestId('profile-screen')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Push notifications' })).toBeNull();
   });
 });

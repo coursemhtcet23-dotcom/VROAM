@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -27,11 +28,22 @@ export type AuthState =
 
 export type SignOutResult = { ok: true } | { ok: false; message: string };
 
+/**
+ * Work to do while the session still exists, just before signing out (e.g. removing this
+ * phone's push registration). May return an undo that runs if signing out then fails.
+ */
+export type BeforeSignOutTask = () => Promise<(() => void) | undefined>;
+
+/** How long sign-out waits for before-sign-out tasks; they're best effort and never block. */
+export const BEFORE_SIGN_OUT_TIMEOUT_MS = 3000;
+
 export interface AuthContextValue {
   state: AuthState;
   signInWithGoogle: () => Promise<GoogleSignInResult>;
   completeSignInFromCallback: (params: AuthCallbackParams) => Promise<GoogleSignInResult>;
   signOut: () => Promise<SignOutResult>;
+  /** Adds a before-sign-out task; returns a function that removes it. */
+  registerBeforeSignOut?: (task: BeforeSignOutTask) => () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -133,15 +145,28 @@ export function AuthProvider({ getClient, children }: AuthProviderProps) {
     [client],
   );
 
+  const beforeSignOutTasks = useRef(new Set<BeforeSignOutTask>());
+  const registerBeforeSignOut = useCallback((task: BeforeSignOutTask) => {
+    beforeSignOutTasks.current.add(task);
+    return () => {
+      beforeSignOutTasks.current.delete(task);
+    };
+  }, []);
+
   const signOut = useCallback(async (): Promise<SignOutResult> => {
     if (!client) return { ok: false, message: 'Supabase is not configured.' };
-    try {
-      const { error } = await client.auth.signOut({ scope: 'local' });
-      return error ? { ok: false, message: SIGN_OUT_FAILED_MESSAGE } : { ok: true };
-    } catch {
-      // A thrown failure (e.g. network) is reported like a returned one; the session is kept.
-      return { ok: false, message: SIGN_OUT_FAILED_MESSAGE };
-    }
+    const undos = await runBeforeSignOutTasks([...beforeSignOutTasks.current]);
+    const result = await (async (): Promise<SignOutResult> => {
+      try {
+        const { error } = await client.auth.signOut({ scope: 'local' });
+        return error ? { ok: false, message: SIGN_OUT_FAILED_MESSAGE } : { ok: true };
+      } catch {
+        // A thrown failure (e.g. network) is reported like a returned one; the session is kept.
+        return { ok: false, message: SIGN_OUT_FAILED_MESSAGE };
+      }
+    })();
+    if (!result.ok) undos.forEach((undo) => undo());
+    return result;
   }, [client]);
 
   const value = useMemo<AuthContextValue>(
@@ -150,11 +175,28 @@ export function AuthProvider({ getClient, children }: AuthProviderProps) {
       signInWithGoogle: startGoogleSignIn,
       completeSignInFromCallback,
       signOut,
+      registerBeforeSignOut,
     }),
-    [state, startGoogleSignIn, completeSignInFromCallback, signOut],
+    [state, startGoogleSignIn, completeSignInFromCallback, signOut, registerBeforeSignOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+/**
+ * Runs before-sign-out tasks together, waiting at most BEFORE_SIGN_OUT_TIMEOUT_MS. A task that
+ * fails or is too slow is skipped: signing out must always stay possible (e.g. offline).
+ */
+async function runBeforeSignOutTasks(tasks: BeforeSignOutTask[]): Promise<(() => void)[]> {
+  if (tasks.length === 0) return [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), BEFORE_SIGN_OUT_TIMEOUT_MS);
+  });
+  const settled = await Promise.race([Promise.allSettled(tasks.map((task) => task())), timeout]);
+  clearTimeout(timer);
+  if (settled === 'timeout') return [];
+  return settled.flatMap((r) => (r.status === 'fulfilled' && r.value ? [r.value] : []));
 }
 
 export function useAuth(): AuthContextValue {
