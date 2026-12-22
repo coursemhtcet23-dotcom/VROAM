@@ -1,0 +1,187 @@
+# Release runbook and Play Store checklist
+
+This is the operator's checklist for releasing VROAM on Android (Task 12). It covers configuration, database migrations, verification, the Android build and Google Play. **VROAM is not production ready until every item in the [readiness checklist](#readiness-checklist) is done**, including the decisions in [release blockers](#release-blockers-needing-a-decision).
+
+Android package name: **`com.vroam.app`** (permanent once uploaded to Google Play).
+
+## 1. Environments and secrets
+
+| Value                                                       | Where it lives                                                                                               | Never                                                   |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Local: ignored `.env.local`. Builds: EAS environment variables (`preview`, `production`), visibility *plain text* | They are bundled into the app and visible to users, so only the publishable key is allowed |
+| Supabase service-role key                                   | Nowhere in this project                                                                                      | In the app, the repo, EAS variables, logs or screenshots |
+| Database URL, user, password (Liquibase)                    | GitHub environment `supabase-production` secrets (`SUPABASE_DB_URL`, `SUPABASE_DB_USERNAME`, `SUPABASE_DB_PASSWORD`); locally the ignored `liquibase/liquibase.properties` | In the repo or workflow logs                            |
+| Google OAuth client secret                                  | Supabase dashboard → Authentication → Providers → Google                                                     | In the app or repo                                      |
+| Android upload/signing key                                  | Managed by EAS (remote credentials) and Google Play App Signing                                              | In the repo (`*.jks`, `*.keystore` are ignored)         |
+
+- In GitHub → Settings → Environments → `supabase-production`, add **required reviewers** so no one can run a production migration or rollback alone.
+- Prefer a separate Supabase project for testing. Never run tests against production users' data.
+
+## 2. Google sign-in and redirect URLs
+
+Follow [AUTH_SETUP.md](AUTH_SETUP.md). For the release build:
+
+1. Google Cloud → OAuth consent screen: app name VROAM, support email, privacy policy URL (section 9), scopes `openid`, `email`, `profile`. **Publish** the consent screen (out of "Testing") so any Google account can sign in.
+2. Google OAuth client authorized redirect URI: `https://<project-ref>.supabase.co/auth/v1/callback`.
+3. Supabase → Authentication → URL configuration:
+   - Site URL: `vroam://auth/callback`.
+   - Redirect URLs: `vroam://auth/callback`. Remove the development wildcard `exp://**` from the production project (keep it only on a development project).
+4. Release builds use the `vroam` scheme, so the redirect is always `vroam://auth/callback`.
+
+## 3. Database migrations
+
+1. Back up first (section 8).
+2. Open a PR with the changeset; the Liquibase check validates, applies, rolls back all 42 changesets and re-applies them on PostgreSQL 16.
+3. After review and merge, run **Actions → Liquibase → Run workflow** with `operation: update`. A reviewer approves the `supabase-production` environment.
+4. In the Supabase SQL editor run `NOTIFY pgrst, 'reload schema';` so the API sees new functions.
+5. Verify (section 4).
+
+Changelogs up to `013-release-hardening.sql` must be applied before the release build is tested.
+
+**Rollback vs forward fix:** fix production problems with a new forward changeset. Rollback runs the changesets' `--rollback` statements and **can drop tables, columns and data**. The workflow refuses a rollback unless `rollback_count` is a positive number and `confirm_rollback` is exactly `ROLLBACK <count>`, and the environment reviewer must approve it. Never edit an applied changeset (including `001`).
+
+## 4. Verify the live database
+
+Run in the Supabase SQL editor after every migration. Each query should return **no rows**:
+
+```sql
+-- Tables without Row Level Security
+SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relrowsecurity;
+
+-- Any table privilege for signed-out users, or direct writes for signed-in users
+SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+  AND (has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE')
+       OR has_table_privilege('authenticated', c.oid, 'INSERT,UPDATE,DELETE'));
+
+-- Non-trigger functions signed-out users can call
+SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public' AND has_function_privilege('anon', p.oid, 'EXECUTE')
+  AND pg_get_function_result(p.oid) <> 'trigger';
+
+-- Anything marked verified (no verification mechanism exists)
+SELECT user_id FROM public.user_private_details
+WHERE upi_verified_at IS NOT NULL OR phone_verified_at IS NOT NULL;
+```
+
+Also check `SELECT count(*) FROM public.databasechangelog;` equals the number of changesets (42 after changelog `013`). The same checks, and more, run automatically in `liquibase/tests/security.dbtest.mjs`. VROAM uses no Supabase Storage buckets; if one is added later it needs its own reviewed policies.
+
+## 5. Staff, communities and test users
+
+- Create the first admin with the SQL in [liquibase/README.md](../liquibase/README.md#admin-bootstrap-and-manual-operations). Add moderators the same way.
+- Create real communities (for example NMIMS) in **Profile → Admin tools → Communities**. Do not seed fake communities, members or rides in production.
+- For testing and for Google Play review, create dedicated test Google accounts, approve them into a test community, and remove them after testing (suspend in Admin tools; nothing is deleted).
+
+## 6. Mobile deep links
+
+The app handles `vroam://auth/callback`, `vroam://home`, `vroam://rides`, `vroam://profile` and `vroam://ride/<rideId>`. On a device with the release build installed:
+
+```sh
+adb shell am start -W -a android.intent.action.VIEW -d "vroam://ride/<rideId>" com.vroam.app
+```
+
+A ride the signed-in user may not see must show "not available". Google sign-in must return to the app (not a browser page).
+
+## 7. Android build (EAS) and Google Play
+
+One-time setup (on your computer; you log in yourself, never share passwords):
+
+```sh
+npm install --global eas-cli
+eas login
+eas init                       # links the project to your Expo account (adds the project id to app.json)
+eas env:create --environment preview    --name EXPO_PUBLIC_SUPABASE_URL --value "https://<project-ref>.supabase.co" --visibility plaintext
+eas env:create --environment preview    --name EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY --value "<publishable key>" --visibility plaintext
+eas env:create --environment production --name EXPO_PUBLIC_SUPABASE_URL --value "https://<project-ref>.supabase.co" --visibility plaintext
+eas env:create --environment production --name EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY --value "<publishable key>" --visibility plaintext
+```
+
+Commit the `app.json` change from `eas init` (the project id is not a secret). `.env.local` is not uploaded to EAS, so a build without these variables opens the app's configuration-error screen.
+
+Builds (profiles are in `eas.json`):
+
+```sh
+eas build --platform android --profile preview      # installable APK for testers' phones
+eas build --platform android --profile production   # signed .aab for Google Play
+```
+
+- Let EAS generate and keep the Android upload key the first time. The version code is managed remotely by EAS and increases on every production build; raise `expo.version` in `app.json` for user-visible releases.
+- **The first .aab must be uploaded by hand** in Play Console (Testing → Internal testing → Create release). After that, `eas submit --platform android --profile production` can upload to the internal track as a draft (it needs a Google Play service-account JSON key, kept outside the repo).
+
+Play Console steps:
+
+1. Create a developer account (one-time US$25, identity verification) and create the app "VROAM", free, app.
+2. **Store listing:** short and full description, the 512×512 icon (`assets/store/play-store-icon-512.png`), a 1024×500 feature graphic, and at least two phone screenshots from the release build (use test accounts; screenshots must not show real phone numbers or UPI IDs).
+3. **Privacy policy URL** (section 9).
+4. **App access:** sign-in is required, so give reviewers a test Google account that is already approved into a test community, with instructions.
+5. **Data safety** (draft answers below), **Content rating** questionnaire, **Target audience** (see blockers), **Ads:** no ads. Complete the **Financial features** declaration: VROAM does not process payments; it opens the user's UPI app and records what riders report.
+6. **Internal testing** first, then **closed testing**. A new personal developer account must run a closed test with at least **12 testers for 14 days** before it can apply for production access.
+
+### Data safety (draft answers, check before submitting)
+
+| Data type (Play category)               | Collected | Shared | Purpose                        | Optional          |
+| --------------------------------------- | --------- | ------ | ------------------------------ | ----------------- |
+| Name (Personal info)                    | Yes       | No     | App functionality, account     | No                |
+| Email address (Personal info)           | Yes       | No     | Account management (sign-in)   | No                |
+| Phone number (Personal info)            | Yes       | No     | Account management             | Yes               |
+| Photos (profile photo URL from Google)  | Yes       | No     | App functionality              | No (from Google)  |
+| User payment info (UPI ID)              | Yes       | No\*   | App functionality              | Yes               |
+| Other user-generated content (ride labels, notes, pickup/drop-off) | Yes | No | App functionality   | No                |
+| App interactions (requests, payment reports) | Yes  | No     | App functionality              | No                |
+
+\* The payee's UPI ID goes to the payer's own UPI app only when the payer starts a UPI payment (a user-initiated action). Supabase and Google act as service providers. Data is encrypted in transit. Deletion: depends on the account-deletion decision below. No location, contacts, files, advertising ID or analytics are collected.
+
+## 8. Monitoring and backups
+
+- **Backups:** check the Supabase plan's backup cover before launch. Without daily backups or point-in-time recovery, take a manual `pg_dump` (with the database password from a secure place) before every migration and store it securely outside the repo.
+- **Monitoring:** Supabase dashboard (API errors, database health, Auth logs) and Play Console → Android vitals (crashes, ANRs). The app sends no crash reports or analytics of its own; adding a crash reporter needs a privacy review and a Data safety update.
+- Logs must not contain phone numbers, UPI IDs, tokens or route details; the app logs nothing in release builds.
+
+## 9. Privacy notice and consent
+
+- [PRIVACY_POLICY.md](PRIVACY_POLICY.md) is a **draft**. The product owner fills in the contact email, Supabase region and decisions, has it reviewed, and hosts it at a public URL (for example a GitHub Pages or Google Sites page).
+- Google Play requires the policy link in the store listing **and inside the app**. The app does not link to it yet (blocker below).
+- The profile setup screen already says the phone number is optional and unverified; the UPI screen says the format check is not verification ([UPI_VALIDATION.md](UPI_VALIDATION.md)).
+
+## Known limitations
+
+- No automatic UPI payment confirmation: VROAM never moves or verifies money. Riders report payments and the ride creator confirms them.
+- UPI ID check is format only; no account, ownership or receive-capability verification. Phone numbers are unverified.
+- No maps, location or route matching; routes are typed labels. Distance split is disabled for new rides.
+- Ratings are future scope. Chat is not implemented. Push notifications are not implemented (in-app inbox only).
+- Women Only rides are disabled until an eligibility and privacy policy is approved.
+- Riders cannot file reports from the app yet; staff can review reports. Archived communities can be restored only with SQL.
+- A creator can end a ride only after every rider's payment is confirmed (interim decision).
+- Android only; no iOS release is planned in this task.
+
+## Release blockers needing a decision
+
+| #   | Decision                                                                                                                         | Why it blocks                                                                                                                                                      |
+| --- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | **Account deletion:** how a user asks to delete their account (in the app and via a web link), what is deleted, and what payment/ride history is kept or anonymised | Google Play requires apps with account creation to offer account deletion in the app and on the web. Financial history must not simply be deleted (project rule), so the policy must be decided first |
+| 2   | **Privacy policy:** final wording, contact email and hosted URL; where the in-app link appears (for example Sign-in and Profile) | Required in the store listing and in the app                                                                                                                      |
+| 3   | **Minimum age / target audience** (for example 18+ students and staff)                                                           | Play target-audience form and policy wording                                                                                                                      |
+| 4   | **Confirm interim product rules** in [DECISION_LOG.md](DECISION_LOG.md) #3, #4, #8–#16                                            | They are working defaults chosen during development, not approved policy                                                                                           |
+
+Women Only, UPI verification and phone verification are not blockers: they stay disabled or labelled as unverified.
+
+## Readiness checklist
+
+| Area                                                         | Status                                                                                                                |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| Unit/component tests, lint, type-check, format               | Automated, passing (`npm test`, `npm run lint`, `npm run typecheck`, `npm run format:check`)                          |
+| Migrations validate and round-trip on disposable PostgreSQL  | Automated (`npm run test:db`, `npm run test:db:pg`, GitHub Liquibase check)                                           |
+| Whole-schema privilege review (every table, policy, function) | Automated (`security.dbtest.mjs`); `ratings` grants revoked in changelog `013`                                       |
+| End-to-end journey in the database (all roles, money totals, privacy) | Automated (`journey.dbtest.mjs`)                                                                              |
+| Concurrency (overbooking, duplicate finalization, payments, suspension) | Automated (`concurrency.pgtest.mjs`)                                                                        |
+| Secrets not in code, history or bundle                       | Reviewed for this release; re-check the release bundle before upload                                                  |
+| Rollback guarded                                             | Done: confirmation input, warning, protected environment (add required reviewers in GitHub)                            |
+| App icon and Android config                                  | Done: VROAM icon, `com.vroam.app`, minimal permissions, `eas.json`                                                    |
+| Changelogs up to `013` applied to the live Supabase project  | **Operator**                                                                                                          |
+| Google OAuth consent screen published; Supabase redirect URLs for release | **Operator**                                                                                             |
+| End-to-end test on a real Android release build with a test Supabase project | **Operator** (not run in development: no test-project credentials, no device build yet)              |
+| Figma comparison of key screens at one device size            | Not re-run for release (Figma API access unavailable); known deviations are in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) |
+| Expo and Play Console accounts, store listing, Data safety, content rating | **Owner**                                                                                                |
+| Account deletion, privacy policy, target audience            | **Blocked on decisions** (above)                                                                                      |
+| Closed test: 12 testers for 14 days                          | **Owner**                                                                                                             |

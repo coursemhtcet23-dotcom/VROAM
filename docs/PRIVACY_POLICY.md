@@ -1,0 +1,59 @@
+# VROAM Privacy Policy (draft)
+
+> **Draft for review — not yet published.** The product owner must fill in the bracketed items, check every statement against the live setup, and have it reviewed (including for India's Digital Personal Data Protection Act, 2023) before hosting it at a public URL for Google Play. Items marked **[decision]** depend on product decisions listed in [RELEASE.md](RELEASE.md#release-blockers-needing-a-decision).
+
+**Last updated:** [date]
+**Contact:** [support email address]
+
+VROAM is a community ride-sharing app. It helps members of a community (such as a college) share a ride and split the fare. VROAM does not hold or move money: payments happen directly between riders, by UPI in their own UPI app or in cash.
+
+## What we collect
+
+| Data                          | Where it comes from                                                                                                  | Why we use it                                                                                                                                                           |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Name and profile photo        | Your Google account when you sign in (you can edit the name)                                                         | To show who is offering or joining a ride                                                                                                                               |
+| Email address                 | Your Google account                                                                                                  | To sign you in. It is not shown to other users                                                                                                                          |
+| Phone number (optional)       | You type it during setup                                                                                             | Kept for ride coordination and account purposes. In the current version it is not shown to other users, and it is not verified                                                                        |
+| UPI ID (optional)             | You type it                                                                                                          | So riders who owe you a share can pay you in their UPI app. We only check that it looks like a UPI ID; we do not verify that it exists or belongs to you                |
+| Communities                   | Communities you join or ask to join                                                                                  | To decide which rides you can see and post to                                                                                                                           |
+| Rides                         | What you enter: origin and destination labels, departure time, seats, ride type, meeting point, note, pickup/drop-off labels | To run the ride: show it to your community, handle requests and the ride lobby                                                                                          |
+| Fares and payment status      | The fare the ride creator enters and the payment steps riders and creators report                                     | To split the fare and track who has paid. We never receive bank, card or UPI PIN details                                                                                |
+| Notifications and history     | Created by your activity in the app                                                                                  | To show your inbox, ride history and payment history                                                                                                                    |
+| Moderation records            | Actions by VROAM staff (approving community requests, account restrictions)                                          | To run communities safely and keep an audit trail                                                                                                                       |
+
+We do **not** collect your device location, contacts, photos or files. Routes are text labels you type; VROAM has no maps. We do not use advertising or third-party analytics, and we do not sell personal data.
+
+## Who can see your information
+
+- **Other members of your communities** can see your name, profile photo and the rides you post to that community.
+- **Riders on the same ride** can see each other's names and the ride details. The meeting point is shown to the creator and accepted riders.
+- **The ride creator** sees join requests, including the requester's pickup and drop-off labels.
+- **A rider who owes you a share** sees your UPI ID only when they choose to pay by UPI, so their UPI app can pay you. Your UPI ID is never shown in ride feeds, profiles or lists.
+- **Your phone number and email** are not shown to other users.
+- **VROAM staff** (moderators and admins) can see names, photos, community requests and account status to run the service. Staff screens do not show phone numbers, UPI IDs or email addresses.
+
+## Service providers
+
+- **Supabase** stores the app's data and handles sign-in. Region: [Supabase project region].
+- **Google** provides sign-in with your Google account.
+- **Your UPI app** (chosen by you) receives the payee UPI ID, name and amount when you choose to pay by UPI. What happens in that app is covered by its own privacy policy. VROAM does not learn whether a payment succeeded; riders and creators report it.
+
+Data is sent over encrypted connections (HTTPS). Access in the database is limited per user by row-level security.
+
+## How long we keep data
+
+Ride, fare and payment records are kept so that riders and creators have an accurate history of who paid what. Moderation records are kept as an audit trail. **[decision]** Retention periods and what is removed when an account is deleted are still to be decided.
+
+## Your choices and rights
+
+- You can change your name, phone number and UPI ID in the app, or remove your UPI ID and use cash.
+- **Account deletion [decision]:** [describe how to request deletion in the app and at a web address, what is deleted, and what is kept, for example anonymised payment records].
+- To ask for a copy of your data, correct it or ask a question, contact [support email address].
+
+## Children
+
+VROAM is intended for [decision: minimum age, for example 18+] members of supported communities.
+
+## Changes
+
+We will update this page and the "Last updated" date when this policy changes, and tell users in the app about significant changes.

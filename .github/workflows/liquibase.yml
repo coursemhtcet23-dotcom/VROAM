@@ -8,17 +8,23 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Database operation
+        description: Database operation (update applies new changesets; rollback undoes applied ones and can drop tables and data)
         required: true
+        default: update
         type: choice
         options:
           - update
           - rollback
       rollback_count:
-        description: Number of most recently applied changesets to roll back (used for rollback)
-        required: true
-        default: 1
+        description: "Rollback only: number of most recently applied changesets to undo. WARNING: rollback can DROP tables, columns and data; prefer a forward fix."
+        required: false
+        default: 0
         type: number
+      confirm_rollback:
+        description: "Rollback only: type ROLLBACK <count> exactly (for example ROLLBACK 1) to confirm. Leave empty for update."
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -78,7 +84,7 @@ jobs:
           docker run --rm --network host -v "$GITHUB_WORKSPACE:/liquibase/workspace" -w /liquibase/workspace liquibase/liquibase:4.31.1 \
             --url='jdbc:postgresql://127.0.0.1:5432/vroam_liquibase_test?sslmode=disable' \
             --username=vroam_ci --password=vroam_ci_only \
-            --changelog-file=liquibase/db.changelog-master.yaml rollback-count 41
+            --changelog-file=liquibase/db.changelog-master.yaml rollback-count 42
           docker run --rm --network host -v "$GITHUB_WORKSPACE:/liquibase/workspace" -w /liquibase/workspace liquibase/liquibase:4.31.1 \
             --url='jdbc:postgresql://127.0.0.1:5432/vroam_liquibase_test?sslmode=disable' \
             --username=vroam_ci --password=vroam_ci_only \
@@ -123,12 +129,18 @@ jobs:
           SUPABASE_DB_USERNAME: ${{ secrets.SUPABASE_DB_USERNAME }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
           ROLLBACK_COUNT: ${{ inputs.rollback_count }}
+          CONFIRM_ROLLBACK: ${{ inputs.confirm_rollback }}
         run: |
           set -euo pipefail
           if ! [[ "$ROLLBACK_COUNT" =~ ^[1-9][0-9]*$ ]]; then
             echo "rollback_count must be a positive whole number" >&2
             exit 1
           fi
+          if [[ "$CONFIRM_ROLLBACK" != "ROLLBACK $ROLLBACK_COUNT" ]]; then
+            echo "Refusing to roll back: confirm_rollback must be exactly \"ROLLBACK $ROLLBACK_COUNT\"." >&2
+            exit 1
+          fi
+          echo "::warning::Rolling back $ROLLBACK_COUNT changeset(s) on production. This can drop tables, columns and data."
           docker run --rm -v "$GITHUB_WORKSPACE:/liquibase/workspace" -w /liquibase/workspace \
             -e SUPABASE_DB_URL -e SUPABASE_DB_USERNAME -e SUPABASE_DB_PASSWORD \
             liquibase/liquibase:4.31.1 \

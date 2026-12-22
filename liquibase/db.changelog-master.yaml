@@ -35,3 +35,6 @@ databaseChangeLog:
   - include:
       file: changelog/012-admin-operations.sql
       relativeToChangelogFile: true
+  - include:
+      file: changelog/013-release-hardening.sql
+      relativeToChangelogFile: true

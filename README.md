@@ -72,6 +72,8 @@ The product should limit exposure of phone numbers and UPI details. Authenticati
 - **[VROAM app flows and Figma screens](docs/USER_FLOWS.md)** — onboarding, ride discovery and creation, joining, lifecycle, settlement, edge cases, and direct links to each design frame.
 - **[Database and Architecture Design](docs/DATABASE_DESIGN.md)** — proposed PostgreSQL/Supabase data model, ER diagram, authorization, transactions, fare allocation, and growth path.
 - **[UPI ID format validation and privacy](docs/UPI_VALIDATION.md)** — MVP input-check policy, limitations, privacy rules, and tests.
+- **[Release runbook and Play Store checklist](docs/RELEASE.md)** — environment and OAuth configuration, migrations, privilege verification, Android builds, Play Console steps, known limitations and the readiness checklist.
+- **[Privacy policy (draft)](docs/PRIVACY_POLICY.md)** — draft wording for the Play Store privacy policy; needs owner and legal review before it is published.
 - **[Liquibase migrations and pipeline](liquibase/README.md)** — schema changelog, explicit rollback, local commands, credential setup, and GitHub Actions validation/deployment.
 
 ## Guiding principle
