@@ -2,6 +2,7 @@ import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps, NavigatorScreenParams } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
+import type { AdminCommunity } from '../features/admin/admin';
 import type { SignInFailureReason } from '../features/auth/googleSignIn';
 
 /** Features reachable from the shell that later tasks will implement. */
@@ -104,6 +105,20 @@ export type RootStackParamList = {
   /** Shares the user owes or is owed, from Profile → Payment History (2:82). */
   PaymentHistory: undefined;
   ComingSoon: { feature: ComingSoonFeature };
+  /**
+   * Admin tools (Task 11; no Figma frames), from Profile → Admin tools. Shown only to staff,
+   * but every admin function checks the caller's role itself.
+   */
+  Admin: undefined;
+  AdminMembershipRequests: undefined;
+  AdminReports: undefined;
+  /** Admins only. */
+  AdminCommunities: undefined;
+  /** Create (no community) or edit/archive the given community. Admins only. */
+  AdminCommunityForm: { community?: AdminCommunity } | undefined;
+  /** Admins only. */
+  AdminUsers: undefined;
+  AdminAuditLog: undefined;
 };
 
 export type RootStackScreenProps<T extends keyof RootStackParamList> = NativeStackScreenProps<

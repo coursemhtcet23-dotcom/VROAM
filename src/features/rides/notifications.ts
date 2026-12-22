@@ -97,6 +97,12 @@ const targets: Record<string, NotificationScreen> = {
   payment_reported: 'Settlement',
 };
 
+/** Community membership decisions (Task 11, changelog 012) open the communities list. */
+const communityTypes: ReadonlySet<string> = new Set(['membership_approved', 'membership_rejected']);
+
+export type NotificationTarget =
+  { screen: NotificationScreen; rideId: string } | { screen: 'Communities' };
+
 /**
  * Where a notification leads. The destination screen loads the ride again and applies its
  * own access checks, so a link to a ride the user can no longer see shows that screen's
@@ -104,7 +110,8 @@ const targets: Record<string, NotificationScreen> = {
  */
 export function notificationTarget(
   notification: Pick<AppNotification, 'type' | 'rideId'>,
-): { screen: NotificationScreen; rideId: string } | null {
+): NotificationTarget | null {
+  if (communityTypes.has(notification.type)) return { screen: 'Communities' };
   if (!notification.rideId) return null;
   return { screen: targets[notification.type] ?? 'RideDetail', rideId: notification.rideId };
 }

@@ -168,6 +168,8 @@ export type RideErrorKind =
   | 'paymentMismatch'
   | 'paymentHistory'
   | 'notificationNotFound'
+  | 'accountRestricted'
+  | 'otherAccountRestricted'
   | 'offline'
   | 'sessionExpired'
   | 'profileMissing'
@@ -227,6 +229,10 @@ const messages: Record<RideErrorKind, string> = {
   paymentMismatch: 'This payment doesn’t match the ride’s rider and creator.',
   paymentHistory: 'Payment history can’t be changed.',
   notificationNotFound: 'This notification is no longer available.',
+  accountRestricted:
+    'Your account is restricted, so you can’t post rides or request seats. Rides you’re already on, and their payments, still work. Contact the VROAM team if you think this is a mistake.',
+  otherAccountRestricted:
+    'This can’t be done right now because the other person’s account is restricted.',
   offline: 'You seem to be offline. Check your connection and try again.',
   sessionExpired: 'Your session has expired. Please sign in again.',
   profileMissing: 'Finish setting up your profile before posting a ride.',
@@ -236,7 +242,8 @@ const messages: Record<RideErrorKind, string> = {
 
 /**
  * Error codes raised by changelogs 005 (creation), 006 (discovery), 007 (join requests),
- * 008 (lifecycle), 009 (fares), 010 (settlement) and 011 (notifications and history).
+ * 008 (lifecycle), 009 (fares), 010 (settlement), 011 (notifications and history) and 012
+ * (account status).
  */
 const rideCodes: Record<string, RideErrorKind> = {
   VRR01: 'route',
@@ -278,6 +285,8 @@ const rideCodes: Record<string, RideErrorKind> = {
   VRP07: 'paymentMismatch',
   VRP08: 'paymentHistory',
   VRN01: 'notificationNotFound',
+  VRU01: 'accountRestricted',
+  VRU02: 'otherAccountRestricted',
 };
 
 /** Exported for tests. */

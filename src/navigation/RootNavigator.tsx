@@ -2,6 +2,13 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import { useAuth } from '../features/auth/AuthProvider';
 import { useOnboarding } from '../features/onboarding/OnboardingProvider';
+import { AdminCommunitiesScreen } from '../screens/admin/AdminCommunitiesScreen';
+import { AdminCommunityFormScreen } from '../screens/admin/AdminCommunityFormScreen';
+import { AdminHomeScreen } from '../screens/admin/AdminHomeScreen';
+import { AdminUsersScreen } from '../screens/admin/AdminUsersScreen';
+import { AuditLogScreen } from '../screens/admin/AuditLogScreen';
+import { MembershipRequestsScreen } from '../screens/admin/MembershipRequestsScreen';
+import { ReportsScreen } from '../screens/admin/ReportsScreen';
 import { AuthCallbackScreen } from '../screens/AuthCallbackScreen';
 import { BrandSplashScreen } from '../screens/BrandSplashScreen';
 import { ComingSoonScreen } from '../screens/ComingSoonScreen';
@@ -122,6 +129,13 @@ export function RootNavigator() {
           <Root.Screen name="CancelRide" component={CancelRideScreen} />
           <Root.Screen name="Notifications" component={NotificationsScreen} />
           <Root.Screen name="PaymentHistory" component={PaymentHistoryScreen} />
+          <Root.Screen name="Admin" component={AdminHomeScreen} />
+          <Root.Screen name="AdminMembershipRequests" component={MembershipRequestsScreen} />
+          <Root.Screen name="AdminReports" component={ReportsScreen} />
+          <Root.Screen name="AdminCommunities" component={AdminCommunitiesScreen} />
+          <Root.Screen name="AdminCommunityForm" component={AdminCommunityFormScreen} />
+          <Root.Screen name="AdminUsers" component={AdminUsersScreen} />
+          <Root.Screen name="AdminAuditLog" component={AuditLogScreen} />
           <Root.Screen name="ComingSoon" component={ComingSoonScreen} />
         </Root.Group>
       )}

@@ -66,6 +66,10 @@ describe('notificationTarget', () => {
   it('has no link when the ride no longer exists', () => {
     expect(notificationTarget({ type: 'payment_due', rideId: null })).toBeNull();
   });
+
+  it.each(['membership_approved', 'membership_rejected'])('opens communities for %s', (type) => {
+    expect(notificationTarget({ type, rideId: null })).toEqual({ screen: 'Communities' });
+  });
 });
 
 describe('formatNotificationTime', () => {

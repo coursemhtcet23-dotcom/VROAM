@@ -13,6 +13,7 @@ import {
   Screen,
   type IconName,
 } from '../../components';
+import { useAccountAccess } from '../../features/admin/AdminProvider';
 import { useAuth } from '../../features/auth/AuthProvider';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
 import { useRidesRepository } from '../../features/rides/RidesProvider';
@@ -48,6 +49,9 @@ export function ProfileScreen({ navigation }: MainTabScreenProps<'Profile'>) {
   const email = authState.status === 'signedIn' ? authState.session.user.email : undefined;
   const repository = useRidesRepository();
   const [completed, setCompleted] = useState<number | null>(null);
+  // Decides only what to show; the admin functions check the role again.
+  const { state: accessState } = useAccountAccess();
+  const access = accessState.status === 'ready' ? accessState.access : null;
 
   useFocusEffect(
     useCallback(() => {
@@ -111,8 +115,26 @@ export function ProfileScreen({ navigation }: MainTabScreenProps<'Profile'>) {
           ) : null}
         </View>
       </View>
+      {access && access.accountStatus !== 'active' ? (
+        <InfoPanel
+          testID="profile-account-restricted"
+          tone="danger"
+          title="Your account is restricted"
+          message="You can’t post rides, request seats or join communities right now. Rides you’re already on, and their payments, still work. Contact the VROAM team if you think this is a mistake."
+        />
+      ) : null}
       <Divider />
       <View>
+        {access?.staffRole ? (
+          <View>
+            <ListRow
+              label="Admin tools"
+              icon="shield-checkmark-outline"
+              onPress={() => navigation.navigate('Admin')}
+            />
+            <Divider />
+          </View>
+        ) : null}
         {menu.map((item) => (
           <View key={item.target}>
             <ListRow label={item.label} icon={item.icon} onPress={() => openItem(item.target)} />

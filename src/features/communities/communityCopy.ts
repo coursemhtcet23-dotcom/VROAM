@@ -19,6 +19,10 @@ const typeLabels: Record<CommunityType, string> = {
   other: 'Community',
 };
 
+export function communityTypeLabel(type: CommunityType): string {
+  return typeLabels[type];
+}
+
 /** Third line: community type, then the admin-written description when there is one. */
 export function detailLine(community: Pick<Community, 'type' | 'description'>): string {
   const type = typeLabels[community.type];

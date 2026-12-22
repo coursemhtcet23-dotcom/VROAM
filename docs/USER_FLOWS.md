@@ -180,6 +180,8 @@ The profile screen shows account summary and navigation to rides, payment histor
 
 **Implemented (Task 10):** the Home bell opens the in-app notification inbox (unread badge, mark read, mark all read, links to the ride screen each one is about). The Rides tab and Profile → My Rides list the user’s active and past rides; Profile → Payment History lists shares owed and owed to the user; Profile shows the completed-ride count. Saved Places and Settings remain placeholders. See decision log #15.
 
+**Implemented (Task 11):** staff accounts see **Admin tools** on Profile. Moderators can approve or decline restricted community requests (the requester is notified), review reports and read the audit log; admins can also create, edit and archive communities and suspend, block or reinstate accounts. Every action asks for a reason. A suspended or blocked user sees a notice on Profile and can't join communities, create rides or request seats, but can still settle payments on existing rides. There are no Figma frames for these screens. See decision log #16.
+
 | Screen | Figma frame |
 | --- | --- |
 | Profile | [Open profile](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=2-82) |
