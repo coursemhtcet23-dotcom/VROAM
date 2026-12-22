@@ -130,7 +130,7 @@ Play Console steps:
 | Other user-generated content (ride labels, notes, pickup/drop-off) | Yes | No | App functionality   | No                |
 | App interactions (requests, payment reports) | Yes  | No     | App functionality              | No                |
 
-\* The payee's UPI ID goes to the payer's own UPI app only when the payer starts a UPI payment (a user-initiated action). Supabase and Google act as service providers. Data is encrypted in transit. Deletion: users can request deletion in the app (Profile → Delete account) or by email from the deletion page; an admin processes it within 30 days and ride and payment records are kept anonymised (decision log #18). No location, contacts, files, advertising ID or analytics are collected.
+\* The payee's UPI ID goes to the payer's own UPI app only when the payer starts a UPI payment (a user-initiated action). Supabase and Google act as service providers. Data is encrypted in transit. Deletion: users delete their account themselves in the app (Profile → Delete account), effective at once, or ask by email from the deletion page (handled within 30 days); ride and payment records are kept anonymised (decision log #18). No location, contacts, files, advertising ID or analytics are collected.
 
 ## 8. Monitoring and backups
 
@@ -141,7 +141,7 @@ Play Console steps:
 ## 9. Privacy notice and consent
 
 - The public privacy policy and account deletion pages are in [`site/`](../site/) and are published by the **Public pages** workflow (`.github/workflows/pages.yml`) to `https://coursemhtcet23-dotcom.github.io/VROAM/`. Only `site/` is published; `docs/` stays internal. **Owner, once:** repository Settings → Pages → Source: **GitHub Actions**, then run the workflow (or merge a change to `site/`). Have the wording reviewed (including for India's Digital Personal Data Protection Act, 2023) before closed testing.
-- The app links to the policy from Sign-in (with the 18+ confirmation) and Profile → Privacy policy, and offers Profile → Delete account. Admins process deletion requests in Admin tools → Deletion requests; the operator steps are in [liquibase/README.md](../liquibase/README.md#account-deletion-operations).
+- The app links to the policy from Sign-in (with the 18+ confirmation) and Profile → Privacy policy, and offers Profile → Delete account, which deletes the account at once ([ACCOUNT_DELETION.md](ACCOUNT_DELETION.md)). Email requests are handled by the operator with one SQL script ([liquibase/README.md](../liquibase/README.md#account-deletion-operations)).
 - The profile setup screen already says the phone number is optional and unverified; the UPI screen says the format check is not verification ([UPI_VALIDATION.md](UPI_VALIDATION.md)).
 
 ## Known limitations
@@ -182,5 +182,5 @@ Women Only, UPI verification and phone verification are not blockers: they stay 
 | End-to-end test on a real Android release build with a test Supabase project | **Operator** (not run in development: no test-project credentials, no device build yet)              |
 | Figma comparison of key screens at one device size            | Not re-run for release (Figma API access unavailable); known deviations are in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) |
 | Expo and Play Console accounts, store listing, Data safety, content rating | **Owner**                                                                                                |
-| Account deletion, privacy policy, target audience            | Built (VROAM-14). **Owner:** enable GitHub Pages, review the policy wording, test the untested operator SQL on a non-production project |
+| Account deletion, privacy policy, target audience            | Built (VROAM-14). **Owner:** enable GitHub Pages, review the policy wording, test account deletion (its Supabase Auth step is untested) on a non-production Supabase project |
 | Closed test: 12 testers for 14 days                          | **Owner**                                                                                                             |

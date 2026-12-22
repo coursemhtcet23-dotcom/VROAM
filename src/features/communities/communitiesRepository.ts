@@ -43,7 +43,6 @@ export type CommunityErrorKind =
   | 'removed'
   | 'notActive'
   | 'accountRestricted'
-  | 'deletionPending'
   | 'forbidden'
   | 'unknown';
 
@@ -64,8 +63,6 @@ const messages: Record<CommunityErrorKind, string> = {
   notActive: 'You can only leave a community you’ve joined.',
   accountRestricted:
     'Your account is restricted, so you can’t join communities right now. Contact the VROAM team if you think this is a mistake.',
-  deletionPending:
-    'You’ve asked for your account to be deleted, so you can’t start anything new. To keep using VROAM, cancel the request in Profile → Delete account.',
   forbidden: 'You don’t have permission to do that.',
   unknown: 'Something went wrong. Please try again.',
 };
@@ -77,7 +74,6 @@ const membershipCodes: Record<string, CommunityErrorKind> = {
   VRC03: 'removed',
   VRC04: 'notActive',
   VRU01: 'accountRestricted',
-  VRD06: 'deletionPending',
 };
 
 /** Maps PostgREST/Postgres errors to user-facing categories. Exported for tests. */

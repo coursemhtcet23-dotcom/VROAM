@@ -170,7 +170,6 @@ export type RideErrorKind =
   | 'notificationNotFound'
   | 'accountRestricted'
   | 'otherAccountRestricted'
-  | 'deletionPending'
   | 'offline'
   | 'sessionExpired'
   | 'profileMissing'
@@ -234,8 +233,6 @@ const messages: Record<RideErrorKind, string> = {
     'Your account is restricted, so you can’t post rides or request seats. Rides you’re already on, and their payments, still work. Contact the VROAM team if you think this is a mistake.',
   otherAccountRestricted:
     'This can’t be done right now because the other person’s account is restricted.',
-  deletionPending:
-    'You’ve asked for your account to be deleted, so you can’t start anything new. To keep using VROAM, cancel the request in Profile → Delete account.',
   offline: 'You seem to be offline. Check your connection and try again.',
   sessionExpired: 'Your session has expired. Please sign in again.',
   profileMissing: 'Finish setting up your profile before posting a ride.',
@@ -290,7 +287,6 @@ const rideCodes: Record<string, RideErrorKind> = {
   VRN01: 'notificationNotFound',
   VRU01: 'accountRestricted',
   VRU02: 'otherAccountRestricted',
-  VRD06: 'deletionPending',
 };
 
 /** Exported for tests. */

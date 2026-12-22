@@ -14,7 +14,6 @@ import {
 } from '../../components';
 import {
   blockerCopy,
-  DELETION_PROCESSING_DAYS,
   deletedItems,
   keptItems,
   type DeletionBlocker,
@@ -29,10 +28,9 @@ import { spacing } from '../../theme';
 type LoadState =
   | { status: 'loading' }
   | { status: 'error'; error: AdminError }
-  | { status: 'ready'; mine: MyAccountDeletion };
-
-const formatDay = (date: Date) =>
-  date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  | { status: 'ready'; mine: MyAccountDeletion }
+  /** The backend deleted the account; the app is clearing the session on this phone. */
+  | { status: 'deleted'; signOutError: string | null };
 
 function Bullets({ items, testID }: { items: readonly string[]; testID?: string }) {
   return (
@@ -47,10 +45,10 @@ function Bullets({ items, testID }: { items: readonly string[]; testID?: string 
 }
 
 /**
- * Profile → Delete account (VROAM-14). The user asks for their own account to be deleted;
- * an admin processes the request. The backend refuses while rides or payments are
- * unfinished and says which, and the user is signed out only after it confirms the request.
- * After signing in again they see the pending request here and can cancel it.
+ * Profile → Delete account (VROAM-14; flow in docs/ACCOUNT_DELETION.md). The user deletes
+ * their own account at once. The backend refuses while rides or payments are unfinished and
+ * says which, and refuses admin accounts. The session on this phone is cleared only after
+ * the backend confirms the deletion.
  */
 export function DeleteAccountScreen({ navigation }: RootStackScreenProps<'DeleteAccount'>) {
   const repository = useAdminRepository();
@@ -59,12 +57,15 @@ export function DeleteAccountScreen({ navigation }: RootStackScreenProps<'Delete
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<AdminError | null>(null);
-  const [signOutError, setSignOutError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const result = await repository.getMyDeletion();
-    setState(
-      result.ok ? { status: 'ready', mine: result.data } : { status: 'error', error: result.error },
+    setState((current) =>
+      current.status === 'deleted'
+        ? current
+        : result.ok
+          ? { status: 'ready', mine: result.data }
+          : { status: 'error', error: result.error },
     );
   }, [repository]);
 
@@ -74,46 +75,40 @@ export function DeleteAccountScreen({ navigation }: RootStackScreenProps<'Delete
     }, [load]),
   );
 
-  const showBlockers = (blockers: DeletionBlocker[]) =>
+  const showRefusal = (error: AdminError) => {
+    const blockers: DeletionBlocker[] | undefined =
+      error.kind === 'deletionBlocked' ? error.blockers : undefined;
+    const isAdmin = error.kind === 'adminDeletion';
     setState((current) =>
       current.status === 'ready'
-        ? { status: 'ready', mine: { ...current.mine, blockers } }
+        ? {
+            status: 'ready',
+            mine: {
+              blockers: blockers ?? current.mine.blockers,
+              isAdmin: isAdmin || current.mine.isAdmin,
+            },
+          }
         : current,
     );
+  };
 
-  const request = async () => {
+  const deleteAccount = async () => {
     setBusy(true);
     setActionError(null);
-    const result = await repository.requestDeletion();
+    const result = await repository.deleteMyAccount();
     if (!result.ok) {
       setBusy(false);
       setConfirming(false);
       setActionError(result.error);
-      if (result.error.kind === 'deletionBlocked' && result.error.blockers) {
-        showBlockers(result.error.blockers);
-      }
+      showRefusal(result.error);
       return;
     }
-    // The request is saved; only now sign out.
+    // The account is deleted; only now clear the session on this phone.
+    setState({ status: 'deleted', signOutError: null });
     const signedOut = await signOut();
     setBusy(false);
     setConfirming(false);
-    if (!signedOut.ok) {
-      setSignOutError(signedOut.message);
-      void load();
-    }
-  };
-
-  const cancel = async () => {
-    setBusy(true);
-    setActionError(null);
-    const result = await repository.cancelDeletion();
-    setBusy(false);
-    if (!result.ok) {
-      setActionError(result.error);
-      return;
-    }
-    void load();
+    if (!signedOut.ok) setState({ status: 'deleted', signOutError: signedOut.message });
   };
 
   const header = <AppBar title="Delete account" onBack={navigation.goBack} />;
@@ -140,60 +135,51 @@ export function DeleteAccountScreen({ navigation }: RootStackScreenProps<'Delete
       </Screen>
     );
   }
-
-  const { mine } = state;
-  const errorPanel =
-    actionError && actionError.kind !== 'deletionBlocked' ? (
-      <InfoPanel tone="danger" live title="That didn’t work" message={actionError.message} />
-    ) : null;
-  const signOutPanel = signOutError ? (
-    <InfoPanel
-      tone="danger"
-      live
-      title="Request saved, but you’re still signed in"
-      message={`${signOutError} Your deletion request was saved. Sign out from Profile.`}
-    />
-  ) : null;
-
-  if (mine.status === 'requested') {
+  if (state.status === 'deleted') {
     return (
-      <Screen testID="delete-account-screen" header={header}>
+      <Screen testID="delete-account-screen">
         <InfoPanel
-          testID="delete-account-pending"
+          testID="delete-account-done"
           tone="brand"
-          title="Deletion requested"
-          message={`You asked on ${mine.requestedAt ? formatDay(mine.requestedAt) : 'an earlier date'}. An admin will delete your account within ${DELETION_PROCESSING_DAYS} days. Until then you can’t post rides, request seats or join communities. Cancel the request to keep using VROAM.`}
-        />
-        {signOutPanel}
-        {errorPanel}
-        <Button
-          label="Cancel deletion request"
-          variant="secondary"
-          loading={busy}
-          onPress={() => void cancel()}
-          testID="delete-account-cancel"
+          live
+          title="Your account was deleted"
+          message={
+            state.signOutError
+              ? `${state.signOutError} Your account is already deleted; close and reopen VROAM to finish signing out.`
+              : 'Signing you out…'
+          }
         />
       </Screen>
     );
   }
 
-  if (mine.isStaff) {
+  const { mine } = state;
+  if (mine.isAdmin) {
     return (
       <Screen testID="delete-account-screen" header={header}>
         <InfoPanel
-          testID="delete-account-staff"
-          title="Staff accounts can’t be deleted here"
-          message="Ask the VROAM operator to remove your staff role first. You can then request deletion like anyone else."
+          testID="delete-account-admin"
+          title="Admin accounts can’t be deleted"
+          message="This account has an admin or moderator role, which belongs to the VROAM app owners."
         />
       </Screen>
     );
   }
 
   const blocked = mine.blockers.length > 0;
+  const errorPanel =
+    actionError && actionError.kind !== 'deletionBlocked' ? (
+      <InfoPanel
+        tone="danger"
+        live
+        title="That didn’t work"
+        message={`${actionError.message} Nothing was deleted.`}
+      />
+    ) : null;
   return (
     <Screen testID="delete-account-screen" header={header}>
       <AppText variant="subtitle" color="secondary">
-        {`Ask for your VROAM account to be deleted. An admin processes requests within ${DELETION_PROCESSING_DAYS} days, and you can cancel until then.`}
+        Delete your VROAM account now. This can’t be undone.
       </AppText>
       <View style={styles.section}>
         <AppText variant="subtitleStrong" accessibilityRole="header">
@@ -216,10 +202,9 @@ export function DeleteAccountScreen({ navigation }: RootStackScreenProps<'Delete
           message={mine.blockers.map((b) => `• ${blockerCopy[b]}`).join('\n')}
         />
       ) : null}
-      {signOutPanel}
       {errorPanel}
       <Button
-        label="Request account deletion"
+        label="Delete my account"
         variant="destructive"
         disabled={blocked}
         accessibilityHint={blocked ? 'Finish your rides and payments first' : undefined}
@@ -227,16 +212,16 @@ export function DeleteAccountScreen({ navigation }: RootStackScreenProps<'Delete
           setActionError(null);
           setConfirming(true);
         }}
-        testID="delete-account-request"
+        testID="delete-account-delete"
       />
       <ConfirmationSheet
         visible={confirming}
         title="Delete your VROAM account?"
-        message={`We’ll sign you out once your request is saved. An admin deletes your account within ${DELETION_PROCESSING_DAYS} days; until then you can sign in and cancel.`}
-        confirmLabel="Request deletion"
+        message="This can’t be undone. Your account is deleted straight away and you’ll be signed out."
+        confirmLabel="Delete"
         confirmVariant="destructive"
         busy={busy}
-        onConfirm={() => void request()}
+        onConfirm={() => void deleteAccount()}
         onCancel={() => setConfirming(false)}
       />
     </Screen>

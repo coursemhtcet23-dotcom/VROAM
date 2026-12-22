@@ -28,7 +28,6 @@ describe('toCommunityError', () => {
     ['VRC03', 'removed'],
     ['VRC04', 'notActive'],
     ['VRU01', 'accountRestricted'],
-    ['VRD06', 'deletionPending'],
     ['P0002', 'profileMissing'],
     ['28000', 'sessionExpired'],
     ['42501', 'forbidden'],

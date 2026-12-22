@@ -1,72 +1,29 @@
-import {
-  blockerCopy,
-  parseBlockerHint,
-  parseDeletionRequest,
-  parseMyAccountDeletion,
-} from '../accountDeletion';
-
-const requestRow = {
-  request_id: 'd1',
-  user_id: 'u1',
-  display_name: 'Alice Iyer',
-  profile_photo_url: '  ',
-  account_status: 'active',
-  requested_at: '2026-12-22T07:00:00.123456+00:00',
-  blockers: ['payment_payer'],
-  is_staff: false,
-};
+import { blockerCopy, parseBlockerHint, parseMyAccountDeletion } from '../accountDeletion';
 
 describe('parseMyAccountDeletion', () => {
-  it('reads a user who never asked, and a pending request', () => {
+  it('reads a user who can delete, one with blockers, and an admin', () => {
+    expect(parseMyAccountDeletion({ blockers: [], is_admin: false })).toEqual({
+      blockers: [],
+      isAdmin: false,
+    });
     expect(
-      parseMyAccountDeletion({ status: null, requested_at: null, blockers: [], is_staff: false }),
-    ).toEqual({ status: null, requestedAt: null, blockers: [], isStaff: false });
-    expect(
-      parseMyAccountDeletion({
-        status: 'requested',
-        requested_at: '2026-12-20T10:00:00Z',
-        blockers: ['ride_creator'],
-        is_staff: false,
-      }),
-    ).toEqual({
-      status: 'requested',
-      requestedAt: new Date('2026-12-20T10:00:00Z'),
-      blockers: ['ride_creator'],
-      isStaff: false,
+      parseMyAccountDeletion({ blockers: ['ride_creator', 'payment_receiver'], is_admin: false }),
+    ).toEqual({ blockers: ['ride_creator', 'payment_receiver'], isAdmin: false });
+    expect(parseMyAccountDeletion({ blockers: [], is_admin: true })).toEqual({
+      blockers: [],
+      isAdmin: true,
     });
   });
 
   it.each([
-    [{ status: 'gone', requested_at: null, blockers: [], is_staff: false }],
-    [{ status: 'requested', requested_at: null, blockers: [], is_staff: false }],
-    [{ status: null, requested_at: '2026-12-20T10:00:00Z', blockers: [], is_staff: false }],
-    [{ status: null, requested_at: null, blockers: ['unknown'], is_staff: false }],
-    [{ status: null, requested_at: null, blockers: [], is_staff: 'no' }],
+    [{ blockers: ['unknown'], is_admin: false }],
+    [{ blockers: null, is_admin: false }],
+    [{ blockers: [], is_admin: 'no' }],
+    [{ blockers: [] }],
     [null],
+    [[]],
   ])('rejects an unexpected row %#', (row) => {
     expect(parseMyAccountDeletion(row)).toBeNull();
-  });
-});
-
-describe('parseDeletionRequest', () => {
-  it('reads a queue row and treats a blank photo as none', () => {
-    expect(parseDeletionRequest(requestRow)).toEqual({
-      requestId: 'd1',
-      userId: 'u1',
-      displayName: 'Alice Iyer',
-      profilePhotoUrl: null,
-      accountStatus: 'active',
-      requestedAt: new Date('2026-12-22T07:00:00.123Z'),
-      requestedAtRaw: '2026-12-22T07:00:00.123456+00:00',
-      blockers: ['payment_payer'],
-      isStaff: false,
-    });
-  });
-
-  it('rejects missing fields and unknown blockers', () => {
-    expect(parseDeletionRequest({ ...requestRow, blockers: ['x'] })).toBeNull();
-    expect(parseDeletionRequest({ ...requestRow, is_staff: undefined })).toBeNull();
-    expect(parseDeletionRequest({ ...requestRow, requested_at: 'not a date' })).toBeNull();
   });
 });
 

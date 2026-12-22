@@ -6,7 +6,7 @@ import type {
   AdminUser,
   MembershipRequest,
 } from '../src/features/admin/admin';
-import type { DeletionRequest, MyAccountDeletion } from '../src/features/admin/accountDeletion';
+import type { MyAccountDeletion } from '../src/features/admin/accountDeletion';
 import type { AdminRepository } from '../src/features/admin/adminRepository';
 
 /** Test fixtures only; never used by the app. */
@@ -87,23 +87,8 @@ export const adminAction = (overrides: Partial<AdminAction> = {}): AdminAction =
 export const myAccountDeletion = (
   overrides: Partial<MyAccountDeletion> = {},
 ): MyAccountDeletion => ({
-  status: null,
-  requestedAt: null,
   blockers: [],
-  isStaff: false,
-  ...overrides,
-});
-
-export const deletionRequest = (overrides: Partial<DeletionRequest> = {}): DeletionRequest => ({
-  requestId: 'deletion-1',
-  userId: 'user-1',
-  displayName: 'Alice Iyer',
-  profilePhotoUrl: null,
-  accountStatus: 'active',
-  requestedAt: new Date(Date.now() - 2 * 3_600_000),
-  requestedAtRaw: '2026-12-22T07:00:00.123456+00:00',
-  blockers: [],
-  isStaff: false,
+  isAdmin: false,
   ...overrides,
 });
 
@@ -124,9 +109,6 @@ export const fakeAdminRepository = (
   updateReport: jest.fn().mockResolvedValue({ ok: true, data: 'reviewing' }),
   listActions: jest.fn().mockResolvedValue(emptyPage),
   getMyDeletion: jest.fn().mockResolvedValue({ ok: true, data: myAccountDeletion() }),
-  requestDeletion: jest.fn().mockResolvedValue({ ok: true, data: 'requested' }),
-  cancelDeletion: jest.fn().mockResolvedValue({ ok: true, data: 'cancelled' }),
-  listDeletionRequests: jest.fn().mockResolvedValue(emptyPage),
-  processDeletion: jest.fn().mockResolvedValue({ ok: true, data: 'completed' }),
+  deleteMyAccount: jest.fn().mockResolvedValue({ ok: true, data: 'deleted' }),
   ...overrides,
 });

@@ -104,7 +104,7 @@ export type RootStackParamList = {
   Notifications: undefined;
   /** Shares the user owes or is owed, from Profile → Payment History (2:82). */
   PaymentHistory: undefined;
-  /** Profile → Delete account (VROAM-14): request, see or cancel deleting your own account. */
+  /** Profile → Delete account (VROAM-14): delete your own account once nothing blocks it. */
   DeleteAccount: undefined;
   ComingSoon: { feature: ComingSoonFeature };
   /**
@@ -121,8 +121,6 @@ export type RootStackParamList = {
   /** Admins only. */
   AdminUsers: undefined;
   AdminAuditLog: undefined;
-  /** Account deletion requests. Admins only. */
-  AdminDeletionRequests: undefined;
 };
 
 export type RootStackScreenProps<T extends keyof RootStackParamList> = NativeStackScreenProps<

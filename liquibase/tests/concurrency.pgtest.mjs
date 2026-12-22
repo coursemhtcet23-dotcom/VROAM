@@ -1,7 +1,7 @@
 // Real-PostgreSQL checks that PGlite (single connection) cannot do: concurrent last-seat
 // acceptances and concurrent duplicate requests (Task 06), start racing acceptance and leave
 // racing acceptance (Task 07), duplicate fare finalization (Task 08), duplicate payment reports and cancel racing completion (Task 09), simultaneous membership
-// decisions and suspension racing a seat acceptance (Task 11), plus the full changelog round trip on a real server. Run with `npm run test:db:pg`.
+// decisions and suspension racing a seat acceptance (Task 11), account deletion racing acceptances and new actions (VROAM-14), plus the full changelog round trip on a real server. Run with `npm run test:db:pg`.
 //
 // Uses locally installed PostgreSQL binaries (initdb, pg_ctl, psql; found on PATH or in
 // PG_BIN) to create a throwaway cluster in the OS temp directory on a free localhost port,
@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
-import { loadChangesets, SUPABASE_STUB } from './harness.mjs';
+import { loadChangesets, SUPABASE_AUTH_SIGN_IN_TABLES, SUPABASE_STUB } from './harness.mjs';
 
 const exe = (name) => (process.platform === 'win32' ? `${name}.exe` : name);
 
@@ -129,6 +129,7 @@ describe('real PostgreSQL (disposable cluster)', { skip: binDir ? false : 'Postg
     assert.equal(start.status, 0, `pg_ctl start failed; see ${join(dataDir, 'server.log')}`);
     sql(`CREATE DATABASE ${DB};`, 'postgres');
     sql(SUPABASE_STUB);
+    sql(SUPABASE_AUTH_SIGN_IN_TABLES);
   });
 
   after(() => {
@@ -540,73 +541,49 @@ it('staff deciding one membership request at once: one decision, one audit row, 
   const freshUser = (name) => {
     const user = randomUUID();
     sql(`
-      INSERT INTO auth.users (id) VALUES ('${user}');
+      INSERT INTO auth.users (id, email) VALUES ('${user}', '${user}@example.test');
+      INSERT INTO auth.sessions (id, user_id) VALUES (gen_random_uuid(), '${user}');
       INSERT INTO public.profiles (id, display_name) VALUES ('${user}', '${name}');
       INSERT INTO public.community_members (community_id, user_id, status) VALUES ('${ids.community}', '${user}', 'active');
     `);
     return user;
   };
-  const deletionStatus = (user) =>
-    sql(`SELECT status FROM public.account_deletion_requests WHERE user_id = '${user}' ORDER BY requested_at DESC LIMIT 1`)[0];
+  const deleted = (user) => sql(`SELECT count(*) FROM public.account_deletions WHERE user_id = '${user}'`)[0] === '1';
+  const profileOf = (user) => sql(`SELECT display_name || '|' || status FROM public.profiles WHERE id = '${user}'`)[0];
 
-  it('processing a deletion racing its cancellation: exactly one wins, with one event and at most one audit row', async () => {
-    sql(`INSERT INTO public.admin_roles (user_id, role) VALUES ('${ids.admin}', 'admin') ON CONFLICT DO NOTHING;`);
-    for (let round = 0; round < 5; round += 1) {
-      const user = freshUser(`Deleting ${round}`);
-      sql(asUser(user, 'SELECT public.request_account_deletion();'));
-      const [request] = sql(`SELECT id FROM public.account_deletion_requests WHERE user_id = '${user}'`);
-      const [processing, cancelling] = await Promise.all([
-        session(asUser(ids.admin, `SELECT public.admin_process_account_deletion('${request}', 'round ${round}');`)),
-        session(asUser(user, 'SELECT public.cancel_account_deletion();')),
-      ]);
-      const status = deletionStatus(user);
-      if (status === 'completed') {
-        assert.equal(processing.code, 0, processing.stderr);
-        assert.match(cancelling.stderr, /VRD04/);
-        assert.deepEqual(sql(`SELECT display_name, status FROM public.profiles WHERE id = '${user}'`), ['Deleted user|blocked']);
-      } else {
-        assert.equal(status, 'cancelled');
-        assert.equal(cancelling.code, 0, cancelling.stderr);
-        assert.match(processing.stderr, /VRA04/);
-        assert.deepEqual(sql(`SELECT display_name, status FROM public.profiles WHERE id = '${user}'`), [`Deleting ${round}|active`]);
-      }
-      assert.deepEqual(sql(`SELECT count(*) FROM public.account_deletion_events WHERE request_id = '${request}'`), ['2']);
-      assert.deepEqual(
-        sql(`SELECT count(*) FROM public.admin_actions WHERE action_type = 'account_deleted' AND target_id = '${user}'`),
-        [status === 'completed' ? '1' : '0'],
-      );
-    }
-  });
-
-  it('a deletion request and a seat acceptance: whichever commits first wins, the other is refused', async () => {
-    const waiting = freshUser('Request first');
-    const first = rideWithRequests(3, [waiting]);
-    const requesting = session(asUser(waiting, 'SELECT public.request_account_deletion();\nSELECT pg_sleep(1.5);'));
-    await sleep(500);
-    const refused = await session(asUser(ids.cara, `SELECT public.respond_to_join_request('${first.requests[0]}', true);`));
-    assert.equal((await requesting).code, 0);
-    assert.match(refused.stderr, /VRU02/, refused.stderr);
-    assert.ok(refused.ms >= 700, `acceptance took ${refused.ms}ms; it should wait for the request`);
-    assert.equal(activeMembers(first.ride), 1);
-
+  it('deleting and a seat acceptance: whichever commits first wins, the other is refused', async () => {
+    // The acceptance commits first: the rider now holds a seat, so deletion is refused.
     const seated = freshUser('Accepted first');
-    const second = rideWithRequests(3, [seated]);
+    const first = rideWithRequests(3, [seated]);
     const accepting = session(
-      asUser(ids.cara, `SELECT public.respond_to_join_request('${second.requests[0]}', true);\nSELECT pg_sleep(1.5);`),
+      asUser(ids.cara, `SELECT public.respond_to_join_request('${first.requests[0]}', true);\nSELECT pg_sleep(1.5);`),
     );
     await sleep(500);
-    const requested = await session(asUser(seated, 'SELECT public.request_account_deletion();'));
+    const refused = await session(asUser(seated, 'SELECT public.delete_my_account();'));
     assert.equal((await accepting).code, 0);
-    assert.match(requested.stderr, /VRD02/, requested.stderr);
-    assert.ok(requested.ms >= 700, `request took ${requested.ms}ms; it should wait for the acceptance`);
-    assert.equal(deletionStatus(seated), undefined, 'the refused request wrote nothing');
-    assert.equal(activeMembers(second.ride), 2);
+    assert.match(refused.stderr, /VRD02/, refused.stderr);
+    assert.ok(refused.ms >= 700, `deletion took ${refused.ms}ms; it should wait for the acceptance`);
+    assert.equal(deleted(seated), false, 'the refused deletion wrote nothing');
+    assert.equal(profileOf(seated), 'Accepted first|active');
+    assert.equal(activeMembers(first.ride), 2);
+
+    // Deletion commits first: the pending request is withdrawn, so the acceptance fails.
+    const leaving = freshUser('Deleted first');
+    const second = rideWithRequests(3, [leaving]);
+    const deleting = session(asUser(leaving, 'SELECT public.delete_my_account();\nSELECT pg_sleep(1.5);'));
+    await sleep(500);
+    const accepted = await session(asUser(ids.cara, `SELECT public.respond_to_join_request('${second.requests[0]}', true);`));
+    assert.equal((await deleting).code, 0, 'deletion succeeded');
+    assert.notEqual(accepted.code, 0, accepted.stdout);
+    assert.ok(accepted.ms >= 700, `acceptance took ${accepted.ms}ms; it should wait for the deletion`);
+    assert.equal(deleted(leaving), true);
+    assert.equal(activeMembers(second.ride), 1);
   });
 
-  it('processing racing a new ride, a seat acceptance and a staff approval: no deadlock, nothing new gets in', async () => {
+  it('deleting racing a new ride, a seat acceptance and a staff approval: no deadlock, never deleted with anything open', async () => {
     sql(`INSERT INTO public.admin_roles (user_id, role) VALUES ('${ids.admin}', 'admin') ON CONFLICT DO NOTHING;`);
-    for (let round = 0; round < 3; round += 1) {
-      const user = freshUser(`Leaving ${round}`);
+    for (let round = 0; round < 4; round += 1) {
+      const user = freshUser(`Racing ${round}`);
       const { ride, requests } = rideWithRequests(4, [user]);
       const community = randomUUID();
       sql(`
@@ -615,10 +592,8 @@ it('staff deciding one membership request at once: one decision, one audit row, 
         INSERT INTO public.community_members (community_id, user_id, status) VALUES ('${community}', '${user}', 'pending');
       `);
       const [membership] = sql(`SELECT id FROM public.community_members WHERE community_id = '${community}'`);
-      sql(asUser(user, 'SELECT public.request_account_deletion();'));
-      const [request] = sql(`SELECT id FROM public.account_deletion_requests WHERE user_id = '${user}'`);
-      const [processing, posting, accepting, approving] = await Promise.all([
-        session(asUser(ids.admin, `SELECT public.admin_process_account_deletion('${request}', 'round ${round}');`)),
+      const results = await Promise.all([
+        session(asUser(user, 'SELECT public.delete_my_account();')),
         session(
           asUser(
             user,
@@ -628,17 +603,25 @@ it('staff deciding one membership request at once: one decision, one audit row, 
         session(asUser(ids.cara, `SELECT public.respond_to_join_request('${requests[0]}', true);`)),
         session(asUser(ids.admin, `SELECT public.admin_decide_membership('${membership}', true, 'race');`)),
       ]);
-      for (const r of [processing, posting, accepting, approving]) assert.doesNotMatch(r.stderr, /deadlock/);
-      if (approving.code !== 0) assert.match(approving.stderr, /VRA04/, approving.stderr);
-      assert.deepEqual(sql(`SELECT status FROM public.community_members WHERE id = '${membership}'`), ['left']);
-      assert.equal(processing.code, 0, processing.stderr);
-      assert.match(posting.stderr, /VRD06|VRU01|VRR04/, posting.stderr);
-      assert.notEqual(accepting.code, 0, accepting.stderr);
-      assert.equal(deletionStatus(user), 'completed');
-      assert.deepEqual(sql(`SELECT count(*) FROM public.ride_members WHERE user_id = '${user}'`), ['0']);
-      assert.deepEqual(sql(`SELECT count(*) FROM public.rides WHERE creator_id = '${user}'`), ['0']);
-      assert.equal(activeMembers(ride), 1);
+      for (const r of results) assert.doesNotMatch(r.stderr, /deadlock/);
+      const [deleting] = results;
+      const openRides = sql(`SELECT count(*) FROM public.rides WHERE creator_id = '${user}' AND status = 'open'`)[0];
+      const seats = sql(`SELECT count(*) FROM public.ride_members WHERE user_id = '${user}' AND status = 'active'`)[0];
+      if (deleting.code === 0) {
+        assert.equal(deleted(user), true);
+        assert.equal(profileOf(user), 'Deleted user|blocked');
+        assert.equal(openRides, '0', 'no ride got in after deletion');
+        assert.equal(seats, '0', 'no seat got in after deletion');
+        assert.deepEqual(sql(`SELECT status FROM public.community_members WHERE id = '${membership}'`), ['left']);
+        assert.deepEqual(sql(`SELECT count(*) FROM auth.sessions WHERE user_id = '${user}'`), ['0']);
+      } else {
+        // A ride or seat committed first, so deletion was refused and changed nothing.
+        assert.match(deleting.stderr, /VRD02/, deleting.stderr);
+        assert.equal(deleted(user), false);
+        assert.equal(profileOf(user), `Racing ${round}|active`);
+        assert.ok(openRides !== '0' || seats !== '0', 'a refusal means something open got in first');
+      }
+      assert.ok(activeMembers(ride) <= 2);
     }
   });
 });
-

@@ -6,7 +6,6 @@ import { AdminCommunitiesScreen } from '../screens/admin/AdminCommunitiesScreen'
 import { AdminCommunityFormScreen } from '../screens/admin/AdminCommunityFormScreen';
 import { AdminHomeScreen } from '../screens/admin/AdminHomeScreen';
 import { AdminUsersScreen } from '../screens/admin/AdminUsersScreen';
-import { DeletionRequestsScreen } from '../screens/admin/DeletionRequestsScreen';
 import { AuditLogScreen } from '../screens/admin/AuditLogScreen';
 import { MembershipRequestsScreen } from '../screens/admin/MembershipRequestsScreen';
 import { ReportsScreen } from '../screens/admin/ReportsScreen';
@@ -138,7 +137,6 @@ export function RootNavigator() {
           <Root.Screen name="AdminCommunityForm" component={AdminCommunityFormScreen} />
           <Root.Screen name="AdminUsers" component={AdminUsersScreen} />
           <Root.Screen name="AdminAuditLog" component={AuditLogScreen} />
-          <Root.Screen name="AdminDeletionRequests" component={DeletionRequestsScreen} />
           <Root.Screen name="DeleteAccount" component={DeleteAccountScreen} />
           <Root.Screen name="ComingSoon" component={ComingSoonScreen} />
         </Root.Group>

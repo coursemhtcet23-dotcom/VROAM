@@ -17,12 +17,7 @@ import type { RootStackParamList, RootStackScreenProps } from '../../navigation/
 
 type AdminRoute = Extract<
   keyof RootStackParamList,
-  | 'AdminMembershipRequests'
-  | 'AdminReports'
-  | 'AdminCommunities'
-  | 'AdminUsers'
-  | 'AdminDeletionRequests'
-  | 'AdminAuditLog'
+  'AdminMembershipRequests' | 'AdminReports' | 'AdminCommunities' | 'AdminUsers' | 'AdminAuditLog'
 >;
 
 const sections: readonly {
@@ -40,18 +35,12 @@ const sections: readonly {
   { label: 'Reports', icon: 'flag-outline', route: 'AdminReports', adminOnly: false },
   { label: 'Communities', icon: 'business-outline', route: 'AdminCommunities', adminOnly: true },
   { label: 'Users', icon: 'person-outline', route: 'AdminUsers', adminOnly: true },
-  {
-    label: 'Deletion requests',
-    icon: 'trash-outline',
-    route: 'AdminDeletionRequests',
-    adminOnly: true,
-  },
   { label: 'Audit log', icon: 'document-text-outline', route: 'AdminAuditLog', adminOnly: false },
 ];
 
 /**
  * Admin tools (Task 11), from Profile. Moderators review membership requests and reports;
- * admins also manage communities, account status and account deletion requests (VROAM-14). The menu follows the role the database
+ * admins also manage communities and account status. The menu follows the role the database
  * reports, and every admin function checks that role again.
  */
 export function AdminHomeScreen({ navigation }: RootStackScreenProps<'Admin'>) {

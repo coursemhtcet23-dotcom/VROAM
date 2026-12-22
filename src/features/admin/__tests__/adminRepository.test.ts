@@ -29,9 +29,9 @@ describe('toAdminError', () => {
     ['VRA05', 'protectedAccount'],
     ['VRA06', 'duplicateName'],
     ['VRU02', 'otherAccountRestricted'],
-    ['VRD01', 'noDeletionRequest'],
+    ['VRD01', 'noProfile'],
     ['VRD02', 'deletionBlocked'],
-    ['VRD03', 'staffDeletion'],
+    ['VRD03', 'adminDeletion'],
     ['VRD04', 'alreadyDeleted'],
     ['VRD05', 'deletedAccount'],
     ['42501', 'forbidden'],
@@ -170,27 +170,21 @@ describe('createAdminRepository', () => {
 
 describe('account deletion calls', () => {
   it('reads the caller’s own deletion status', async () => {
-    const rpc = ok([{ status: null, requested_at: null, blockers: [], is_staff: false }]);
+    const rpc = ok([{ blockers: ['ride_rider'], is_admin: false }]);
     expect(await createAdminRepository(clientWith(rpc)).getMyDeletion()).toEqual({
       ok: true,
-      data: { status: null, requestedAt: null, blockers: [], isStaff: false },
+      data: { blockers: ['ride_rider'], isAdmin: false },
     });
     expect(rpc).toHaveBeenCalledWith('get_my_account_deletion');
   });
 
-  it('requests and cancels with no arguments, so nobody can name another user', async () => {
-    const requesting = ok('requested');
-    expect(await createAdminRepository(clientWith(requesting)).requestDeletion()).toEqual({
+  it('deletes with no arguments, so nobody can name another user', async () => {
+    const deleting = ok('deleted');
+    expect(await createAdminRepository(clientWith(deleting)).deleteMyAccount()).toEqual({
       ok: true,
-      data: 'requested',
+      data: 'deleted',
     });
-    expect(requesting).toHaveBeenCalledWith('request_account_deletion', {});
-    const cancelling = ok('cancelled');
-    expect(await createAdminRepository(clientWith(cancelling)).cancelDeletion()).toEqual({
-      ok: true,
-      data: 'cancelled',
-    });
-    expect(cancelling).toHaveBeenCalledWith('cancel_account_deletion', {});
+    expect(deleting).toHaveBeenCalledWith('delete_my_account', {});
   });
 
   it('passes the blockers from a refusal', async () => {
@@ -198,7 +192,7 @@ describe('account deletion calls', () => {
       data: null,
       error: { code: 'VRD02', message: 'x', details: '', hint: 'ride_creator,payment_receiver' },
     });
-    expect(await createAdminRepository(clientWith(rpc)).requestDeletion()).toEqual({
+    expect(await createAdminRepository(clientWith(rpc)).deleteMyAccount()).toEqual({
       ok: false,
       error: {
         kind: 'deletionBlocked',
@@ -208,44 +202,12 @@ describe('account deletion calls', () => {
     });
   });
 
-  it('lists the queue with a keyset cursor and processes with a trimmed reason', async () => {
-    const row = {
-      request_id: 'd1',
-      user_id: 'u1',
-      display_name: 'Alice',
-      profile_photo_url: null,
-      account_status: 'active',
-      requested_at: '2026-12-22T07:00:00.123456+00:00',
-      blockers: [],
-      is_staff: false,
-    };
-    const listing = ok(Array.from({ length: 20 }, (_, i) => ({ ...row, request_id: `d${i}` })));
-    const page = await createAdminRepository(clientWith(listing)).listDeletionRequests({
-      afterRequestedAt: '2026-12-21T00:00:00Z',
-      afterId: 'd0',
-    });
-    expect(listing).toHaveBeenCalledWith('admin_list_deletion_requests', {
-      p_after_requested_at: '2026-12-21T00:00:00Z',
-      p_after_id: 'd0',
-      p_limit: 20,
-    });
-    expect(page.ok && page.data.nextCursor).toEqual({
-      afterRequestedAt: '2026-12-22T07:00:00.123456+00:00',
-      afterId: 'd19',
-    });
-    const processing = ok('completed');
-    expect(
-      await createAdminRepository(clientWith(processing)).processDeletion('d1', '  Asked  '),
-    ).toEqual({
-      ok: true,
-      data: 'completed',
-    });
-    expect(processing).toHaveBeenCalledWith('admin_process_account_deletion', {
-      p_request_id: 'd1',
-      p_reason: 'Asked',
-    });
-    expect(
-      (await createAdminRepository(clientWith(failing('VRA01'))).processDeletion('d1', 'x')).ok,
-    ).toBe(false);
+  it('treats an unexpected result as a failure', async () => {
+    expect((await createAdminRepository(clientWith(ok('requested'))).deleteMyAccount()).ok).toBe(
+      false,
+    );
+    expect((await createAdminRepository(clientWith(failing('VRD03'))).deleteMyAccount()).ok).toBe(
+      false,
+    );
   });
 });
