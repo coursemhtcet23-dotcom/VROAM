@@ -41,7 +41,9 @@ export type ListSkeletonRow =
   /** RequestCard: 34 pt photo, name and route, without Accept/Reject. */
   | 'request'
   /** Title, caption and a status pill (payment history, admin lists). */
-  | 'text';
+  | 'text'
+  /** Ride chat message: 34 pt photo, name and time, two lines of text (VROAM-21). */
+  | 'message';
 
 function CommunityRowSkeleton({ select }: { select: boolean }) {
   return (
@@ -138,6 +140,19 @@ function TextRowSkeleton() {
   );
 }
 
+function MessageRowSkeleton() {
+  return (
+    <View style={styles.requestRow}>
+      <Skeleton shape="circle" size={sizes.selectionAvatar} />
+      <View style={styles.labels}>
+        <Skeleton shape="line" variant="label" width="35%" />
+        <Skeleton shape="line" variant="body" width="85%" />
+        <Skeleton shape="line" variant="body" width="55%" />
+      </View>
+    </View>
+  );
+}
+
 function RowSkeleton({ row }: { row: ListSkeletonRow }) {
   switch (row) {
     case 'community':
@@ -156,6 +171,8 @@ function RowSkeleton({ row }: { row: ListSkeletonRow }) {
       return <RequestRowSkeleton />;
     case 'text':
       return <TextRowSkeleton />;
+    case 'message':
+      return <MessageRowSkeleton />;
   }
 }
 

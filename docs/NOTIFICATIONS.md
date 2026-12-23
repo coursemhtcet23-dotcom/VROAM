@@ -31,6 +31,17 @@ Inbox messages never include those either, and the push copies the inbox text on
 | `payment_due`, `payment_confirmed`, `payment_disputed` | Rider             | Your payment       |
 | `payment_reported`                                  | Ride creator         | Settlement         |
 | `membership_approved`, `membership_rejected`        | Requester            | My communities     |
+| `ride_chat` (VROAM-21, no inbox item)               | Ride chat readers    | Ride chat          |
+
+**Ride chat pushes (VROAM-21)** are the one exception to “a push copies an inbox item”: they
+have **no inbox (bell) item**, so `notification_id` is empty, and they **never contain message
+text**. The wording is “<Name> wrote in your ride to <destination>” / “Open the ride chat to read
+it.”, or for several messages “New messages in your ride to <destination>” / “N new messages.
+Open the ride chat to read them.” At most one per person per ride every 5 minutes, and each
+carries the Android tag `ride-chat-<ride id>` so a newer one replaces the older one on the phone.
+The sender, anyone who muted the chat, anyone who blocked the sender and anyone viewing the chat
+get none; this is checked again when the dispatcher claims the push. Details:
+[RIDE_CHAT.md](RIDE_CHAT.md#push-notifications).
 
 ## How a push is sent
 
@@ -78,7 +89,8 @@ Key points:
 | ---------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------- |
 | Inbox notification           | `notifications`                      | As before (Task 10); cleared when the account is deleted                                    |
 | Phone registration (`push_devices`): Expo push token, platform, on/off | Supabase (West EU) | Until sign-out on that phone, account deletion, or the user's 11th newest phone replaces it. A token Expo reports as unregistered is kept switched off until the app registers it again |
-| Queue row (`push_deliveries`): which notification, which phone, status, attempts, Expo ticket id, short error code | Supabase | **Deleted as soon as it's finished** (delivered, or failed for good), and in any case **after 24 hours** |
+| Chat push window (`ride_chat_push_state`), viewing heartbeat (`ride_chat_viewing`) | Supabase | Until the chat's messages are deleted (10 days after it closes) or the account is deleted |
+| Queue row (`push_deliveries`): which notification (or ride chat), which phone, status, attempts, Expo ticket id, short error code | Supabase | **Deleted as soon as it's finished** (delivered, or failed for good), and in any case **after 24 hours** |
 | HTTP call log from pg_net    | `net._http_response` (Supabase)      | 6 hours (pg_net default). Holds only the function's status and run counts, never tokens or text |
 | Push receipts                | Expo                                 | 24 hours (Expo)                                                                             |
 | The push itself              | Expo and Google FCM, then the phone  | Under Expo's and Google's terms                                                             |
@@ -239,7 +251,7 @@ B requests seats). **None of these have been run yet.**
 - **Pushes are sent for 24 hours at most.** After a longer outage, queued pushes are dropped;
   the inbox still has them.
 - The badge count on the app icon isn't set; the bell count on Home is the unread count.
-- No iOS push, live-updating notifications, marketing messages, chat, email or SMS.
+- No iOS push, live-updating notifications, marketing messages, email or SMS. Ride chat pushes (VROAM-21) have no inbox item.
 
 ## Privacy policy and Data safety: draft changes for review
 

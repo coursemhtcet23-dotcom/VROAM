@@ -100,6 +100,28 @@ describe('buildMessage', () => {
       notificationId: '10000000-0000-4000-8000-000000000001',
       type: 'membership_approved',
     });
+    expect(message).not.toHaveProperty('tag');
+  });
+
+  it('sends a ride chat push with no notification id and a tag per ride (VROAM-21)', () => {
+    const message = buildMessage(
+      delivery(1, {
+        notification_id: null,
+        notification_type: 'ride_chat',
+        title: 'Cara Shah wrote in your ride to VJTI Campus',
+        body: 'Open the ride chat to read it.',
+      }),
+    );
+    expect(message).toEqual({
+      to: 'ExponentPushToken[test-1]',
+      title: 'Cara Shah wrote in your ride to VJTI Campus',
+      body: 'Open the ride chat to read it.',
+      sound: 'default',
+      priority: 'high',
+      channelId: ANDROID_CHANNEL_ID,
+      tag: 'ride-chat-20000000-0000-4000-8000-000000000001',
+      data: { type: 'ride_chat', rideId: '20000000-0000-4000-8000-000000000001' },
+    });
   });
 });
 

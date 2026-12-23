@@ -107,6 +107,8 @@ export const fakeAdminRepository = (
   setUserStatus: jest.fn().mockResolvedValue({ ok: true, data: 'suspended' }),
   listReports: jest.fn().mockResolvedValue(emptyPage),
   updateReport: jest.fn().mockResolvedValue({ ok: true, data: 'reviewing' }),
+  getReportChat: jest.fn().mockResolvedValue({ ok: true, data: [] }),
+  hideChatMessage: jest.fn().mockResolvedValue({ ok: true, data: 'hidden' }),
   listActions: jest.fn().mockResolvedValue(emptyPage),
   getMyDeletion: jest.fn().mockResolvedValue({ ok: true, data: myAccountDeletion() }),
   deleteMyAccount: jest.fn().mockResolvedValue({ ok: true, data: 'deleted' }),

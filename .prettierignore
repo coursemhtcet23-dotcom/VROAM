@@ -10,3 +10,5 @@ CLAUDE.md
 README.md
 task
 docs
+# Written by the Supabase CLI when a project is linked (git-ignored).
+supabase/.temp

@@ -78,6 +78,8 @@ export type RootStackParamList = {
   RideRequests: { rideId: string };
   /** The creator's lobby (2:46): members, capacity, start and cancel. */
   RideLobby: { rideId: string };
+  /** The ride's group chat (VROAM-21); `route` is the ride's "From → To" line, when known. */
+  RideChat: { rideId: string; route?: string };
   /** Early-start confirmation (2:50). */
   StartRide: { rideId: string };
   /** Rider's leave confirmation (14:53). */
@@ -131,6 +133,8 @@ export type RootStackParamList = {
   Admin: undefined;
   AdminMembershipRequests: undefined;
   AdminReports: undefined;
+  /** A ride chat report's messages (VROAM-21); each opening is audited. */
+  AdminReportChat: { reportId: string; reportedUserName: string };
   /** Admins only. */
   AdminCommunities: undefined;
   /** Create (no community) or edit/archive the given community. Admins only. */

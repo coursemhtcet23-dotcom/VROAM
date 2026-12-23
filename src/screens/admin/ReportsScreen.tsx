@@ -40,8 +40,9 @@ const filters: readonly { label: string; status: ReportStatus | null }[] = [
 
 /**
  * User reports (moderators and admins), newest first. A report moves open → reviewing →
- * resolved or dismissed; each change needs a reason and is audited. Reporting itself has no
- * screen in the MVP yet, so reports exist only if they were added another way.
+ * resolved or dismissed; each change needs a reason and is audited. Riders report messages
+ * and people from a ride chat (VROAM-21), the only way reports are made; a report linked to a
+ * ride opens its chat messages (that view is audited).
  */
 export function ReportsScreen({ navigation }: RootStackScreenProps<'AdminReports'>) {
   const [status, setStatus] = useState<ReportStatus | null>('open');
@@ -60,12 +61,27 @@ export function ReportsScreen({ navigation }: RootStackScreenProps<'AdminReports
           />
         ))}
       </ChoiceChipGroup>
-      <ReportList key={status ?? 'all'} status={status} />
+      <ReportList
+        key={status ?? 'all'}
+        status={status}
+        onViewChat={(report) =>
+          navigation.navigate('AdminReportChat', {
+            reportId: report.reportId,
+            reportedUserName: report.reportedUserName,
+          })
+        }
+      />
     </Screen>
   );
 }
 
-function ReportList({ status }: { status: ReportStatus | null }) {
+function ReportList({
+  status,
+  onViewChat,
+}: {
+  status: ReportStatus | null;
+  onViewChat: (report: AdminReport) => void;
+}) {
   const repository = useAdminRepository();
   const load = useCallback(
     (cursor: BeforeCursor | null) => repository.listReports(status, cursor),
@@ -125,6 +141,14 @@ function ReportList({ status }: { status: ReportStatus | null }) {
                 <AppText variant="caption" color="secondary">
                   {report.description}
                 </AppText>
+              ) : null}
+              {report.rideOrigin ? (
+                <Button
+                  label="View chat messages"
+                  variant="tertiary"
+                  onPress={() => onViewChat(report)}
+                  testID={`admin-report-chat-${report.reportId}`}
+                />
               ) : null}
               <View style={styles.pills}>
                 <StatusPill

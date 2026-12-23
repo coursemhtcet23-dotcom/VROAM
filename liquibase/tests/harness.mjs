@@ -12,7 +12,7 @@ import { PGlite } from '@electric-sql/pglite';
 
 const liquibaseDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-// Same Supabase objects as the "Create Supabase Auth stub" step in .github/workflows/liquibase.yml.
+// Same Supabase objects as the "Create Supabase Auth and Realtime stub" step in .github/workflows/liquibase.yml.
 export const SUPABASE_STUB = `
 CREATE ROLE anon NOLOGIN;
 CREATE ROLE authenticated NOLOGIN;
@@ -27,6 +27,29 @@ $$;
 GRANT USAGE ON SCHEMA auth, public TO anon, authenticated;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated;
+-- Supabase Realtime (VROAM-21): realtime.messages with RLS, topic() and send(), enough for
+-- the ride chat channel policy and the broadcasts sent by the database.
+CREATE SCHEMA realtime;
+CREATE TABLE realtime.messages (
+  id bigserial PRIMARY KEY,
+  topic text NOT NULL,
+  extension text NOT NULL,
+  payload jsonb,
+  event text,
+  private boolean NOT NULL DEFAULT false,
+  inserted_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;
+CREATE FUNCTION realtime.topic() RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT NULLIF(current_setting('realtime.topic', true), '')
+$$;
+CREATE FUNCTION realtime.send(payload jsonb, event text, topic text, private boolean DEFAULT true)
+RETURNS void LANGUAGE sql AS $$
+  INSERT INTO realtime.messages (topic, extension, payload, event, private)
+  VALUES ($3, 'broadcast', $1, $2, $4)
+$$;
+GRANT USAGE ON SCHEMA realtime TO anon, authenticated;
+GRANT SELECT ON realtime.messages TO authenticated;
 `;
 
 /**
