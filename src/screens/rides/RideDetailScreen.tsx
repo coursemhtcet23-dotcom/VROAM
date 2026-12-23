@@ -55,6 +55,7 @@ import {
 import { useRidesRepository } from '../../features/rides/RidesProvider';
 import { useRideAndRequest } from '../../features/rides/useRideAndRequest';
 import { backToRides } from '../../navigation/rideNavigation';
+import { RideChatLink } from './RideChatLink';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { spacing } from '../../theme';
 
@@ -262,6 +263,13 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
       ) : (
         <>
           <RideHeading ride={state.ride.data} />
+          {state.ride.data.viewerRole !== 'community' ? (
+            <RideChatLink
+              rideId={state.ride.data.id}
+              route={routeLine(state.ride.data.origin, state.ride.data.destination)}
+              refreshKey={pinKey}
+            />
+          ) : null}
           <SummaryCard
             title="Ride details"
             testID="ride-detail-summary"

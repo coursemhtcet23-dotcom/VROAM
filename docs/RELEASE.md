@@ -41,7 +41,7 @@ Follow [AUTH_SETUP.md](AUTH_SETUP.md). For the release build:
 4. In the Supabase SQL editor run `NOTIFY pgrst, 'reload schema';` so the API sees new functions.
 5. Verify (section 4).
 
-Changelogs up to `013-release-hardening.sql` must be applied before the release build is tested. Push notifications (VROAM-16) also need changelog `015-push-notifications.sql`, the `push-dispatch` Edge Function and the one-time setup in [NOTIFICATIONS.md](NOTIFICATIONS.md#owner-setup); without that setup the app works and the inbox fills, but no pushes are sent.
+Changelogs up to `013-release-hardening.sql` must be applied before the release build is tested. Push notifications (VROAM-16) also need changelog `015-push-notifications.sql`, the `push-dispatch` Edge Function and the one-time setup in [NOTIFICATIONS.md](NOTIFICATIONS.md#owner-setup); without that setup the app works and the inbox fills, but no pushes are sent. Ride chat (VROAM-21) needs changelog `018-ride-chat.sql`, public Realtime access turned off, the daily purge scheduled and `push-dispatch` redeployed ([RIDE_CHAT.md](RIDE_CHAT.md#owner-steps-not-done-by-claude)).
 
 **Rollback vs forward fix:** fix production problems with a new forward changeset. Rollback runs the changesets' `--rollback` statements and **can drop tables, columns and data**. The workflow refuses a rollback unless `rollback_count` is a positive number and `confirm_rollback` is exactly `ROLLBACK <count>`, and the environment reviewer must approve it. Never edit an applied changeset (including `001`).
 
@@ -135,11 +135,15 @@ Play Console steps:
 | Other user-generated content (ride labels, notes, pickup/drop-off) | Yes | No | App functionality   | No                |
 | App interactions (requests, payment reports) | Yes  | No     | App functionality              | No                |
 | Device or other IDs (Expo push token, VROAM-16) | Yes | No\*\* | App functionality (push notifications) | Yes (push can be off) |
+| Other in-app messages (ride chat, VROAM-21, draft) | Yes | No | App functionality | Yes (nobody has to use the chat) |
+| Other user-generated content (chat reports: reason, optional details; VROAM-21, draft) | Yes | No | App functionality; fraud prevention, security and compliance | Yes |
 | Approximate and precise location (VROAM-17/18, draft) | Yes | No | App functionality (choosing ride places; coordinating pickups) | Yes (only on "Use my current location" or pins the user confirms) |
 
 \* The payee's UPI ID goes to the payer's own UPI app only when the payer starts a UPI payment (a user-initiated action). Supabase and Google act as service providers. Data is encrypted in transit. Deletion: users delete their account themselves in the app (Profile → Delete account), effective at once, or ask by email from the deletion page (handled within 30 days); ride and payment records are kept anonymised (decision log #18). No contacts, files, advertising ID or analytics are collected. Location: see the VROAM-17/18 row. Pins are shown to other VROAM users on the same ride (the creator; accepted riders see pickups only), which the app explains before a pin is set; whether that changes the "Shared" answer is for the owner to confirm against Google's current Data safety guidance. The location wording is in `site/privacy/index.html` (VROAM-18 update) and must be published before the release that ships maps.
 
 \*\* Sent through Expo and Google Firebase Cloud Messaging as service providers to deliver pushes; deleted on sign-out on that phone or account deletion. Draft privacy-policy wording is in [NOTIFICATIONS.md](NOTIFICATIONS.md#privacy-policy-and-data-safety-draft-changes-for-review); the app also requests the `POST_NOTIFICATIONS` permission (Android 13+).
+
+Ride chat (VROAM-21): messages are seen only by the other people in the same ride, deleted 10 days after the chat closes; reported messages are kept until 30 days after the report is closed and can be read by VROAM staff; an account deletion clears the person's message text at once except in an open report; backups may hold deleted messages until they expire. In the **Content rating** questionnaire, answer that users can interact and exchange messages. Draft privacy-policy wording: [RIDE_CHAT.md](RIDE_CHAT.md#privacy-policy-and-data-safety-draft-changes-for-review).
 
 ## 8. Monitoring and backups
 
@@ -158,9 +162,9 @@ Play Console steps:
 - No automatic UPI payment confirmation: VROAM never moves or verifies money. Riders report payments and the ride creator confirms them.
 - UPI ID check is format only; no account, ownership or receive-capability verification. Phone numbers are unverified.
 - Map pins are optional and only for choosing places and coordinating pickups (VROAM-17/18); no route matching, routing, pickup order, travel time or tracking. Distance split is disabled for new rides and never uses pins. Maps are untested on real devices so far; see [MAP_LOCATIONS.md](MAP_LOCATIONS.md#known-limitations).
-- Ratings are future scope. Chat is not implemented. Push notifications are Android only and untested on real devices so far; see [NOTIFICATIONS.md](NOTIFICATIONS.md#known-limitations).
+- Ratings are future scope. Ride chat (VROAM-21) is one group chat per ride, untested on real devices so far; see [RIDE_CHAT.md](RIDE_CHAT.md#known-limitations). Push notifications are Android only and untested on real devices so far; see [NOTIFICATIONS.md](NOTIFICATIONS.md#known-limitations).
 - Women Only rides are disabled until an eligibility and privacy policy is approved.
-- Riders cannot file reports from the app yet; staff can review reports. Archived communities can be restored only with SQL.
+- Riders file reports only from ride chat (a message or a person); staff review them in Admin tools. Archived communities can be restored only with SQL.
 - A creator can end a ride only after every rider's payment is confirmed (interim decision).
 - Android only; no iOS release is planned in this task.
 
@@ -196,3 +200,4 @@ Women Only, UPI verification and phone verification are not blockers: they stay 
 | Push notifications (VROAM-16)                                | Built and tested without devices (database, Edge Function logic, app). **Owner:** Firebase, FCM key, `push_dispatch` key, deploy, operator SQL, then the [real-device tests](NOTIFICATIONS.md#real-device-test-steps); update the privacy policy and Data safety first |
 | Map locations (VROAM-17)                                     | Built and tested without devices (database, Edge Function logic, app). **Owner:** `GEOAPIFY_API_KEY`, changelog 016, deploy `geo-search`, new build, then the [real-device tests](MAP_LOCATIONS.md#real-device-test-steps); publish the location privacy wording and Data safety answers first |
 | Riders' pins (VROAM-18)                                     | Built and tested without devices (database, app). **Owner:** apply changelog 017, new build, then the [real-device tests](MAP_LOCATIONS.md#riders-pins-real-device-test-steps); review and publish the updated privacy policy with that release |
+| Ride chat (VROAM-21)                                         | Built and tested without devices (database, push dispatcher, app). **Owner:** apply changelog 018, turn off public Realtime access, schedule the purge, redeploy `push-dispatch`, new build, then the [real-phone tests](RIDE_CHAT.md#testing-on-real-phones); review and publish the privacy policy, Data safety and chat terms drafts ([RIDE_CHAT.md](RIDE_CHAT.md#privacy-policy-and-data-safety-draft-changes-for-review), [TERMS_OF_USE.md](TERMS_OF_USE.md)) with that release |

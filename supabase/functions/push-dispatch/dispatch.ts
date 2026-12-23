@@ -19,10 +19,14 @@ export type ClaimedDelivery = {
   token: string;
   title: string;
   body: string;
-  notification_id: string;
+  /** Null for a ride chat push (VROAM-21), which has no inbox notification. */
+  notification_id: string | null;
   notification_type: string;
   ride_id: string | null;
 };
+
+/** The type of a ride chat push (changeset 064). */
+export const RIDE_CHAT_TYPE = 'ride_chat';
 
 export type SentDelivery = { delivery_id: string; ticket_id: string };
 
@@ -67,8 +71,13 @@ export type DispatchSummary = {
   receiptsChecked: number;
 };
 
-/** The Expo message for one claimed delivery: the inbox title and message, unchanged. */
+/**
+ * The Expo message for one claimed delivery: the title and message from the database,
+ * unchanged. A ride chat push (who wrote and for which ride, never the text) carries no
+ * notification id, and a tag per ride so a newer chat push replaces the one already shown.
+ */
 export function buildMessage(d: ClaimedDelivery) {
+  const chat = d.notification_type === RIDE_CHAT_TYPE && d.ride_id !== null;
   return {
     to: d.token,
     title: d.title,
@@ -76,8 +85,9 @@ export function buildMessage(d: ClaimedDelivery) {
     sound: 'default',
     priority: 'high',
     channelId: ANDROID_CHANNEL_ID,
+    ...(chat ? { tag: `ride-chat-${d.ride_id}` } : {}),
     data: {
-      notificationId: d.notification_id,
+      ...(d.notification_id ? { notificationId: d.notification_id } : {}),
       type: d.notification_type,
       ...(d.ride_id ? { rideId: d.ride_id } : {}),
     },

@@ -49,9 +49,10 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
-      - name: Create Supabase Auth stub for migration tests
+      - name: Create Supabase Auth and Realtime stub for migration tests
         # Mirrors the Supabase objects the changelog references: auth.users, the anon and
-        # authenticated API roles, auth.uid(), and Supabase's default grants on public tables
+        # authenticated API roles, auth.uid(), Supabase's default grants on public tables, and the
+        # Realtime objects ride chat uses (realtime.messages, topic(), send())
         # (changelog 002 revokes those grants, so the stub must create them).
         run: |
           docker run --rm -i --network host -e PGPASSWORD=vroam_ci_only postgres:16.4 \
@@ -69,6 +70,27 @@ jobs:
           GRANT USAGE ON SCHEMA auth, public TO anon, authenticated;
           ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated;
           ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated;
+          CREATE SCHEMA realtime;
+          CREATE TABLE realtime.messages (
+            id bigserial PRIMARY KEY,
+            topic text NOT NULL,
+            extension text NOT NULL,
+            payload jsonb,
+            event text,
+            private boolean NOT NULL DEFAULT false,
+            inserted_at timestamptz NOT NULL DEFAULT now()
+          );
+          ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;
+          CREATE FUNCTION realtime.topic() RETURNS text LANGUAGE sql STABLE AS $$
+            SELECT NULLIF(current_setting('realtime.topic', true), '')
+          $$;
+          CREATE FUNCTION realtime.send(payload jsonb, event text, topic text, private boolean DEFAULT true)
+          RETURNS void LANGUAGE sql AS $$
+            INSERT INTO realtime.messages (topic, extension, payload, event, private)
+            VALUES ($3, 'broadcast', $1, $2, $4)
+          $$;
+          GRANT USAGE ON SCHEMA realtime TO anon, authenticated;
+          GRANT SELECT ON realtime.messages TO authenticated;
           SQL
       - name: Validate, apply, rollback, and re-apply changelog
         run: |

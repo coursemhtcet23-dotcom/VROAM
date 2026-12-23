@@ -17,6 +17,23 @@ describe('parsePushTap', () => {
     });
   });
 
+  it('reads a ride chat push, which has a ride and no notification (VROAM-21)', () => {
+    expect(parsePushTap({ type: 'ride_chat', rideId: ride })).toEqual({
+      notificationId: null,
+      type: 'ride_chat',
+      rideId: ride,
+    });
+  });
+
+  it.each([
+    { type: 'ride_chat' },
+    { type: 'ride_chat', rideId: 'not-a-uuid' },
+    { type: 'ride_chat', rideId: ride, notificationId: id },
+    { type: 'ride_started', rideId: ride },
+  ])('ignores a malformed ride chat or notification push %#', (data) => {
+    expect(parsePushTap(data)).toBeNull();
+  });
+
   it.each([
     null,
     'text',

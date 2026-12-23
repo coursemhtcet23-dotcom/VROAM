@@ -180,6 +180,10 @@ The creator can end the ride once the designed settlement conditions are met. De
 
 **Implemented (Task 09), interim rules:** the creator can end the ride only after confirming every rider’s payment, and only the creator can mark a payment disputed (“Not received”). Payment screens show exact amounts, and there is no receipt upload. See decision log #3 and #14.
 
+### Ride chat (VROAM-21)
+
+**Implemented:** ride details and the lobby show **Ride chat** with an unread count to the creator and accepted riders only. The chat opens on the latest messages and loads older ones on scroll; system lines show joins, leaves and removals. Before the first message the user agrees to the chat rules (the typed message is kept and sent after **Agree and send**). Long-press another person's message to report the message or the person, or to block them (a confirmation explains blocking doesn't remove them from the ride). The options button mutes the chat or unblocks people. When the ride is completed or cancelled, or 30 days after departure, the chat becomes read-only; 10 days later it's gone. A chat push opens the chat. Staff open a reported chat from Admin tools → Reports → **View chat messages** and can hide a message. Rules, limits and retention: [RIDE_CHAT.md](RIDE_CHAT.md).
+
 ## 7. Profile and future scope
 
 The profile screen shows account summary and navigation to rides, payment history, saved places, communities, and settings. Ratings appear in a frame explicitly marked **Future scope** and unavailable in the MVP. Keep the rating UI out of MVP acceptance criteria unless that scope changes.
@@ -280,7 +284,7 @@ Every current frame is listed below for convenient access.
 4. Can a creator end a ride while amounts remain unpaid or disputed? If so, how are balances surfaced in history?
 5. Which profile fields, meeting details, and joiner route details are visible to whom, and at what point in the request lifecycle?
 6. Are open/restricted community join and student verification flows fully covered, including pending approval and rejection states?
-7. Does the product require ride chat in the MVP? The current screen index has community chat/navigation, but no dedicated ride group-chat frame.
+7. ~~Does the product require ride chat in the MVP?~~ Decided (VROAM-21, decision log #24): one group chat per ride. There is still no Figma frame for it; it reuses the shared app bar, list, sheet and input patterns.
 8. The designed travel state between **Start ride** and **Enter actual fare** is not shown as a separate screen; confirm whether a ride-in-progress view is needed.
 
 ## Related documentation

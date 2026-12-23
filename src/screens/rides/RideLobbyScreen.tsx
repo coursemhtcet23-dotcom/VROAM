@@ -16,11 +16,12 @@ import {
 import { canEnterFare, isFareEntered } from '../../features/rides/fares';
 import { isBeforeStart } from '../../features/rides/rideLifecycle';
 import type { RideDetail, RideError, RideStatus } from '../../features/rides/ridesRepository';
-import { rideReference, seatsLine } from '../../features/rides/rideSummary';
+import { rideReference, routeLine, seatsLine } from '../../features/rides/rideSummary';
 import { useRideLobby } from '../../features/rides/useRideLobby';
 import { backToRideDetails } from '../../navigation/rideNavigation';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { colors, radius, sizes, spacing } from '../../theme';
+import { RideChatLink } from './RideChatLink';
 
 /** What the lobby says once start, leave, remove and cancel are no longer possible. */
 const afterStartCopy: Partial<
@@ -150,6 +151,11 @@ export function RideLobbyScreen({ navigation, route }: RootStackScreenProps<'Rid
               Ride Details
             </AppText>
           </Pressable>
+          <RideChatLink
+            rideId={rideId}
+            route={routeLine(ride.origin, ride.destination)}
+            refreshKey={`${ride.status}:${ride.filledSeats}`}
+          />
           <Divider />
           <Capacity ride={ride} />
           {note ? (

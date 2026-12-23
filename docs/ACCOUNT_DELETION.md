@@ -125,6 +125,7 @@ Because the re-check happens inside the transaction with the rows locked, a seat
 | Community memberships ended (history kept) | The audit trail |
 | The user's own notifications deleted | |
 | **Sign-in data:** sessions and refresh tokens ended, Google identity unlinked, sign-in email, phone and Google profile cleared, old sign-in record banned | |
+| Ride chat (VROAM-21): message text cleared, shown as "This message was removed." under "Deleted user", except messages in an open report; chat read markers, mutes, blocks (both ways) and chat terms acceptances deleted | |
 | One deletion record written | |
 
 After this, nobody, not even an admin or the database owner, can reinstate or edit the account. Signing in later with the same Google account creates a new, empty VROAM account.
@@ -171,6 +172,9 @@ The public deletion page will tell users about these:
 - Text that belongs to a ride: place names, meeting point, notes, pickup and drop-off points.
 - Admin reasons that mention the person (from earlier moderation, not from deletion).
 - Supabase's own sign-in log, which expires under Supabase's retention.
+- Ride chat messages in a report that is still open or being reviewed. The daily chat job clears their text once the report is closed ([RIDE_CHAT.md](RIDE_CHAT.md#account-deletion)). Database backups can hold deleted messages until they expire.
+
+The public deletion page (`site/delete-account/`) doesn't mention ride chat yet; the proposed wording is the two points above, to publish with the VROAM-21 release.
 
 ## Google Play fit
 

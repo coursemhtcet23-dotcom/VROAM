@@ -1,7 +1,7 @@
 // Real-PostgreSQL checks that PGlite (single connection) cannot do: concurrent last-seat
 // acceptances and concurrent duplicate requests (Task 06), start racing acceptance and leave
 // racing acceptance (Task 07), duplicate fare finalization (Task 08), duplicate payment reports and cancel racing completion (Task 09), simultaneous membership
-// decisions and suspension racing a seat acceptance (Task 11), account deletion racing acceptances and new actions (VROAM-14), concurrent push dispatcher claims (VROAM-16), plus the full changelog round trip on a real server. Run with `npm run test:db:pg`.
+// decisions and suspension racing a seat acceptance (Task 11), account deletion racing acceptances and new actions (VROAM-14), concurrent push dispatcher claims (VROAM-16), ride chat sends racing removals, closes and retries (VROAM-21), plus the full changelog round trip on a real server. Run with `npm run test:db:pg`.
 //
 // Uses locally installed PostgreSQL binaries (initdb, pg_ctl, psql; found on PATH or in
 // PG_BIN) to create a throwaway cluster in the OS temp directory on a free localhost port,
@@ -159,6 +159,9 @@ describe('real PostgreSQL (disposable cluster)', { skip: binDir ? false : 'Postg
         VALUES ('${ids.community}', 'Alpha', 'college', 'open', 'active', '${ids.admin}');
       INSERT INTO public.community_members (community_id, user_id, status) VALUES
         ('${ids.community}', '${ids.cara}', 'active'), ${riders.map((r) => `('${ids.community}', '${r}', 'active')`).join(', ')};
+      -- Everyone accepted the ride chat terms (VROAM-21).
+      INSERT INTO public.chat_terms_acceptances (user_id, terms_version)
+        SELECT id, public.ride_chat_terms_version() FROM public.profiles;
     `);
   });
 
@@ -671,5 +674,132 @@ it('staff deciding one membership request at once: one decision, one audit row, 
       (SELECT coalesce(sum(requests), 0) FROM public.geo_usage_user WHERE window_kind = 'day')`)[0].split('|');
     assert.ok(Number(maxSecond) <= 4, `at most 4 in one second, got ${maxSecond}`);
     assert.deepEqual([seconds, hours, days].map(Number), [ok, ok, ok], 'every reservation counted once everywhere');
+  });
+
+  // VROAM-21: ride chat sends against ride changes. Sends take the ride row lock shared and
+  // ride changes take it exclusively, so each commits wholly before or after the other.
+  function chatRide(riderIds) {
+    const ride = randomUUID();
+    sql(`
+      BEGIN;
+      INSERT INTO public.rides (id, creator_id, origin, destination, departure_time, seats_limit, ride_type, split_method)
+      VALUES ('${ride}', '${ids.cara}', 'Borivali West', 'NMIMS', now() + interval '3 hours', 4, 'cab', 'equal');
+      INSERT INTO public.ride_communities (ride_id, community_id) VALUES ('${ride}', '${ids.community}');
+      ${riderIds
+        .map(
+          (user) =>
+            `INSERT INTO public.ride_members (ride_id, user_id, origin, destination) VALUES ('${ride}', '${user}', 'Kandivali West', 'NMIMS');`,
+        )
+        .join('\n')}
+      COMMIT;
+    `);
+    return ride;
+  }
+  const sendSql = (ride, body, clientId = randomUUID()) =>
+    `SELECT message_id || '|' || seq FROM public.send_ride_message('${ride}', '${clientId}', '${body}');`;
+  const chatLines = (ride) =>
+    sql(`SELECT m.kind || ':' || p.display_name || coalesce(':' || m.body, '') FROM public.ride_messages m
+         JOIN public.profiles p ON p.id = m.sender_id WHERE m.ride_id = '${ride}' ORDER BY m.seq`);
+  const seatId = (ride, user) =>
+    sql(`SELECT id FROM public.ride_members WHERE ride_id = '${ride}' AND user_id = '${user}' AND status = 'active'`)[0];
+
+  it('a send waiting behind a removal is refused; a removal waiting behind a send comes after it (VROAM-21)', async () => {
+    const ride = chatRide([riders[0], riders[1]]);
+    const removal = session(asUser(ids.cara, `SELECT public.remove_ride_member('${seatId(ride, riders[0])}');\nSELECT pg_sleep(1.5);`));
+    await sleep(400);
+    const lateSend = await session(asUser(riders[0], sendSql(ride, 'Am I still in?')));
+    assert.equal((await removal).code, 0);
+    assert.notEqual(lateSend.code, 0);
+    assert.match(lateSend.stderr, /VRM01/);
+    assert.ok(lateSend.ms >= 900, `the send should have waited, took ${lateSend.ms} ms`);
+
+    const send = session(asUser(riders[1], `${sendSql(ride, 'Leaving soon')}\nSELECT pg_sleep(1.5);`));
+    await sleep(400);
+    const lateRemoval = await session(asUser(ids.cara, `SELECT public.remove_ride_member('${seatId(ride, riders[1])}');`));
+    const sent = await send;
+    assert.equal(sent.code, 0, sent.stderr);
+    assert.equal(lateRemoval.code, 0, lateRemoval.stderr);
+    assert.ok(lateRemoval.ms >= 900, `the removal should have waited, took ${lateRemoval.ms} ms`);
+    assert.deepEqual(chatLines(ride), [
+      'joined:Rider 0',
+      'joined:Rider 1',
+      'removed:Rider 0',
+      'text:Rider 1:Leaving soon',
+      'removed:Rider 1',
+    ]);
+    // The message was signalled to Rider 1 (still seated then); the line after it was not.
+    const signalled = (user, seq) =>
+      sql(`SELECT count(*) FROM realtime.messages WHERE topic = 'ride-chat-user:${user}' AND event = 'message'
+           AND payload ->> 'rideId' = '${ride}' AND (payload ->> 'seq')::int = ${seq}`)[0];
+    assert.equal(signalled(riders[1], 4), '1');
+    assert.equal(signalled(riders[1], 5), '0');
+  });
+
+  it('sends racing a cancellation or completion: a send either commits before the close or is refused (VROAM-21)', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const cancelled = chatRide([riders[0]]);
+      const completed = settlingRide([]);
+      const results = await Promise.all([
+        session(asUser(riders[0], sendSql(cancelled, `c${round}`))),
+        session(asUser(ids.cara, `SELECT public.cancel_ride('${cancelled}');`)),
+        session(asUser(ids.cara, sendSql(completed, `d${round}`))),
+        session(asUser(ids.cara, `SELECT public.complete_ride('${completed}');`)),
+      ]);
+      assert.equal(results[1].code, 0, results[1].stderr);
+      assert.equal(results[3].code, 0, results[3].stderr);
+      for (const [ride, send] of [
+        [cancelled, results[0]],
+        [completed, results[2]],
+      ]) {
+        const closedSeq = Number(
+          sql(`SELECT (payload ->> 'seq')::int FROM realtime.messages WHERE event = 'closed'
+               AND payload ->> 'rideId' = '${ride}' LIMIT 1`)[0],
+        );
+        const texts = sql(`SELECT seq FROM public.ride_messages WHERE ride_id = '${ride}' AND kind = 'text'`).map(Number);
+        if (send.code === 0) {
+          assert.equal(texts.length, 1);
+          assert.ok(texts[0] <= closedSeq, `message ${texts[0]} after the close at ${closedSeq}`);
+        } else {
+          assert.match(send.stderr, /VRM02/);
+          assert.deepEqual(texts, []);
+        }
+      }
+    }
+  });
+
+  it('simultaneous retries of one message store it once; simultaneous senders get distinct numbers (VROAM-21)', async () => {
+    const ride = chatRide([riders[0], riders[1], riders[2]]);
+    const clientId = randomUUID();
+    const retries = await Promise.all(
+      Array.from({ length: 4 }, () => session(asUser(riders[0], sendSql(ride, 'Only once', clientId)))),
+    );
+    const returned = retries.map((r) => {
+      assert.equal(r.code, 0, r.stderr);
+      return r.stdout.trim();
+    });
+    assert.equal(new Set(returned).size, 1, returned.join(', '));
+    assert.deepEqual(sql(`SELECT count(*) FROM public.ride_messages WHERE ride_id = '${ride}' AND kind = 'text'`), ['1']);
+
+    const senders = [ids.cara, riders[0], riders[1], riders[2], riders[0], riders[1]];
+    const sends = await Promise.all(senders.map((u, i) => session(asUser(u, sendSql(ride, `n${i}`)))));
+    for (const r of sends) assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual(
+      sql(`SELECT seq FROM public.ride_messages WHERE ride_id = '${ride}' ORDER BY seq`).map(Number),
+      Array.from({ length: 10 }, (_, i) => i + 1),
+      'three joined lines, one retried message and six sends, numbered without gaps',
+    );
+    assert.deepEqual(sql(`SELECT last_seq FROM public.ride_chats WHERE ride_id = '${ride}'`), ['10']);
+  });
+
+  it('simultaneous sends from one person stop at the 10-a-minute limit exactly (VROAM-21)', async () => {
+    const ride = chatRide([riders[3]]);
+    const sends = await Promise.all(Array.from({ length: 12 }, (_, i) => session(asUser(riders[3], sendSql(ride, `burst ${i}`)))));
+    const refused = sends.filter((r) => r.code !== 0);
+    assert.equal(sends.length - refused.length, 10);
+    for (const r of refused) assert.match(r.stderr, /VRM05/);
+    assert.deepEqual(
+      sql(`SELECT count(*) FROM public.ride_messages WHERE sender_id = '${riders[3]}' AND kind = 'text'`),
+      ['10'],
+    );
   });
 });

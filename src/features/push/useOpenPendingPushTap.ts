@@ -6,6 +6,7 @@ import type { RootStackParamList } from '../../navigation/types';
 import { notificationTarget } from '../rides/notifications';
 import { useRidesRepository } from '../rides/RidesProvider';
 import { usePush } from './PushProvider';
+import { RIDE_CHAT_PUSH_TYPE } from './pushTap';
 
 /**
  * Opens a tapped push once the signed-in app is showing (mounted by the main tabs, so it
@@ -21,8 +22,17 @@ export function useOpenPendingPushTap(): void {
   useEffect(() => {
     if (!pendingTap) return;
     clearPendingTap();
+    const { notificationId } = pendingTap;
+    if (notificationId === null) {
+      // A ride chat push: the chat screen checks access itself, so a push meant for another
+      // account that used this phone shows "no access" rather than any messages.
+      if (pendingTap.type === RIDE_CHAT_PUSH_TYPE && pendingTap.rideId) {
+        navigation.navigate('RideChat', { rideId: pendingTap.rideId });
+      }
+      return;
+    }
     void (async () => {
-      const marked = await repository.markNotificationRead(pendingTap.notificationId);
+      const marked = await repository.markNotificationRead(notificationId);
       if (!marked.ok && marked.error.kind === 'notificationNotFound') return;
       noteInboxChanged();
       const target = notificationTarget(pendingTap);

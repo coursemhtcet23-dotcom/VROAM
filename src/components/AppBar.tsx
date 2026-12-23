@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { colors, sizes, spacing } from '../theme';
 import { AppText } from './AppText';
+import type { IconName } from './ListRow';
 
 export interface AppBarProps {
   title: string;
@@ -13,9 +14,11 @@ export interface AppBarProps {
   subtitle?: string;
   /** When provided, a back button is shown. Android hardware back is handled by navigation. */
   onBack?: () => void;
+  /** An optional icon button on the right (for example a screen's options). */
+  action?: { icon: IconName; label: string; onPress: () => void; testID?: string };
 }
 
-export function AppBar({ title, subtitle, onBack }: AppBarProps) {
+export function AppBar({ title, subtitle, onBack, action }: AppBarProps) {
   return (
     <View style={styles.bar}>
       {onBack ? (
@@ -41,7 +44,20 @@ export function AppBar({ title, subtitle, onBack }: AppBarProps) {
           </AppText>
         ) : null}
       </View>
-      <View style={styles.side} />
+      {action ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={action.label}
+          onPress={action.onPress}
+          hitSlop={spacing.md}
+          style={styles.side}
+          testID={action.testID}
+        >
+          <Ionicons name={action.icon} size={18} color={colors.textPrimary} />
+        </Pressable>
+      ) : (
+        <View style={styles.side} />
+      )}
     </View>
   );
 }

@@ -1,6 +1,7 @@
 export { AppBar } from './AppBar';
 export { AppText } from './AppText';
 export { Avatar } from './Avatar';
+export { BottomSheet } from './BottomSheet';
 export { Button, type ButtonVariant } from './Button';
 export { Checkbox } from './Checkbox';
 export { ChoiceChip, ChoiceChipGroup } from './ChoiceChip';

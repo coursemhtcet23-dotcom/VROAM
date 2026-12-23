@@ -118,7 +118,8 @@ describe('changelog 015 round trip', () => {
             (SELECT count(*)::int FROM pg_trigger WHERE tgname IN ('notifications_queue_push',
                'notifications_request_push_dispatch', 'account_deletions_remove_push_devices',
                'push_devices_drop_queue_on_owner_change', 'push_devices_set_updated_at')) AS triggers,
-            (SELECT count(*)::int FROM pg_proc WHERE proname LIKE '%push%') AS functions`)
+            (SELECT count(*)::int FROM pg_proc
+               WHERE proname LIKE '%push%' AND proname NOT LIKE '%ride_chat%') AS functions`)
         ).rows[0];
       await applyChangesets(db, changesets);
       assert.deepEqual(await objects(), { tables: 2, triggers: 5, functions: 13 });

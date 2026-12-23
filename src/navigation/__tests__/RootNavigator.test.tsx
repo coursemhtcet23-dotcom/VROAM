@@ -43,6 +43,9 @@ import {
   settlementPayment,
 } from '../../../jest/rideFixtures';
 import { fakeLocationRepository, riderLocation } from '../../../jest/locationFixtures';
+import { fakeChatRepository, openSummary } from '../../../jest/chatFixtures';
+import type { ChatRepository } from '../../features/chat/chatRepository';
+import { ChatRepositoryProvider } from '../../features/chat/ChatProvider';
 import type { MyJoinRequest } from '../../features/rides/joinRequests';
 import type { LocationRepository } from '../../features/location/locationRepository';
 import { LocationRepositoryProvider } from '../../features/location/LocationProvider';
@@ -111,6 +114,7 @@ const renderWith = async (
   admin: jest.Mocked<AdminRepository> = fakeAdminRepository(),
   push?: PushContextValue,
   location: LocationRepository | null = null,
+  chat: ChatRepository | null = null,
 ) => {
   const authValue: AuthContextValue = {
     state: auth,
@@ -133,17 +137,19 @@ const renderWith = async (
           <RidesRepositoryProvider repository={rides}>
             <AdminRepositoryProvider repository={admin}>
               <LocationRepositoryProvider repository={location}>
-                {push ? (
-                  <PushContextProvider value={push}>
+                <ChatRepositoryProvider repository={chat}>
+                  {push ? (
+                    <PushContextProvider value={push}>
+                      <NavigationContainer>
+                        <RootNavigator />
+                      </NavigationContainer>
+                    </PushContextProvider>
+                  ) : (
                     <NavigationContainer>
                       <RootNavigator />
                     </NavigationContainer>
-                  </PushContextProvider>
-                ) : (
-                  <NavigationContainer>
-                    <RootNavigator />
-                  </NavigationContainer>
-                )}
+                  )}
+                </ChatRepositoryProvider>
               </LocationRepositoryProvider>
             </AdminRepositoryProvider>
           </RidesRepositoryProvider>
@@ -2865,6 +2871,85 @@ describe('admin tools', () => {
     expect(screen.queryByRole('button', { name: 'Archive community' })).not.toBeOnTheScreen();
   });
 
+  it('opens a ride chat report’s messages and hides the reported one with a reason (VROAM-21)', async () => {
+    const at = new Date('2026-12-23T10:00:00+05:30');
+    const admin = staff('moderator', {
+      listReports: jest.fn().mockResolvedValue(page([adminReport()])),
+      getReportChat: jest.fn().mockResolvedValue({
+        ok: true,
+        data: [
+          {
+            messageId: 'msg-1',
+            seq: 3,
+            kind: 'text',
+            senderName: 'Cara Shah',
+            body: 'Meet at gate 1',
+            createdAt: at,
+            isReported: false,
+            hidden: false,
+          },
+          {
+            messageId: 'msg-2',
+            seq: 4,
+            kind: 'text',
+            senderName: 'Dave Rao',
+            body: 'Pay me outside the app',
+            createdAt: at,
+            isReported: true,
+            hidden: false,
+          },
+          {
+            messageId: 'msg-3',
+            seq: 5,
+            kind: 'left',
+            senderName: 'Dave Rao',
+            body: null,
+            createdAt: at,
+            isReported: false,
+            hidden: false,
+          },
+        ],
+      }),
+    });
+    const user = await openAdmin(admin);
+    await user.press(screen.getByRole('button', { name: 'Reports' }));
+    await user.press(await screen.findByTestId('admin-report-chat-report-1'));
+    expect(await screen.findByTestId('admin-report-chat-screen')).toBeOnTheScreen();
+    expect(admin.getReportChat).toHaveBeenCalledWith('report-1');
+    const reported = await screen.findByTestId('admin-report-chat-reported');
+    expect(within(reported).getByText('Pay me outside the app')).toBeOnTheScreen();
+    expect(screen.getByText('Dave Rao left the ride')).toBeOnTheScreen();
+
+    await user.press(within(reported).getByRole('button', { name: 'Hide message' }));
+    await user.type(
+      within(reported).getByLabelText('Reason'),
+      'Asking for payment outside the app',
+    );
+    await user.press(within(reported).getByRole('button', { name: 'Hide message' }));
+    expect(admin.hideChatMessage).toHaveBeenCalledWith(
+      'report-1',
+      'msg-2',
+      'Asking for payment outside the app',
+    );
+    expect(await screen.findByText('Message hidden')).toBeOnTheScreen();
+    expect(within(reported).getByText('Hidden')).toBeOnTheScreen();
+    expect(admin.getReportChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains when a report has no chat messages', async () => {
+    const admin = staff('moderator', {
+      listReports: jest.fn().mockResolvedValue(page([adminReport()])),
+      getReportChat: jest.fn().mockResolvedValue({
+        ok: false,
+        error: { kind: 'notFound', message: 'Not found' },
+      }),
+    });
+    const user = await openAdmin(admin);
+    await user.press(screen.getByRole('button', { name: 'Reports' }));
+    await user.press(await screen.findByTestId('admin-report-chat-report-1'));
+    expect(await screen.findByText('This report has no chat messages')).toBeOnTheScreen();
+  });
+
   it('moves a report to review and offers only the next states', async () => {
     let report = adminReport();
     const admin = staff('moderator', {
@@ -3507,6 +3592,16 @@ describe('push notifications (VROAM-16)', () => {
     expect(rides.markNotificationRead).toHaveBeenCalledWith(NOTIFICATION);
     expect(rides.getRide).toHaveBeenCalledWith(RIDE);
     expect(push.noteInboxChanged).toHaveBeenCalled();
+  });
+
+  it('opens the ride chat from a tapped chat push, with no inbox item to mark (VROAM-21)', async () => {
+    const push = pushValue({
+      pendingTap: { notificationId: null, type: 'ride_chat', rideId: RIDE },
+    });
+    const { rides } = await signedInWith(push);
+    expect(await screen.findByTestId('ride-chat-screen')).toBeOnTheScreen();
+    expect(push.clearPendingTap).toHaveBeenCalled();
+    expect(rides.markNotificationRead).not.toHaveBeenCalled();
   });
 
   it('opens Communities from a tapped membership push', async () => {
@@ -4247,5 +4342,99 @@ describe('skeleton loading (VROAM-19)', () => {
       expect(await screen.findByTestId('admin-users-list-empty')).toBeOnTheScreen();
       expect(shapes('admin-users-list-loading')).toBeNull();
     });
+  });
+});
+
+describe('ride chat button (VROAM-21)', () => {
+  const western = community({
+    id: 'a',
+    name: 'Western Line',
+    membershipStatus: 'active',
+    activeMemberCount: 12400,
+  });
+
+  const openRide = async (
+    detail: ReturnType<typeof rideDetail>,
+    chat: ChatRepository,
+    isCreator: boolean,
+  ) => {
+    const user = userEvent.setup();
+    const rides = fakeRidesRepository({
+      listCommunityRides: jest.fn().mockResolvedValue({
+        ok: true,
+        data: { rides: [feedRide({ isCreator })], nextCursor: null },
+      }),
+      getRide: jest.fn().mockResolvedValue({ ok: true, data: detail }),
+    });
+    await renderWith(
+      { status: 'signedIn', session },
+      ready(completedProfile),
+      {},
+      fakeCommunitiesRepository({
+        listMyCommunities: jest.fn().mockResolvedValue({ ok: true, data: [western] }),
+      }),
+      rides,
+      undefined,
+      undefined,
+      null,
+      chat,
+    );
+    await user.press(await screen.findByRole('button', { name: 'Western Line, 12.4K members' }));
+    await user.press(await screen.findByText(isCreator ? 'Dhruv Shah · Your ride' : 'Dhruv Shah'));
+    expect(await screen.findByTestId('ride-detail-screen')).toBeOnTheScreen();
+    return { user, rides };
+  };
+
+  it('shows the creator the unread count on ride details and in the lobby, and opens the chat', async () => {
+    const chat = fakeChatRepository({
+      getSummary: jest.fn().mockResolvedValue({ ok: true, data: openSummary({ unreadCount: 2 }) }),
+    });
+    const detail = rideDetail({ isCreator: true, viewerRole: 'creator' });
+    const { user } = await openRide(detail, chat, true);
+
+    expect(
+      await screen.findByRole('button', { name: 'Ride chat, 2 unread messages' }),
+    ).toBeOnTheScreen();
+    expect(screen.getByTestId('ride-chat-unread')).toHaveTextContent('2 new');
+    expect(chat.getSummary).toHaveBeenCalledWith(detail.id);
+
+    await user.press(screen.getByRole('button', { name: 'Open ride lobby' }));
+    expect(await screen.findByTestId('ride-lobby-screen')).toBeOnTheScreen();
+    await user.press(await screen.findByRole('button', { name: 'Ride chat, 2 unread messages' }));
+    expect(await screen.findByTestId('ride-chat-screen')).toBeOnTheScreen();
+    expect(await screen.findByTestId('ride-chat-empty')).toBeOnTheScreen();
+  });
+
+  it('shows an accepted rider a read-only chat once it is closed', async () => {
+    const chat = fakeChatRepository({
+      getSummary: jest.fn().mockResolvedValue({
+        ok: true,
+        data: openSummary({
+          canSend: false,
+          closeReason: 'completed',
+          deleteOn: new Date('2027-01-02T09:00:00+05:30'),
+        }),
+      }),
+    });
+    await openRide(rideDetail({ viewerRole: 'rider', status: 'completed' }), chat, false);
+    expect(await screen.findByRole('button', { name: 'Ride chat, closed' })).toBeOnTheScreen();
+    expect(screen.getByText('Closed · read only')).toBeOnTheScreen();
+  });
+
+  it('is hidden when the database says the viewer can’t read the chat (or it was deleted)', async () => {
+    const chat = fakeChatRepository({
+      getSummary: jest.fn().mockResolvedValue({ ok: true, data: { canRead: false } }),
+    });
+    await openRide(rideDetail({ viewerRole: 'rider' }), chat, false);
+    await waitFor(() => expect(chat.getSummary).toHaveBeenCalled());
+    expect(screen.queryByTestId('ride-chat-link')).not.toBeOnTheScreen();
+  });
+
+  it('isn’t offered to community members who aren’t on the ride', async () => {
+    const chat = fakeChatRepository();
+    await openRide(rideDetail({ viewerRole: 'community' }), chat, false);
+    expect(await screen.findByTestId('ride-detail-summary')).toBeOnTheScreen();
+    expect(chat.getSummary).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('ride-chat-link')).not.toBeOnTheScreen();
   });
 });

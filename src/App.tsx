@@ -14,6 +14,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createAdminRepository } from './features/admin/adminRepository';
 import { AdminRepositoryProvider } from './features/admin/AdminProvider';
 import { AuthProvider, useAuth } from './features/auth/AuthProvider';
+import { createChatRepository } from './features/chat/chatRepository';
+import { ChatRepositoryProvider } from './features/chat/ChatProvider';
 import { createCommunitiesRepository } from './features/communities/communitiesRepository';
 import { CommunitiesRepositoryProvider } from './features/communities/CommunitiesProvider';
 import { createOnboardingRepository } from './features/onboarding/onboardingRepository';
@@ -43,7 +45,7 @@ const navigationTheme: Theme = {
   },
 };
 
-/** Connects onboarding, community, ride, admin, push and location data to the current Supabase user. */
+/** Connects onboarding, community, ride, admin, push, location and chat data to the current Supabase user. */
 function SessionScopedData({ children }: { children: ReactNode }) {
   const { state } = useAuth();
   const userId = state.status === 'signedIn' ? state.session.user.id : null;
@@ -59,6 +61,7 @@ function SessionScopedData({ children }: { children: ReactNode }) {
       admin: createAdminRepository(client),
       push: createPushRepository(client),
       location: createLocationRepository(client),
+      chat: createChatRepository(client),
     };
   }, [signedIn]);
 
@@ -75,7 +78,9 @@ function SessionScopedData({ children }: { children: ReactNode }) {
               userId={repositories ? userId : null}
             >
               <LocationRepositoryProvider repository={repositories?.location ?? null}>
-                {children}
+                <ChatRepositoryProvider repository={repositories?.chat ?? null}>
+                  {children}
+                </ChatRepositoryProvider>
               </LocationRepositoryProvider>
             </PushProvider>
           </AdminRepositoryProvider>

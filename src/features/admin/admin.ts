@@ -240,6 +240,55 @@ export function parseAdminUser(row: unknown): AdminUser | null {
   };
 }
 
+/**
+ * One message around a reported ride chat message (VROAM-21), as staff see it: hidden
+ * messages keep their text for staff; a deleted account's cleared text is null.
+ */
+export interface ReportChatMessage {
+  messageId: string;
+  seq: number;
+  kind: 'text' | 'joined' | 'left' | 'removed';
+  senderName: string;
+  body: string | null;
+  createdAt: Date;
+  /** The message the report is about. */
+  isReported: boolean;
+  hidden: boolean;
+}
+
+const chatKinds = ['text', 'joined', 'left', 'removed'] as const;
+
+/** Validates one admin_get_report_chat_context row. Exported for tests. */
+export function parseReportChatMessage(row: unknown): ReportChatMessage | null {
+  const r = asRecord(row);
+  if (!r) return null;
+  const createdAt = toDate(r.created_at);
+  const seq = typeof r.seq === 'string' ? Number(r.seq) : r.seq;
+  if (
+    typeof r.message_id !== 'string' ||
+    typeof seq !== 'number' ||
+    !Number.isSafeInteger(seq) ||
+    !isOneOf(chatKinds, r.kind) ||
+    typeof r.sender_name !== 'string' ||
+    !isNullableString(r.body) ||
+    !createdAt ||
+    typeof r.is_reported !== 'boolean' ||
+    typeof r.hidden !== 'boolean'
+  ) {
+    return null;
+  }
+  return {
+    messageId: r.message_id,
+    seq,
+    kind: r.kind,
+    senderName: r.sender_name,
+    body: r.body,
+    createdAt,
+    isReported: r.is_reported,
+    hidden: r.hidden,
+  };
+}
+
 /** Validates one admin_list_reports row. Exported for tests. */
 export function parseAdminReport(row: unknown): AdminReport | null {
   const r = asRecord(row);
@@ -377,6 +426,8 @@ const actionLabels: Record<string, string> = {
   report_reviewing: 'Started reviewing a report',
   report_resolved: 'Resolved a report',
   report_dismissed: 'Dismissed a report',
+  report_chat_viewed: 'Viewed a reported ride chat',
+  report_message_hidden: 'Hid a ride chat message',
 };
 
 const fieldLabels: Record<string, string> = {

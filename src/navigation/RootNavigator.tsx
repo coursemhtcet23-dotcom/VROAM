@@ -8,6 +8,7 @@ import { AdminHomeScreen } from '../screens/admin/AdminHomeScreen';
 import { AdminUsersScreen } from '../screens/admin/AdminUsersScreen';
 import { AuditLogScreen } from '../screens/admin/AuditLogScreen';
 import { MembershipRequestsScreen } from '../screens/admin/MembershipRequestsScreen';
+import { ReportChatScreen } from '../screens/admin/ReportChatScreen';
 import { ReportsScreen } from '../screens/admin/ReportsScreen';
 import { AuthCallbackScreen } from '../screens/AuthCallbackScreen';
 import { BrandSplashScreen } from '../screens/BrandSplashScreen';
@@ -31,6 +32,7 @@ import { UpiIdScreen } from '../screens/main/UpiIdScreen';
 import { PaymentReviewScreen } from '../screens/rides/PaymentReviewScreen';
 import { RidePaymentScreen } from '../screens/rides/RidePaymentScreen';
 import { SettlementScreen } from '../screens/rides/SettlementScreen';
+import { RideChatScreen } from '../screens/rides/RideChatScreen';
 import { RideLobbyScreen } from '../screens/rides/RideLobbyScreen';
 import { RideRequestsScreen } from '../screens/rides/RideRequestsScreen';
 import { StartRideScreen } from '../screens/rides/StartRideScreen';
@@ -121,6 +123,7 @@ export function RootNavigator() {
           <Root.Screen name="WithdrawRequest" component={WithdrawRequestScreen} />
           <Root.Screen name="RideRequests" component={RideRequestsScreen} />
           <Root.Screen name="RideLobby" component={RideLobbyScreen} />
+          <Root.Screen name="RideChat" component={RideChatScreen} />
           <Root.Screen name="StartRide" component={StartRideScreen} />
           <Root.Screen name="EnterFare" component={EnterFareScreen} />
           <Root.Screen name="FareSplit" component={FareSplitScreen} />
@@ -138,6 +141,7 @@ export function RootNavigator() {
           <Root.Screen name="Admin" component={AdminHomeScreen} />
           <Root.Screen name="AdminMembershipRequests" component={MembershipRequestsScreen} />
           <Root.Screen name="AdminReports" component={ReportsScreen} />
+          <Root.Screen name="AdminReportChat" component={ReportChatScreen} />
           <Root.Screen name="AdminCommunities" component={AdminCommunitiesScreen} />
           <Root.Screen name="AdminCommunityForm" component={AdminCommunityFormScreen} />
           <Root.Screen name="AdminUsers" component={AdminUsersScreen} />

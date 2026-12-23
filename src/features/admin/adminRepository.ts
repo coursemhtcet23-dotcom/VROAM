@@ -16,6 +16,7 @@ import {
   parseAdminReport,
   parseAdminUser,
   parseMembershipRequest,
+  parseReportChatMessage,
   type AccountAccess,
   type AccountStatus,
   type AdminAction,
@@ -28,6 +29,7 @@ import {
   type MembershipRequest,
   type MembershipRequestCursor,
   type NameCursor,
+  type ReportChatMessage,
   type ReportStatus,
 } from './admin';
 
@@ -191,6 +193,17 @@ export interface AdminRepository {
     status: ReportStatus,
     reason: string,
   ): Promise<AdminResult<ReportStatus>>;
+  /**
+   * A ride chat report's message with the 5 messages before and after it (VROAM-21). Each call
+   * is recorded in the audit log. notFound when the report has no chat messages.
+   */
+  getReportChat(reportId: string): Promise<AdminResult<ReportChatMessage[]>>;
+  /** Hides a message from a chat report's ride for everyone in the chat (audited). */
+  hideChatMessage(
+    reportId: string,
+    messageId: string,
+    reason: string,
+  ): Promise<AdminResult<'hidden'>>;
   listActions(cursor: BeforeCursor | null): Promise<AdminResult<Page<AdminAction, BeforeCursor>>>;
   /** What blocks deleting the signed-in user's own account right now. */
   getMyDeletion(): Promise<AdminResult<MyAccountDeletion>>;
@@ -336,6 +349,22 @@ export function createAdminRepository(client: SupabaseClient): AdminRepository {
         'admin_update_report',
         { p_report_id: reportId, p_status: status, p_reason: reason.trim() },
         isOneOf<ReportStatus>('open', 'reviewing', 'resolved', 'dismissed'),
+      ),
+
+    async getReportChat(reportId) {
+      const { data, error } = await client.rpc('admin_get_report_chat_context', {
+        p_report_id: reportId,
+      });
+      if (error) return fail(error);
+      const items = parseRows(data, parseReportChatMessage);
+      return items ? { ok: true, data: items } : unexpected();
+    },
+
+    hideChatMessage: (reportId, messageId, reason) =>
+      scalar(
+        'admin_hide_ride_message',
+        { p_report_id: reportId, p_message_id: messageId, p_reason: reason.trim() },
+        isOneOf<'hidden'>('hidden'),
       ),
 
     listActions: (cursor) =>
