@@ -6,8 +6,9 @@ import {
   Button,
   ErrorState,
   InfoPanel,
-  LoadingState,
+  RideDetailSkeleton,
   Screen,
+  SkeletonArea,
   StateMessage,
   SummaryCard,
 } from '../../components';
@@ -81,7 +82,9 @@ export function RemoveRiderScreen({ navigation, route }: RootStackScreenProps<'R
       }
     >
       {state.status === 'loading' ? (
-        <LoadingState label="Loading rider…" />
+        <SkeletonArea label="Loading rider…" testID="remove-rider-loading">
+          <RideDetailSkeleton />
+        </SkeletonArea>
       ) : !state.members.ok ? (
         <ErrorState
           status="Couldn’t load"

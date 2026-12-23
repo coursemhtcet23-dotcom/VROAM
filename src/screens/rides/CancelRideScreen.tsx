@@ -6,8 +6,9 @@ import {
   Button,
   ErrorState,
   InfoPanel,
-  LoadingState,
+  RideDetailSkeleton,
   Screen,
+  SkeletonArea,
   StateMessage,
   SummaryCard,
 } from '../../components';
@@ -76,7 +77,9 @@ export function CancelRideScreen({ navigation, route }: RootStackScreenProps<'Ca
       }
     >
       {state.status === 'loading' ? (
-        <LoadingState label="Loading ride…" />
+        <SkeletonArea label="Loading ride…" testID="cancel-ride-loading">
+          <RideDetailSkeleton />
+        </SkeletonArea>
       ) : !state.ride.ok ? (
         <ErrorState
           status="Couldn’t load"

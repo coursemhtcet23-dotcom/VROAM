@@ -7,8 +7,9 @@ import {
   Button,
   ErrorState,
   InfoPanel,
-  LoadingState,
+  PaymentSkeleton,
   Screen,
+  SkeletonArea,
   StatusPill,
   SummaryCard,
 } from '../../components';
@@ -88,7 +89,9 @@ export function RidePaymentScreen({ navigation, route }: RootStackScreenProps<'R
       footer={footer}
     >
       {state.status === 'loading' ? (
-        <LoadingState label="Loading your payment…" />
+        <SkeletonArea label="Loading your payment…" testID="ride-payment-loading">
+          <PaymentSkeleton />
+        </SkeletonArea>
       ) : !state.result.ok ? (
         <ErrorState
           status="Couldn’t load"

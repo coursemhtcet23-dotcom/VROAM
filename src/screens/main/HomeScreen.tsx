@@ -10,8 +10,9 @@ import {
   Divider,
   EmptyState,
   ErrorState,
-  LoadingState,
+  ListSkeleton,
   Screen,
+  SkeletonArea,
 } from '../../components';
 import { useMyCommunities } from '../../features/communities/CommunitiesProvider';
 import { myCommunitySubtitle } from '../../features/communities/communityCopy';
@@ -120,7 +121,9 @@ export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
         </View>
 
         {communities.status === 'loading' ? (
-          <LoadingState label="Loading your communities…" />
+          <SkeletonArea label="Loading your communities…" testID="home-communities-loading">
+            <ListSkeleton row="community" count={3} dividers="after" />
+          </SkeletonArea>
         ) : communities.status === 'error' ? (
           <ErrorState
             status="Couldn’t load"

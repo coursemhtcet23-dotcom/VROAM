@@ -8,8 +8,9 @@ import {
   Button,
   ErrorState,
   InfoPanel,
-  LoadingState,
+  RideDetailSkeleton,
   Screen,
+  SkeletonArea,
 } from '../../components';
 import { isBeforeStart, startConfirmationCopy } from '../../features/rides/rideLifecycle';
 import type { RideError } from '../../features/rides/ridesRepository';
@@ -78,7 +79,9 @@ export function StartRideScreen({ navigation, route }: RootStackScreenProps<'Sta
       }
     >
       {state.status === 'loading' ? (
-        <LoadingState label="Loading ride…" />
+        <SkeletonArea label="Loading ride…" testID="start-ride-loading">
+          <RideDetailSkeleton summaryRows={0} />
+        </SkeletonArea>
       ) : !state.ride.ok ? (
         <ErrorState
           status="Couldn’t load"

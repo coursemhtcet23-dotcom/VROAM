@@ -11,8 +11,9 @@ import {
   EmptyState,
   ErrorState,
   InfoPanel,
-  LoadingState,
+  ListSkeleton,
   Screen,
+  SkeletonArea,
 } from '../../components';
 import type { Community } from '../../features/communities/communitiesRepository';
 import { useCommunityDirectory } from '../../features/communities/CommunitiesProvider';
@@ -215,7 +216,9 @@ export function CommunitiesScreen({ mode, onBack, onContinue, testID }: Communit
       ) : null}
 
       {state.status === 'loading' ? (
-        <LoadingState label="Loading communities…" />
+        <SkeletonArea label="Loading communities…" testID="communities-loading">
+          <ListSkeleton row="communitySelect" count={5} dividers="none" />
+        </SkeletonArea>
       ) : state.status === 'error' ? (
         <ErrorState
           status="Couldn’t load"

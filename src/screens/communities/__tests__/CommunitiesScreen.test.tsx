@@ -1,4 +1,4 @@
-import { render, screen, userEvent } from '@testing-library/react-native';
+import { act, render, screen, userEvent } from '@testing-library/react-native';
 
 import { community, fakeCommunitiesRepository } from '../../../../jest/communityFixtures';
 import type { CommunitiesRepository } from '../../../features/communities/communitiesRepository';
@@ -36,8 +36,16 @@ describe('CommunitiesScreen', () => {
 
     expect(screen.getByLabelText('Loading communities…')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Join selected' })).toBeDisabled();
-    resolve(page([community({ name: 'Western Line' })]));
+    expect(
+      await screen.findByTestId('communities-loading-shapes', { includeHiddenElements: true }),
+    ).toBeTruthy();
+    // Placeholders offer nothing to tick.
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    await act(async () => resolve(page([community({ name: 'Western Line' })])));
     expect(await screen.findByRole('checkbox', { name: /^Western Line/ })).toBeOnTheScreen();
+    expect(
+      screen.queryByTestId('communities-loading-shapes', { includeHiddenElements: true }),
+    ).toBeNull();
   });
 
   it('shows a network failure with retry', async () => {

@@ -8,11 +8,13 @@ import {
   Button,
   ErrorState,
   InfoPanel,
-  LoadingState,
   LocationPinRow,
   LocationsMap,
+  RideDetailSkeleton,
   RiderPinList,
+  RiderPinsSkeleton,
   Screen,
+  SkeletonArea,
   StatusPill,
   SummaryCard,
   TextField,
@@ -239,7 +241,9 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
       footer={footer}
     >
       {state.status === 'loading' ? (
-        <LoadingState label="Loading ride…" />
+        <SkeletonArea label="Loading ride…" testID="ride-detail-loading">
+          <RideDetailSkeleton />
+        </SkeletonArea>
       ) : !state.ride.ok ? (
         state.ride.error.kind === 'notFound' ? (
           <ErrorState
@@ -435,9 +439,9 @@ function RidePins({
         />
       ) : null}
       {riders.status === 'loading' ? (
-        <AppText variant="caption" color="secondary" accessibilityLiveRegion="polite">
-          Loading riders’ pins…
-        </AppText>
+        <SkeletonArea label="Loading riders’ pins…" testID="rider-pins-loading">
+          <RiderPinsSkeleton />
+        </SkeletonArea>
       ) : riders.status === 'error' ? (
         <View style={styles.pinsError}>
           <InfoPanel

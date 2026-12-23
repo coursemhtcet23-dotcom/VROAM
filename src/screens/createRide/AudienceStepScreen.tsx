@@ -9,8 +9,9 @@ import {
   Checkbox,
   EmptyState,
   ErrorState,
-  LoadingState,
+  ListSkeleton,
   Screen,
+  SkeletonArea,
 } from '../../components';
 import { useMyCommunities } from '../../features/communities/CommunitiesProvider';
 import { validateAudience } from '../../features/rides/rideDraft';
@@ -90,7 +91,9 @@ export function AudienceStepScreen({ navigation }: CreateRideScreenProps<'Audien
       </View>
 
       {state.status === 'loading' ? (
-        <LoadingState label="Loading your communities…" />
+        <SkeletonArea label="Loading your communities…" testID="audience-loading">
+          <ListSkeleton row="audience" count={3} dividers="none" />
+        </SkeletonArea>
       ) : state.status === 'error' ? (
         <ErrorState
           status="Couldn’t load"

@@ -8,9 +8,10 @@ import {
   Button,
   Divider,
   ErrorState,
+  FormSkeleton,
   InfoPanel,
-  LoadingState,
   Screen,
+  SkeletonArea,
 } from '../../components';
 import {
   canEnterFare,
@@ -62,7 +63,9 @@ export function EnterFareScreen({ navigation, route }: RootStackScreenProps<'Ent
       footer={ready ? <Button label="Next: Review fare split" onPress={next} /> : undefined}
     >
       {state.status === 'loading' ? (
-        <LoadingState label="Loading ride…" />
+        <SkeletonArea label="Loading ride…" testID="enter-fare-loading">
+          <FormSkeleton />
+        </SkeletonArea>
       ) : !state.ride.ok ? (
         <ErrorState
           status="Couldn’t load"

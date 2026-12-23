@@ -8,9 +8,10 @@ import {
   Button,
   ConfirmationSheet,
   ErrorState,
+  FormSkeleton,
   InfoPanel,
-  LoadingState,
   Screen,
+  SkeletonArea,
 } from '../../components';
 import {
   blockerCopy,
@@ -116,7 +117,10 @@ export function DeleteAccountScreen({ navigation }: RootStackScreenProps<'Delete
   if (state.status === 'loading') {
     return (
       <Screen testID="delete-account-screen" header={header}>
-        <LoadingState label="Checking your account…" />
+        {/* Text sections, no inputs: lines only, so no field is suggested. */}
+        <SkeletonArea label="Checking your account…" testID="delete-account-loading">
+          <FormSkeleton fields={0} lines={6} />
+        </SkeletonArea>
       </Screen>
     );
   }

@@ -5,8 +5,9 @@ import {
   AppBar,
   Button,
   InfoPanel,
-  LoadingState,
+  RideDetailSkeleton,
   Screen,
+  SkeletonArea,
   StateMessage,
   SummaryCard,
 } from '../../components';
@@ -76,7 +77,9 @@ export function WithdrawRequestScreen({
         description={`${host} won’t be able to accept it after you withdraw. You don’t have a reserved seat and won’t be charged.`}
       />
       {state.status === 'loading' ? (
-        <LoadingState label="Loading your request…" />
+        <SkeletonArea label="Loading your request…" testID="withdraw-request-loading">
+          <RideDetailSkeleton heading={false} />
+        </SkeletonArea>
       ) : (
         <SummaryCard
           title="Request to withdraw"

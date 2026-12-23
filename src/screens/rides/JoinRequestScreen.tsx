@@ -6,8 +6,9 @@ import {
   EmptyState,
   ErrorState,
   InfoPanel,
-  LoadingState,
+  RideDetailSkeleton,
   Screen,
+  SkeletonArea,
   StateMessage,
   SummaryCard,
   type StatusTone,
@@ -261,7 +262,9 @@ export function JoinRequestScreen({ navigation, route }: RootStackScreenProps<'J
       }
     >
       {state.status === 'loading' ? (
-        <LoadingState label="Loading your request…" />
+        <SkeletonArea label="Loading your request…" testID="join-request-loading">
+          <RideDetailSkeleton />
+        </SkeletonArea>
       ) : loadError ? (
         <ErrorState
           status="Couldn’t load"

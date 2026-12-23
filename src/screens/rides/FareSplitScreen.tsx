@@ -10,7 +10,9 @@ import {
   ErrorState,
   InfoPanel,
   LoadingState,
+  PaymentSkeleton,
   Screen,
+  SkeletonArea,
 } from '../../components';
 import {
   calculationLine,
@@ -103,7 +105,14 @@ export function FareSplitScreen({ navigation, route }: RootStackScreenProps<'Far
       }
     >
       {state.status === 'loading' ? (
-        <LoadingState label={reviewing ? 'Working out the split…' : 'Loading fare split…'} />
+        // Working out a new split stays a spinner: it is a calculation, not content loading.
+        reviewing ? (
+          <LoadingState label="Working out the split…" />
+        ) : (
+          <SkeletonArea label="Loading fare split…" testID="fare-split-loading">
+            <PaymentSkeleton rows={4} />
+          </SkeletonArea>
+        )
       ) : loadError ? (
         <SplitError
           error={loadError}

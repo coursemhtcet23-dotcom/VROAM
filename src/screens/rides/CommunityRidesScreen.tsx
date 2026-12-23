@@ -12,10 +12,11 @@ import {
   EmptyState,
   ErrorState,
   InfoPanel,
-  LoadingState,
+  ListSkeleton,
   RideCard,
   Screen,
   SearchField,
+  SkeletonArea,
   StateMessage,
   SummaryCard,
 } from '../../components';
@@ -232,7 +233,9 @@ export function CommunityRidesScreen({
 
   const emptyContent =
     state.status === 'loading' ? (
-      <LoadingState label="Loading rides…" />
+      <SkeletonArea label="Loading rides…" testID="feed-loading">
+        <ListSkeleton row="ride" count={4} heading />
+      </SkeletonArea>
     ) : state.status === 'error' ? (
       <ErrorState
         status="Couldn’t load"
@@ -263,7 +266,10 @@ export function CommunityRidesScreen({
 
   const footer =
     state.status !== 'ready' ? undefined : state.loadingMore ? (
-      <LoadingState label="Loading more rides…" />
+      // Below the loaded rides, so the list above doesn't move.
+      <SkeletonArea label="Loading more rides…" testID="feed-loading-more">
+        <ListSkeleton row="ride" count={2} />
+      </SkeletonArea>
     ) : state.moreError ? (
       <View style={styles.moreError}>
         <AppText variant="caption" color="danger">

@@ -22,9 +22,36 @@ Colour pairs used for text are checked against WCAG AA (4.5:1) in `src/theme/__t
 
 ## Components (`src/components`)
 
-`AppText`, `Button` (primary / secondary / destructive / success / tertiary, loading and disabled states), `TextField` (label, helper, error), `Screen` (safe area, gutter, scroll, keyboard avoidance, pinned footer), `AppBar`, `StatusPill` (brand / success / danger), `StateMessage` + `EmptyState` + `ErrorState`, `LoadingState`, `CommunityRow`, `CommunitySelectRow` (34 pt crest, access copy, checkbox or membership pill), `Checkbox`, `ChoiceChip`/`ChoiceChipGroup` (single-choice chips, 36 pt with 44 pt hit area), `SummaryCard` (label/value rows), `PickerField` (input-styled picker button), `SearchField` (filled search box with clear button, 2:30), `RideCard` (optional detail line for split/type/audience), `RequestCard` (requester, route, outlined Accept/Reject), `MemberRow` (lobby member with green “Creator” label or outlined “Remove”), `ListRow`, `Avatar`, `Divider`, `ConfirmationSheet`, and the custom `BottomTabBar` in `src/navigation`.
+`AppText`, `Button` (primary / secondary / destructive / success / tertiary, loading and disabled states), `TextField` (label, helper, error), `Screen` (safe area, gutter, scroll, keyboard avoidance, pinned footer), `AppBar`, `StatusPill` (brand / success / danger), `StateMessage` + `EmptyState` + `ErrorState`, `LoadingState`, `Skeleton` + `SkeletonArea` + skeleton layouts (see below), `CommunityRow`, `CommunitySelectRow` (34 pt crest, access copy, checkbox or membership pill), `Checkbox`, `ChoiceChip`/`ChoiceChipGroup` (single-choice chips, 36 pt with 44 pt hit area), `SummaryCard` (label/value rows), `PickerField` (input-styled picker button), `SearchField` (filled search box with clear button, 2:30), `RideCard` (optional detail line for split/type/audience), `RequestCard` (requester, route, outlined Accept/Reject), `MemberRow` (lobby member with green “Creator” label or outlined “Remove”), `ListRow`, `Avatar`, `Divider`, `ConfirmationSheet`, and the custom `BottomTabBar` in `src/navigation`.
 
 Components are presentational: they take pre-formatted strings (dates, capacity copy) and contain no data fetching or business rules.
+
+## Loading: skeletons and spinners (VROAM-19)
+
+**Components**
+
+- `Skeleton` is one grey placeholder block: `line` (sized from a typography variant and the phone's font scale), `box` or `circle`. Colour `colors.border` (`#E8E3EE`) on the white background; no new token. Every block ignores touches and is hidden from screen readers.
+- `SkeletonArea` wraps the placeholders of one screen or section. It is announced once with the screen's existing loading label (“Loading your rides…”), with role progressbar, busy state and a polite live region; the shapes inside are hidden. The shapes appear only after `SKELETON_DELAY_MS` (200 ms), so a quick load shows nothing in between and goes straight to the content. One gentle opacity pulse (1 → 0.45 → 1, 800 ms each way, React Native `Animated` with the native driver) is shared by every block in the area. It stops when the area is removed and is off, with the blocks at full opacity, when the phone's Remove animations / reduce motion setting is on.
+- Layouts in `SkeletonLayouts.tsx`:
+  - `ListSkeleton`: row types `community`, `communitySelect`, `audience`, `ride` (with an optional day heading), `rideHistory`, `notification`, `request` and `text`, with a count and dividers.
+  - `RideDetailSkeleton`: summary card, optional heading and member rows.
+  - `RiderPinsSkeleton`: the riders' pins section, without a map.
+  - `PaymentSkeleton`: heading, body line and summary card.
+  - `FormSkeleton`: labelled 44 pt input boxes and/or text lines.
+
+**When to use which**
+
+- **Skeleton:** the first load of a screen or section that shows content: lists, ride details, payments and forms filled from the database. Known content (app bar, title, chips, search box, buttons that don't depend on the data) is drawn at once, and only the part still loading is a placeholder. Refreshes on return or tab switch, pull to refresh and “Load more” keep the content on screen. The feed's scroll-to-load adds two ride placeholders below the loaded rides, which doesn't move them. “Try again”, and the reload after an action on the payment screens, go back to the loading state and show the skeleton again.
+- **Spinner (`LoadingState` or a button spinner):** waiting that isn't content loading, or where a placeholder would guess at what's coming. These stay:
+  - Finishing sign-in (`AuthCallback`).
+  - Checking admin access (`AdminHome`).
+  - Checking and setting up push notifications (`PushNotifications`).
+  - “Working out the split…” on the fare split (a calculation).
+  - Buttons while submitting, and the “Load more” / “Show more communities” buttons.
+  - Address search and map loading in the location picker.
+  - The splash screen.
+
+**Placeholder rules:** no text, so no sample names, places, amounts or ride details. Nothing that hints at what the user may not have: no amounts owed, no admin or Accept/Reject buttons, no checkboxes or membership pills, no unread dots, no other riders' pins or map. The loading label is not drawn on screen.
 
 ## Navigation (`src/navigation`)
 
@@ -79,6 +106,7 @@ Components are presentational: they take pre-formatted strings (dates, capacity 
 | Push notifications card (VROAM-16) | No frame                                  | One-time Home card under the greeting, styled like the brand InfoPanel (soft purple, brand title) with “Not now” (secondary) and “Turn on” (primary) buttons that wrap on narrow phones |
 | Push notifications settings (VROAM-16) | No frame                              | Profile → Push notifications: one row with a native Switch (brand purple when on), a danger InfoPanel and “Open phone settings” when Android blocks notifications, and a note that the bell still shows every update |
 | Push notification icon (VROAM-16) | Not in Figma                               | Android status-bar icon is the white VROAM pin (`assets/notification-icon.png`, 96×96, from the monochrome app icon), tinted brand purple `#352C94` |
+| Loading placeholders (VROAM-19) | No skeleton frames | Grey shapes follow each screen's real rows and cards (sizes from the same tokens), with these differences: ride details and the riders' section have no map placeholder; Start ride's placeholder is left-aligned while the real content is centred; the audience list's placeholder rows have a 6 pt gap; Delete account shows text lines only (no field), and Enter fare shows one field without a payer row; no buttons, checkboxes, pills, unread dots or amounts are drawn |
 | Icons                    | Custom vectors                                  | Ionicons outline set (closest available match, tintable, scalable)                                                              |
 | Text inputs              | 39 pt tall                                      | Minimum 44 pt for touch-target accessibility                                                                                    |
 | Confirmations            | Full-screen confirmation frames                 | `ConfirmationSheet` reuses the same pill/title/copy/actions pattern in a bottom sheet; full-screen confirmations can compose `StateMessage` + `Screen` |

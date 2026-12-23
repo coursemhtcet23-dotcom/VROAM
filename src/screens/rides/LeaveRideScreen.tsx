@@ -5,8 +5,9 @@ import {
   AppBar,
   Button,
   InfoPanel,
-  LoadingState,
+  RideDetailSkeleton,
   Screen,
+  SkeletonArea,
   StateMessage,
   SummaryCard,
 } from '../../components';
@@ -75,7 +76,9 @@ export function LeaveRideScreen({ navigation, route }: RootStackScreenProps<'Lea
         description="If you leave before the ride starts, your seat opens up for someone else. You won’t be included in the fare split."
       />
       {state.status === 'loading' ? (
-        <LoadingState label="Loading your seat…" />
+        <SkeletonArea label="Loading your seat…" testID="leave-ride-loading">
+          <RideDetailSkeleton heading={false} />
+        </SkeletonArea>
       ) : (
         <SummaryCard
           title="Seat to release"

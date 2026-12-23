@@ -10,8 +10,9 @@ import {
   EmptyState,
   ErrorState,
   InfoPanel,
-  LoadingState,
+  ListSkeleton,
   Screen,
+  SkeletonArea,
   StatusPill,
 } from '../../components';
 import { formatDeparture } from '../../features/rides/departureTime';
@@ -95,7 +96,13 @@ function RideList({ scope, onOpen }: { scope: HistoryScope; onOpen: (ride: Histo
   );
   const { state, retry, loadMore } = usePagedList(load);
 
-  if (state.status === 'loading') return <LoadingState label="Loading your rides…" />;
+  if (state.status === 'loading') {
+    return (
+      <SkeletonArea label="Loading your rides…" testID={`rides-loading-${scope}`}>
+        <ListSkeleton row="rideHistory" count={5} />
+      </SkeletonArea>
+    );
+  }
   if (state.status === 'error') {
     return (
       <ErrorState

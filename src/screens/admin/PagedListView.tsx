@@ -1,7 +1,15 @@
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { Button, Divider, EmptyState, ErrorState, InfoPanel, LoadingState } from '../../components';
+import {
+  Button,
+  Divider,
+  EmptyState,
+  ErrorState,
+  InfoPanel,
+  ListSkeleton,
+  SkeletonArea,
+} from '../../components';
 import type { AdminError } from '../../features/admin/adminRepository';
 import type { PagedListState } from '../../features/rides/usePagedList';
 
@@ -31,7 +39,14 @@ export function PagedListView<T, C>({
   renderItem,
   testID,
 }: PagedListViewProps<T, C>) {
-  if (state.status === 'loading') return <LoadingState label={loadingLabel} />;
+  if (state.status === 'loading') {
+    // Rows only: no action shapes, which would suggest admin actions on rows not loaded yet.
+    return (
+      <SkeletonArea label={loadingLabel} testID={`${testID}-loading`}>
+        <ListSkeleton row="text" count={4} />
+      </SkeletonArea>
+    );
+  }
   if (state.status === 'error') {
     return (
       <ErrorState
