@@ -9,8 +9,9 @@ import {
   Divider,
   ErrorState,
   InfoPanel,
-  LoadingState,
+  PaymentSkeleton,
   Screen,
+  SkeletonArea,
   StatusPill,
 } from '../../components';
 import { formatExactRupees } from '../../features/rides/fares';
@@ -99,7 +100,9 @@ export function SettlementScreen({ navigation, route }: RootStackScreenProps<'Se
       footer={footer}
     >
       {state.status === 'loading' ? (
-        <LoadingState label="Loading payment status…" />
+        <SkeletonArea label="Loading payment status…" testID="settlement-loading">
+          <PaymentSkeleton rows={4} />
+        </SkeletonArea>
       ) : !state.result.ok ? (
         state.result.error.kind === 'notFound' ? (
           <ErrorState

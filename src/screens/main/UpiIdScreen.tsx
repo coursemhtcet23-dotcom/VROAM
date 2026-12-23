@@ -6,9 +6,10 @@ import {
   AppText,
   Button,
   ErrorState,
+  FormSkeleton,
   InfoPanel,
-  LoadingState,
   Screen,
+  SkeletonArea,
 } from '../../components';
 import type { RepositoryResult } from '../../features/onboarding/onboardingRepository';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
@@ -168,7 +169,9 @@ export function UpiIdScreen({ navigation }: RootStackScreenProps<'UpiId'>) {
           onRetry={() => void reload()}
         />
       ) : (
-        <LoadingState label="Loading your UPI ID" />
+        <SkeletonArea label="Loading your UPI ID" testID="upi-id-loading">
+          <FormSkeleton fields={2} />
+        </SkeletonArea>
       )}
     </Screen>
   );

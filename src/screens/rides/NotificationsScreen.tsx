@@ -9,8 +9,9 @@ import {
   EmptyState,
   ErrorState,
   InfoPanel,
-  LoadingState,
+  ListSkeleton,
   Screen,
+  SkeletonArea,
 } from '../../components';
 import {
   formatNotificationTime,
@@ -84,7 +85,9 @@ export function NotificationsScreen({ navigation }: RootStackScreenProps<'Notifi
       header={<AppBar title="Notifications" onBack={navigation.goBack} />}
     >
       {state.status === 'loading' ? (
-        <LoadingState label="Loading notifications…" />
+        <SkeletonArea label="Loading notifications…" testID="notifications-loading">
+          <ListSkeleton row="notification" count={5} />
+        </SkeletonArea>
       ) : state.status === 'error' ? (
         <ErrorState
           status="Couldn’t load"

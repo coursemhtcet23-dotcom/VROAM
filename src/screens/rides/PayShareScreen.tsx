@@ -10,8 +10,9 @@ import {
   Divider,
   ErrorState,
   InfoPanel,
-  LoadingState,
+  PaymentSkeleton,
   Screen,
+  SkeletonArea,
 } from '../../components';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
 import { formatExactRupees } from '../../features/rides/fares';
@@ -168,7 +169,9 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
       footer={footer}
     >
       {state.status === 'loading' ? (
-        <LoadingState label="Loading your share…" />
+        <SkeletonArea label="Loading your share…" testID="pay-share-loading">
+          <PaymentSkeleton />
+        </SkeletonArea>
       ) : !state.result.ok ? (
         <ErrorState
           status="Couldn’t load"

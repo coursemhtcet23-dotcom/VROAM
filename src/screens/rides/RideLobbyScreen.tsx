@@ -8,9 +8,10 @@ import {
   Divider,
   ErrorState,
   InfoPanel,
-  LoadingState,
   MemberRow,
+  RideDetailSkeleton,
   Screen,
+  SkeletonArea,
 } from '../../components';
 import { canEnterFare, isFareEntered } from '../../features/rides/fares';
 import { isBeforeStart } from '../../features/rides/rideLifecycle';
@@ -111,7 +112,9 @@ export function RideLobbyScreen({ navigation, route }: RootStackScreenProps<'Rid
       }
     >
       {state.status === 'loading' ? (
-        <LoadingState label="Loading ride lobby…" />
+        <SkeletonArea label="Loading ride lobby…" testID="ride-lobby-loading">
+          <RideDetailSkeleton heading={false} summaryRows={0} members={3} />
+        </SkeletonArea>
       ) : loadError || !state.members.ok || !ride ? (
         <LobbyError error={loadError} onRetry={reload} />
       ) : (

@@ -1,6 +1,7 @@
 import { getStateFromPath, NavigationContainer } from '@react-navigation/native';
 import type { Session } from '@supabase/supabase-js';
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -9,7 +10,7 @@ import {
   within,
 } from '@testing-library/react-native';
 import * as WebBrowser from 'expo-web-browser';
-import { Linking } from 'react-native';
+import { Animated, Linking } from 'react-native';
 import type { ReactElement } from 'react';
 
 import {
@@ -68,6 +69,7 @@ import {
 import { PushContextProvider, type PushContextValue } from '../../features/push/PushProvider';
 import { linkingConfig } from '../linkingConfig';
 import { RootNavigator } from '../RootNavigator';
+import { SKELETON_DELAY_MS } from '../../components';
 
 jest.mock('expo-web-browser', () => ({
   openBrowserAsync: jest.fn().mockResolvedValue({ type: 'opened' }),
@@ -3436,5 +3438,611 @@ describe('push notifications (VROAM-16)', () => {
     await user.press(await screen.findByRole('tab', { name: 'Profile' }));
     expect(await screen.findByTestId('profile-screen')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Push notifications' })).toBeNull();
+  });
+});
+
+describe('skeleton loading (VROAM-19)', () => {
+  /** A load the test finishes when it wants, to hold a screen in its loading state. */
+  const deferred = <T,>() => {
+    let resolve: (value: T) => void = () => undefined;
+    const promise = new Promise<T>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  };
+  type Result<F extends (...args: never[]) => Promise<unknown>> = Awaited<ReturnType<F>>;
+  const shapes = (testID: string) =>
+    screen.queryByTestId(`${testID}-shapes`, { includeHiddenElements: true });
+  const findShapes = (testID: string) =>
+    screen.findByTestId(`${testID}-shapes`, { includeHiddenElements: true }, { timeout: 3000 });
+  /** A quick reply that still takes real time (under SKELETON_DELAY_MS). */
+  const FAST_LOAD_MS = 50;
+  /** Longer than the skeleton delay: a fast load must still show no placeholder after it. */
+  const pastDelay = () =>
+    act(() => new Promise<void>((done) => setTimeout(done, SKELETON_DELAY_MS + 50)));
+
+  const signedIn = (
+    rides: jest.Mocked<RidesRepository>,
+    communities: jest.Mocked<CommunitiesRepository> = fakeCommunitiesRepository(),
+    location: LocationRepository | null = null,
+  ) =>
+    renderWith(
+      { status: 'signedIn', session },
+      ready(completedProfile),
+      {},
+      communities,
+      rides,
+      undefined,
+      undefined,
+      location,
+    );
+
+  const western = community({
+    id: 'a',
+    name: 'Western Line',
+    membershipStatus: 'active',
+    activeMemberCount: 12400,
+  });
+  const offline = { kind: 'offline' as const, message: 'You seem to be offline.' };
+
+  describe('Home communities', () => {
+    it('shows the known content at once and the skeleton only after the delay, then the list', async () => {
+      const load = deferred<Result<CommunitiesRepository['listMyCommunities']>>();
+      const communities = fakeCommunitiesRepository({
+        listMyCommunities: jest.fn().mockImplementation(() => load.promise),
+      });
+      await signedIn(fakeRidesRepository(), communities);
+
+      expect(await screen.findByLabelText('Loading your communities…')).toBeOnTheScreen();
+      expect(screen.getByText('My Communities')).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'Create Ride' })).toBeOnTheScreen();
+      expect(shapes('home-communities-loading')).toBeNull();
+      expect(await findShapes('home-communities-loading')).toBeTruthy();
+
+      await act(async () => load.resolve({ ok: true, data: [western] }));
+      expect(
+        await screen.findByRole('button', { name: 'Western Line, 12.4K members' }),
+      ).toBeOnTheScreen();
+      expect(screen.queryByLabelText('Loading your communities…')).toBeNull();
+      expect(shapes('home-communities-loading')).toBeNull();
+    });
+
+    it('never shows a skeleton when the communities load quickly', async () => {
+      // The pulse starts only when the shapes appear, so it must never start for a fast load.
+      const loop = { start: jest.fn(), stop: jest.fn(), reset: jest.fn() };
+      const spy = jest.spyOn(Animated, 'loop').mockReturnValue(loop);
+      await signedIn(
+        fakeRidesRepository(),
+        fakeCommunitiesRepository({
+          // Fast, but not instant: well under the skeleton delay.
+          listMyCommunities: jest
+            .fn()
+            .mockImplementation(
+              () =>
+                new Promise((done) =>
+                  setTimeout(() => done({ ok: true, data: [western] }), FAST_LOAD_MS),
+                ),
+            ),
+        }),
+      );
+      expect(
+        await screen.findByRole('button', { name: 'Western Line, 12.4K members' }),
+      ).toBeOnTheScreen();
+      await pastDelay();
+      expect(shapes('home-communities-loading')).toBeNull();
+      expect(screen.queryByLabelText('Loading your communities…')).toBeNull();
+      expect(loop.start).not.toHaveBeenCalled();
+      spy.mockRestore();
+    });
+
+    it('replaces the skeleton with the error state when loading fails', async () => {
+      const load = deferred<Result<CommunitiesRepository['listMyCommunities']>>();
+      await signedIn(
+        fakeRidesRepository(),
+        fakeCommunitiesRepository({
+          listMyCommunities: jest.fn().mockImplementation(() => load.promise),
+        }),
+      );
+      expect(await findShapes('home-communities-loading')).toBeTruthy();
+      await act(async () => load.resolve({ ok: false, error: offline }));
+      expect(await screen.findByText('Your communities didn’t load')).toBeOnTheScreen();
+      expect(shapes('home-communities-loading')).toBeNull();
+      expect(screen.queryByLabelText('Loading your communities…')).toBeNull();
+    });
+
+    it('replaces the skeleton with the empty state when there are no communities', async () => {
+      const load = deferred<Result<CommunitiesRepository['listMyCommunities']>>();
+      await signedIn(
+        fakeRidesRepository(),
+        fakeCommunitiesRepository({
+          listMyCommunities: jest.fn().mockImplementation(() => load.promise),
+        }),
+      );
+      expect(await findShapes('home-communities-loading')).toBeTruthy();
+      await act(async () => load.resolve({ ok: true, data: [] }));
+      expect(await screen.findByText('No communities yet')).toBeOnTheScreen();
+      expect(shapes('home-communities-loading')).toBeNull();
+    });
+
+    it('keeps the communities on screen while they refresh after switching tabs', async () => {
+      const user = userEvent.setup();
+      const listMyCommunities = jest.fn().mockResolvedValue({ ok: true, data: [western] });
+      await signedIn(fakeRidesRepository(), fakeCommunitiesRepository({ listMyCommunities }));
+      expect(
+        await screen.findByRole('button', { name: 'Western Line, 12.4K members' }),
+      ).toBeOnTheScreen();
+
+      const refresh = deferred<Result<CommunitiesRepository['listMyCommunities']>>();
+      listMyCommunities.mockImplementation(() => refresh.promise);
+      await user.press(screen.getByRole('tab', { name: 'Rides' }));
+      await user.press(await screen.findByRole('tab', { name: 'Home' }));
+      await pastDelay();
+      expect(screen.getByRole('button', { name: 'Western Line, 12.4K members' })).toBeOnTheScreen();
+      expect(screen.queryByLabelText('Loading your communities…')).toBeNull();
+      await act(async () => refresh.resolve({ ok: true, data: [western] }));
+    });
+  });
+
+  describe('Rides tab', () => {
+    it('shows the title and chips at once, a skeleton for the list, and keeps rows on return', async () => {
+      const user = userEvent.setup();
+      const first = deferred<Result<RidesRepository['listMyRides']>>();
+      const listMyRides = jest.fn().mockImplementation(() => first.promise);
+      await signedIn(fakeRidesRepository({ listMyRides }));
+      await user.press(await screen.findByRole('tab', { name: 'Rides' }));
+
+      expect(await screen.findByLabelText('Loading your rides…')).toBeOnTheScreen();
+      expect(screen.getByRole('header', { name: 'Rides' })).toBeOnTheScreen();
+      expect(screen.getByLabelText('Active')).toBeOnTheScreen();
+      expect(await findShapes('rides-loading-active')).toBeTruthy();
+
+      await act(async () =>
+        first.resolve({ ok: true, data: { items: [historyRide()], nextCursor: null } }),
+      );
+      expect(await screen.findByTestId('ride-history-ride-1')).toBeOnTheScreen();
+      expect(shapes('rides-loading-active')).toBeNull();
+
+      // Coming back refreshes in the background; the rows stay.
+      const refresh = deferred<Result<RidesRepository['listMyRides']>>();
+      listMyRides.mockImplementation(() => refresh.promise);
+      await user.press(screen.getByRole('tab', { name: 'Home' }));
+      await user.press(await screen.findByRole('tab', { name: 'Rides' }));
+      await pastDelay();
+      expect(screen.getByTestId('ride-history-ride-1')).toBeOnTheScreen();
+      expect(screen.queryByLabelText('Loading your rides…')).toBeNull();
+      await act(async () =>
+        refresh.resolve({ ok: true, data: { items: [historyRide()], nextCursor: null } }),
+      );
+    });
+
+    it('replaces the skeleton with the error state when the rides fail to load', async () => {
+      const user = userEvent.setup();
+      const load = deferred<Result<RidesRepository['listMyRides']>>();
+      await signedIn(
+        fakeRidesRepository({ listMyRides: jest.fn().mockImplementation(() => load.promise) }),
+      );
+      await user.press(await screen.findByRole('tab', { name: 'Rides' }));
+      expect(await findShapes('rides-loading-active')).toBeTruthy();
+      await act(async () => load.resolve({ ok: false, error: offline }));
+      expect(await screen.findByText('Your rides didn’t load')).toBeOnTheScreen();
+      expect(shapes('rides-loading-active')).toBeNull();
+    });
+  });
+
+  describe('Notifications', () => {
+    const openInbox = async (rides: jest.Mocked<RidesRepository>) => {
+      const user = userEvent.setup();
+      await signedIn(rides);
+      await user.press(await screen.findByRole('button', { name: /^Notifications/ }));
+      expect(await screen.findByTestId('notifications-screen')).toBeOnTheScreen();
+      return user;
+    };
+
+    it('keeps the app bar, shows the skeleton, then the empty state', async () => {
+      const load = deferred<Result<RidesRepository['listNotifications']>>();
+      await openInbox(
+        fakeRidesRepository({
+          listNotifications: jest.fn().mockImplementation(() => load.promise),
+        }),
+      );
+      expect(screen.getByLabelText('Loading notifications…')).toBeOnTheScreen();
+      expect(screen.getByText('Notifications')).toBeOnTheScreen();
+      expect(await findShapes('notifications-loading')).toBeTruthy();
+      await act(async () => load.resolve({ ok: true, data: { items: [], nextCursor: null } }));
+      expect(await screen.findByTestId('notifications-empty')).toBeOnTheScreen();
+      expect(shapes('notifications-loading')).toBeNull();
+    });
+
+    it('stops the pulse when the user leaves during loading', async () => {
+      const loop = { start: jest.fn(), stop: jest.fn(), reset: jest.fn() };
+      const spy = jest.spyOn(Animated, 'loop').mockReturnValue(loop);
+      try {
+        const load = deferred<Result<RidesRepository['listNotifications']>>();
+        const user = await openInbox(
+          fakeRidesRepository({
+            listNotifications: jest.fn().mockImplementation(() => load.promise),
+          }),
+        );
+        expect(await findShapes('notifications-loading')).toBeTruthy();
+        expect(loop.start).toHaveBeenCalledTimes(1);
+        await user.press(screen.getByRole('button', { name: 'Go back' }));
+        await waitFor(() => expect(screen.queryByTestId('notifications-screen')).toBeNull());
+        expect(loop.stop).toHaveBeenCalledTimes(1);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+  });
+
+  describe('community rides feed', () => {
+    const memberships = () =>
+      fakeCommunitiesRepository({
+        listMyCommunities: jest.fn().mockResolvedValue({ ok: true, data: [western] }),
+      });
+    const openFeed = async (rides: jest.Mocked<RidesRepository>, location?: LocationRepository) => {
+      const user = userEvent.setup();
+      await signedIn(rides, memberships(), location ?? null);
+      await user.press(await screen.findByRole('button', { name: 'Western Line, 12.4K members' }));
+      expect(await screen.findByTestId('community-rides-screen')).toBeOnTheScreen();
+      return user;
+    };
+
+    it('keeps the header and search, shows ride placeholders, then the rides', async () => {
+      const load = deferred<Result<RidesRepository['listCommunityRides']>>();
+      await openFeed(
+        fakeRidesRepository({
+          listCommunityRides: jest.fn().mockImplementation(() => load.promise),
+        }),
+      );
+      expect(screen.getByLabelText('Loading rides…')).toBeOnTheScreen();
+      expect(screen.getByText('Western Line')).toBeOnTheScreen();
+      expect(await findShapes('feed-loading')).toBeTruthy();
+      await act(async () =>
+        load.resolve({ ok: true, data: { rides: [feedRide()], nextCursor: null } }),
+      );
+      expect(await screen.findByText('Dhruv Shah')).toBeOnTheScreen();
+      expect(shapes('feed-loading')).toBeNull();
+    });
+
+    it('replaces the skeleton with the error state when the feed fails', async () => {
+      const load = deferred<Result<RidesRepository['listCommunityRides']>>();
+      await openFeed(
+        fakeRidesRepository({
+          listCommunityRides: jest.fn().mockImplementation(() => load.promise),
+        }),
+      );
+      expect(await findShapes('feed-loading')).toBeTruthy();
+      await act(async () => load.resolve({ ok: false, error: offline }));
+      expect(await screen.findByText('Rides didn’t load')).toBeOnTheScreen();
+      expect(shapes('feed-loading')).toBeNull();
+    });
+  });
+
+  describe('ride details', () => {
+    const START = { lat: 19.2289, lng: 72.857208 };
+    const openRide = async (
+      getRide: RidesRepository['getRide'],
+      location: LocationRepository | null = null,
+      isCreator = false,
+    ) => {
+      const user = userEvent.setup();
+      await signedIn(
+        fakeRidesRepository({
+          listCommunityRides: jest.fn().mockResolvedValue({
+            ok: true,
+            data: { rides: [feedRide({ isCreator })], nextCursor: null },
+          }),
+          getRide: jest.fn().mockImplementation(getRide),
+        }),
+        fakeCommunitiesRepository({
+          listMyCommunities: jest.fn().mockResolvedValue({ ok: true, data: [western] }),
+        }),
+        location,
+      );
+      await user.press(await screen.findByRole('button', { name: 'Western Line, 12.4K members' }));
+      await user.press(
+        await screen.findByText(isCreator ? 'Dhruv Shah · Your ride' : 'Dhruv Shah'),
+      );
+      expect(await screen.findByTestId('ride-detail-screen')).toBeOnTheScreen();
+      return user;
+    };
+
+    it('keeps the app bar, shows the ride placeholder, then the error state on failure', async () => {
+      const load = deferred<Result<RidesRepository['getRide']>>();
+      await openRide(() => load.promise);
+      expect(screen.getByLabelText('Loading ride…')).toBeOnTheScreen();
+      expect(screen.getByText('Ride details')).toBeOnTheScreen();
+      expect(await findShapes('ride-detail-loading')).toBeTruthy();
+      await act(async () => load.resolve({ ok: false, error: offline }));
+      expect(await screen.findByText('This ride didn’t load')).toBeOnTheScreen();
+      expect(shapes('ride-detail-loading')).toBeNull();
+    });
+
+    it('shows the ride, with a placeholder only for the riders still loading', async () => {
+      const riders = deferred<Awaited<ReturnType<LocationRepository['listRiderLocations']>>>();
+      const location = fakeLocationRepository({
+        getRideLocations: jest.fn().mockResolvedValue({
+          ok: true,
+          data: { start: START, end: null, myPickup: null, myDropoff: null },
+        }),
+        listRiderLocations: jest.fn().mockImplementation(() => riders.promise),
+      });
+      await openRide(
+        async () => ({ ok: true, data: rideDetail({ viewerRole: 'creator' }) }),
+        location,
+        true,
+      );
+      expect(await screen.findByTestId('ride-detail-summary')).toBeOnTheScreen();
+      expect(shapes('ride-detail-loading')).toBeNull();
+      expect(screen.getByLabelText('Loading riders’ pins…')).toBeOnTheScreen();
+      expect(await findShapes('rider-pins-loading')).toBeTruthy();
+
+      await act(async () =>
+        riders.resolve({ ok: true, data: [riderLocation({ entryId: 's1', name: 'Alice Iyer' })] }),
+      );
+      expect(await screen.findByTestId('rider-pin-list')).toBeOnTheScreen();
+      expect(shapes('rider-pins-loading')).toBeNull();
+      expect(screen.queryByLabelText('Loading riders’ pins…')).toBeNull();
+    });
+  });
+
+  describe('ride lobby', () => {
+    it('keeps the app bar, shows the lobby placeholder, then the lobby', async () => {
+      const user = userEvent.setup();
+      const detail = rideDetail({
+        isCreator: true,
+        viewerRole: 'creator',
+        joinable: false,
+        filledSeats: 2,
+      });
+      const members = deferred<Result<RidesRepository['listRideMembers']>>();
+      const rides = fakeRidesRepository({
+        listCommunityRides: jest.fn().mockResolvedValue({
+          ok: true,
+          data: { rides: [feedRide({ isCreator: true })], nextCursor: null },
+        }),
+        getRide: jest.fn().mockResolvedValue({ ok: true, data: detail }),
+      });
+      await signedIn(
+        rides,
+        fakeCommunitiesRepository({
+          listMyCommunities: jest.fn().mockResolvedValue({ ok: true, data: [western] }),
+        }),
+      );
+      await user.press(await screen.findByRole('button', { name: 'Western Line, 12.4K members' }));
+      await user.press(await screen.findByText('Dhruv Shah · Your ride'));
+      // Held only for the lobby, so the ride details screen before it loads normally.
+      rides.listRideMembers.mockImplementation(() => members.promise);
+      await user.press(await screen.findByRole('button', { name: 'Open ride lobby' }));
+
+      expect(await screen.findByLabelText('Loading ride lobby…')).toBeOnTheScreen();
+      expect(await findShapes('ride-lobby-loading')).toBeTruthy();
+      await act(async () =>
+        members.resolve({
+          ok: true,
+          data: [
+            lobbyMember({ id: 'm-c', name: 'Dhruv Shah', isCreator: true }),
+            lobbyMember({ id: 'm-a', name: 'Akanksha Iyer' }),
+          ],
+        }),
+      );
+      expect(await screen.findByRole('button', { name: 'Remove Akanksha Iyer' })).toBeOnTheScreen();
+      expect(shapes('ride-lobby-loading')).toBeNull();
+      expect(screen.queryByLabelText('Loading ride lobby…')).toBeNull();
+    });
+  });
+
+  describe('payments', () => {
+    const owedToYou = paymentHistoryItem({
+      fareShareId: 'share-9',
+      rideId: 'ride-9',
+      direction: 'owed_to_you',
+      counterpartyName: 'Mahir Mehta',
+      amountPaise: 17990,
+      status: 'confirmed',
+      method: 'cash',
+    });
+    const openHistory = async (rides: jest.Mocked<RidesRepository>) => {
+      const user = userEvent.setup();
+      await signedIn(rides);
+      await user.press(await screen.findByRole('tab', { name: 'Profile' }));
+      await user.press(await screen.findByRole('button', { name: 'Payment History' }));
+      expect(await screen.findByTestId('payment-history-screen')).toBeOnTheScreen();
+      return user;
+    };
+    const historyPage = (items: ReturnType<typeof paymentHistoryItem>[]) => ({
+      ok: true as const,
+      data: { items, nextCursor: null },
+    });
+
+    it('shows list placeholders for the payment history, then the payments', async () => {
+      const load = deferred<Result<RidesRepository['listPaymentHistory']>>();
+      await openHistory(
+        fakeRidesRepository({
+          listPaymentHistory: jest.fn().mockImplementation(() => load.promise),
+        }),
+      );
+      expect(screen.getByLabelText('Loading payments…')).toBeOnTheScreen();
+      expect(await findShapes('payment-history-loading')).toBeTruthy();
+      await act(async () => load.resolve(historyPage([paymentHistoryItem()])));
+      expect(await screen.findByTestId('payment-history-list')).toBeOnTheScreen();
+      expect(shapes('payment-history-loading')).toBeNull();
+    });
+
+    it('replaces the payment history placeholder with the error state', async () => {
+      const load = deferred<Result<RidesRepository['listPaymentHistory']>>();
+      await openHistory(
+        fakeRidesRepository({
+          listPaymentHistory: jest.fn().mockImplementation(() => load.promise),
+        }),
+      );
+      expect(await findShapes('payment-history-loading')).toBeTruthy();
+      await act(async () => load.resolve({ ok: false, error: offline }));
+      expect(await screen.findByRole('button', { name: 'Try again' })).toBeOnTheScreen();
+      expect(shapes('payment-history-loading')).toBeNull();
+      expect(screen.queryByLabelText('Loading payments…')).toBeNull();
+    });
+
+    it('shows a payment placeholder for your payment, then the payment', async () => {
+      const payment = deferred<Result<RidesRepository['getMyPayment']>>();
+      const user = await openHistory(
+        fakeRidesRepository({
+          listPaymentHistory: jest.fn().mockResolvedValue(historyPage([paymentHistoryItem()])),
+          getMyPayment: jest.fn().mockImplementation(() => payment.promise),
+        }),
+      );
+      await user.press(await screen.findByTestId('payment-history-share-1'));
+      expect(await screen.findByTestId('ride-payment-screen')).toBeOnTheScreen();
+      expect(screen.getByLabelText('Loading your payment…')).toBeOnTheScreen();
+      expect(await findShapes('ride-payment-loading')).toBeTruthy();
+      await act(async () => payment.resolve({ ok: true, data: myPayment() }));
+      expect(await screen.findByTestId('payment-summary')).toBeOnTheScreen();
+      expect(shapes('ride-payment-loading')).toBeNull();
+    });
+
+    it('replaces the payment review placeholder with the error state', async () => {
+      const review = deferred<Result<RidesRepository['getSettlement']>>();
+      const user = await openHistory(
+        fakeRidesRepository({
+          listPaymentHistory: jest.fn().mockResolvedValue(historyPage([owedToYou])),
+          getSettlement: jest.fn().mockImplementation(() => review.promise),
+        }),
+      );
+      await user.press(await screen.findByTestId('payment-history-share-9'));
+      expect(await screen.findByTestId('payment-review-screen')).toBeOnTheScreen();
+      expect(await findShapes('payment-review-loading')).toBeTruthy();
+      await act(async () => review.resolve({ ok: false, error: offline }));
+      expect(await screen.findByRole('button', { name: 'Try again' })).toBeOnTheScreen();
+      expect(shapes('payment-review-loading')).toBeNull();
+    });
+  });
+
+  describe('fare split', () => {
+    const fareRide = (rides: Partial<jest.Mocked<RidesRepository>>, detail = rideDetail()) =>
+      fakeRidesRepository({
+        listCommunityRides: jest.fn().mockResolvedValue({
+          ok: true,
+          data: { rides: [feedRide({ isCreator: detail.isCreator })], nextCursor: null },
+        }),
+        getRide: jest.fn().mockResolvedValue({ ok: true, data: detail }),
+        ...rides,
+      });
+    const memberships = () =>
+      fakeCommunitiesRepository({
+        listMyCommunities: jest.fn().mockResolvedValue({ ok: true, data: [western] }),
+      });
+
+    it('shows a payment placeholder while a saved split loads', async () => {
+      const user = userEvent.setup();
+      const saved = deferred<Result<RidesRepository['getRideFare']>>();
+      await signedIn(
+        fareRide(
+          { getRideFare: jest.fn().mockImplementation(() => saved.promise) },
+          rideDetail({ viewerRole: 'rider', status: 'awaiting_settlement' }),
+        ),
+        memberships(),
+      );
+      await user.press(await screen.findByRole('button', { name: 'Western Line, 12.4K members' }));
+      await user.press(await screen.findByText('Dhruv Shah'));
+      await user.press(await screen.findByRole('button', { name: 'View fare split' }));
+
+      expect(await screen.findByTestId('fare-split-screen')).toBeOnTheScreen();
+      expect(screen.getByLabelText('Loading fare split…')).toBeOnTheScreen();
+      expect(await findShapes('fare-split-loading')).toBeTruthy();
+      await act(async () => saved.resolve({ ok: true, data: fareSplit() }));
+      expect(await screen.findByTestId('fare-split-rows')).toBeOnTheScreen();
+      expect(shapes('fare-split-loading')).toBeNull();
+    });
+
+    it('keeps the spinner, not a placeholder, while working out a new split', async () => {
+      const user = userEvent.setup();
+      const preview = deferred<Result<RidesRepository['previewRideFare']>>();
+      await signedIn(
+        fareRide(
+          {
+            listRideMembers: jest.fn().mockResolvedValue({
+              ok: true,
+              data: [lobbyMember({ id: 'm-c', name: 'Dhruv Shah', isCreator: true })],
+            }),
+            previewRideFare: jest.fn().mockImplementation(() => preview.promise),
+          },
+          rideDetail({
+            isCreator: true,
+            viewerRole: 'creator',
+            joinable: false,
+            filledSeats: 3,
+            status: 'in_progress',
+            availability: 'in_progress',
+          }),
+        ),
+        memberships(),
+      );
+      await user.press(await screen.findByRole('button', { name: 'Western Line, 12.4K members' }));
+      await user.press(await screen.findByText('Dhruv Shah · Your ride'));
+      await user.press(await screen.findByRole('button', { name: 'Open ride lobby' }));
+      await user.press(await screen.findByRole('button', { name: 'Enter actual fare' }));
+      await user.type(await screen.findByTestId('fare-amount-input'), '684');
+      await user.press(screen.getByRole('button', { name: 'Next: Review fare split' }));
+
+      expect(await screen.findByLabelText('Working out the split…')).toBeOnTheScreen();
+      await pastDelay();
+      expect(
+        screen.queryByTestId('fare-split-loading', { includeHiddenElements: true }),
+      ).toBeNull();
+      await act(async () => preview.resolve({ ok: true, data: fareSplit({ finalized: false }) }));
+      expect(await screen.findByTestId('fare-split-rows')).toBeOnTheScreen();
+    });
+  });
+
+  describe('forms', () => {
+    it('shows text placeholders while delete account checks the account, then the screen', async () => {
+      const user = userEvent.setup();
+      const check = deferred<Result<AdminRepository['getMyDeletion']>>();
+      await renderWith(
+        { status: 'signedIn', session },
+        ready(completedProfile),
+        {},
+        fakeCommunitiesRepository(),
+        fakeRidesRepository(),
+        fakeAdminRepository({ getMyDeletion: jest.fn().mockImplementation(() => check.promise) }),
+      );
+      await user.press(await screen.findByRole('tab', { name: 'Profile' }));
+      await user.press(await screen.findByRole('button', { name: 'Delete account' }));
+      expect(await screen.findByTestId('delete-account-screen')).toBeOnTheScreen();
+      expect(screen.getByLabelText('Checking your account…')).toBeOnTheScreen();
+      expect(await findShapes('delete-account-loading')).toBeTruthy();
+      await act(async () => check.resolve({ ok: true, data: myAccountDeletion() }));
+      expect(await screen.findByRole('button', { name: /Delete/ })).toBeOnTheScreen();
+      expect(shapes('delete-account-loading')).toBeNull();
+    });
+  });
+
+  describe('admin lists', () => {
+    it('shows list placeholders for the users list, then the empty state', async () => {
+      const user = userEvent.setup();
+      const load = deferred<Result<AdminRepository['listUsers']>>();
+      await renderWith(
+        { status: 'signedIn', session },
+        ready(completedProfile),
+        {},
+        fakeCommunitiesRepository(),
+        fakeRidesRepository(),
+        fakeAdminRepository({
+          getMyAccess: jest
+            .fn()
+            .mockResolvedValue({ ok: true, data: accountAccess({ staffRole: 'admin' }) }),
+          listUsers: jest.fn().mockImplementation(() => load.promise),
+        }),
+      );
+      await user.press(await screen.findByRole('tab', { name: 'Profile' }));
+      await user.press(await screen.findByRole('button', { name: 'Admin tools' }));
+      await user.press(await screen.findByRole('button', { name: 'Users' }));
+      expect(await findShapes('admin-users-list-loading')).toBeTruthy();
+      // No action shapes: a placeholder must not suggest admin actions on rows not loaded yet.
+      expect(screen.queryAllByRole('button', { name: 'Suspend' })).toHaveLength(0);
+      await act(async () => load.resolve({ ok: true, data: { items: [], nextCursor: null } }));
+      expect(await screen.findByTestId('admin-users-list-empty')).toBeOnTheScreen();
+      expect(shapes('admin-users-list-loading')).toBeNull();
+    });
   });
 });

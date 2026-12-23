@@ -9,10 +9,11 @@ import {
   EmptyState,
   ErrorState,
   InfoPanel,
-  LoadingState,
+  ListSkeleton,
   PinPreviewSheet,
   RequestCard,
   Screen,
+  SkeletonArea,
   StatusPill,
   type StatusTone,
 } from '../../components';
@@ -143,7 +144,9 @@ export function RideRequestsScreen({ navigation, route }: RootStackScreenProps<'
       }
     >
       {state.status === 'loading' ? (
-        <LoadingState label="Loading requests…" />
+        <SkeletonArea label="Loading requests…" testID="ride-requests-loading">
+          <ListSkeleton row="request" count={3} />
+        </SkeletonArea>
       ) : !state.requests.ok ? (
         <ErrorState
           status="Couldn’t load"

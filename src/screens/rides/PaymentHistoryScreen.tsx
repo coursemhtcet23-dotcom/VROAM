@@ -9,8 +9,9 @@ import {
   EmptyState,
   ErrorState,
   InfoPanel,
-  LoadingState,
+  ListSkeleton,
   Screen,
+  SkeletonArea,
   StatusPill,
 } from '../../components';
 import { formatDeparture } from '../../features/rides/departureTime';
@@ -51,7 +52,9 @@ export function PaymentHistoryScreen({ navigation }: RootStackScreenProps<'Payme
       header={<AppBar title="Payment history" onBack={navigation.goBack} />}
     >
       {state.status === 'loading' ? (
-        <LoadingState label="Loading payments…" />
+        <SkeletonArea label="Loading payments…" testID="payment-history-loading">
+          <ListSkeleton row="text" count={4} />
+        </SkeletonArea>
       ) : state.status === 'error' ? (
         <ErrorState
           status="Couldn’t load"

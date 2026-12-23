@@ -6,8 +6,9 @@ import {
   Button,
   ErrorState,
   InfoPanel,
-  LoadingState,
+  RideDetailSkeleton,
   Screen,
+  SkeletonArea,
   StateMessage,
   SummaryCard,
 } from '../../components';
@@ -73,7 +74,9 @@ export function RidePostedScreen({ navigation, route }: RootStackScreenProps<'Ri
         description="Riders in the selected communities can request to join. A request doesn’t reserve a seat until you accept it."
       />
       {state.status === 'loading' ? (
-        <LoadingState label="Loading your ride…" />
+        <SkeletonArea label="Loading your ride…" testID="ride-posted-loading">
+          <RideDetailSkeleton heading={false} />
+        </SkeletonArea>
       ) : state.status === 'error' ? (
         <ErrorState
           status="Couldn’t load"
