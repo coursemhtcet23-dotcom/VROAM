@@ -665,16 +665,22 @@ export function createRidesRepository(client: SupabaseClient): RidesRepository {
       destination,
       originPoint = null,
       destinationPoint = null,
+      shareNoticeShown = false,
     }) {
       const pinned = originPoint !== null || destinationPoint !== null;
       const { data, error } = await client.rpc(
-        pinned ? 'request_to_join_with_locations' : 'request_to_join',
+        pinned ? 'request_to_join_with_shared_locations' : 'request_to_join',
         {
           p_client_request_id: requestKey,
           p_ride_id: rideId,
           p_origin: origin,
           p_destination: destination,
-          ...(pinned ? pointArgs(originPoint, destinationPoint) : {}),
+          ...(pinned
+            ? {
+                ...pointArgs(originPoint, destinationPoint),
+                p_share_notice_shown: shareNoticeShown,
+              }
+            : {}),
         },
       );
       if (error) return fail(error);

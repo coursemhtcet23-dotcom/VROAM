@@ -47,3 +47,6 @@ databaseChangeLog:
   - include:
       file: changelog/016-map-locations.sql
       relativeToChangelogFile: true
+  - include:
+      file: changelog/017-rider-pins.sql
+      relativeToChangelogFile: true

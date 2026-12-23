@@ -308,9 +308,10 @@ describe('map locations (changelog 016)', () => {
       for (const userId of [ids.alice, ids.bob, ids.dave, ids.olga]) {
         assert.equal(await h.scalar(userId, 'SELECT count(*)::int FROM public.rides WHERE id = $1', [ride]), 0, userId);
       }
-      // ride_requests: the requester and the creator only.
+      // ride_requests: the requester and the creator only, and since changelog 017 without the
+      // coordinate columns (riderPins.dbtest.mjs).
       const requestRows = async (userId) =>
-        (await h.call(userId, 'SELECT user_id, origin_lat FROM public.ride_requests WHERE ride_id = $1 ORDER BY user_id', [ride])).rows;
+        (await h.call(userId, 'SELECT user_id FROM public.ride_requests WHERE ride_id = $1 ORDER BY user_id', [ride])).rows;
       assert.equal((await requestRows(ids.cara)).length, 2);
       assert.deepEqual((await requestRows(ids.bob)).map((r) => r.user_id), [ids.bob]);
       assert.deepEqual((await requestRows(ids.alice)).map((r) => r.user_id), [ids.alice], 'a rider can’t see other requests');

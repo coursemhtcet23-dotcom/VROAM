@@ -49,6 +49,23 @@ export interface RideLocations {
   myDropoff: GeoPoint | null;
 }
 
+/**
+ * One person on a ride the caller may see (list_ride_rider_locations, VROAM-18), never the
+ * creator. Points are null when the database doesn't share them with the caller: pins set
+ * without the sharing notice, a finished ride, or a fellow rider's drop-off.
+ */
+export interface RiderLocation {
+  /** The rider's seat id (accepted) or the request id (pending). */
+  entryId: string;
+  name: string;
+  status: 'accepted' | 'pending';
+  isMe: boolean;
+  pickup: string;
+  dropoff: string;
+  pickupPoint: GeoPoint | null;
+  dropoffPoint: GeoPoint | null;
+}
+
 export interface LocationRepository {
   /** VROAM's own popular places the caller may see (no address provider call). */
   listPopularPlaces(): Promise<LocationResult<PlaceSuggestion[]>>;
@@ -57,6 +74,7 @@ export interface LocationRepository {
   /** The address at a point, or null when none was found. */
   reverse(point: GeoPoint): Promise<LocationResult<PinAddress | null>>;
   getRideLocations(rideId: string): Promise<LocationResult<RideLocations>>;
+  listRiderLocations(rideId: string): Promise<LocationResult<RiderLocation[]>>;
 }
 
 function fromPostgrest(error: Pick<PostgrestError, 'code' | 'message'>) {
@@ -126,6 +144,32 @@ export function parseRideLocations(row: unknown): RideLocations | null {
   };
 }
 
+/** Exported for tests. Null when the row isn't the expected shape. */
+export function parseRiderLocation(row: unknown): RiderLocation | null {
+  if (typeof row !== 'object' || row === null) return null;
+  const r = row as Record<string, unknown>;
+  if (
+    typeof r.entry_id !== 'string' ||
+    typeof r.display_name !== 'string' ||
+    (r.seat_status !== 'accepted' && r.seat_status !== 'pending') ||
+    typeof r.is_me !== 'boolean' ||
+    typeof r.pickup !== 'string' ||
+    typeof r.dropoff !== 'string'
+  ) {
+    return null;
+  }
+  return {
+    entryId: r.entry_id,
+    name: r.display_name,
+    status: r.seat_status,
+    isMe: r.is_me,
+    pickup: r.pickup,
+    dropoff: r.dropoff,
+    pickupPoint: pointFrom(r.pickup_lat, r.pickup_lng),
+    dropoffPoint: pointFrom(r.dropoff_lat, r.dropoff_lng),
+  };
+}
+
 export function createLocationRepository(client: SupabaseClient): LocationRepository {
   return {
     async listPopularPlaces() {
@@ -163,6 +207,18 @@ export function createLocationRepository(client: SupabaseClient): LocationReposi
       if (error) return fromPostgrest(error);
       const row = Array.isArray(data) && data.length === 1 ? parseRideLocations(data[0]) : null;
       return row ? { ok: true, data: row } : fail('unknown');
+    },
+
+    async listRiderLocations(rideId) {
+      const { data, error } = await client.rpc('list_ride_rider_locations', {
+        p_ride_id: rideId,
+      });
+      if (error) return fromPostgrest(error);
+      if (!Array.isArray(data)) return fail('unknown');
+      const rows = data.map(parseRiderLocation);
+      return rows.every((r): r is RiderLocation => r !== null)
+        ? { ok: true, data: rows }
+        : fail('unknown');
     },
   };
 }

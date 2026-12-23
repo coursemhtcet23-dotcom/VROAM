@@ -89,7 +89,7 @@ function Picker({
   navigation,
   route,
 }: RootStackScreenProps<'LocationPicker'> & { repository: LocationRepository }) {
-  const { requestId, title, initial, near } = route.params;
+  const { requestId, title, initial, near, sharingNotice } = route.params;
   const startCenter = initial?.point ?? near ?? DEFAULT_MAP_CENTER;
   const camera = useRef<CameraRef>(null);
   const [point, setPoint] = useState<GeoPoint | null>(initial?.point ?? null);
@@ -294,6 +294,11 @@ function Picker({
                 testID="pin-address"
               >
                 {addressLine}
+              </AppText>
+            ) : null}
+            {sharingNotice ? (
+              <AppText variant="caption" color="secondary" testID="sharing-notice">
+                {sharingNotice}
               </AppText>
             ) : null}
             <TextField

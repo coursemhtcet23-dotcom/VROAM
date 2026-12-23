@@ -1,3 +1,4 @@
+import { useIsFocused } from '@react-navigation/native';
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -10,18 +11,27 @@ import {
   LoadingState,
   LocationPinRow,
   LocationsMap,
+  RiderPinList,
   Screen,
   StatusPill,
   SummaryCard,
   TextField,
-  type MapPin,
   type StatusTone,
 } from '../../components';
 import { useLocationRepository } from '../../features/location/LocationProvider';
 import type { RideLocations } from '../../features/location/locationRepository';
 import { usePickLocation } from '../../features/location/pickLocation';
 import type { GeoPoint } from '../../features/location/places';
+import {
+  DROPOFF_SHARING_NOTICE,
+  PICKUP_SHARING_NOTICE,
+  ridePinModel,
+} from '../../features/location/riderPins';
 import { useRideLocations } from '../../features/location/useRideLocations';
+import {
+  useRiderLocations,
+  type RiderLocationsState,
+} from '../../features/location/useRiderLocations';
 import { isFareEntered } from '../../features/rides/fares';
 import { formatDeparture } from '../../features/rides/departureTime';
 import {
@@ -117,7 +127,15 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
   // The pickup and drop-off start as the ride's own route until the user edits them.
   const pickup = origin ?? ride?.origin ?? '';
   const dropOff = destination ?? ride?.destination ?? '';
-  const locations = useRideLocations(ride ? ride.id : null, `${ride?.viewerRole ?? ''}:${seat}`);
+  // Re-read pins whenever the ride, its seats or the viewer's place on it changes.
+  const pinKey = `${ride?.viewerRole ?? ''}:${seat}:${ride?.status ?? ''}:${ride?.filledSeats ?? ''}`;
+  const locations = useRideLocations(ride ? ride.id : null, pinKey);
+  const focused = useIsFocused();
+  const onRide = ride !== null && (ride.viewerRole !== 'community' || seat === 'pending');
+  const riders = useRiderLocations(ride ? ride.id : null, pinKey, {
+    active: focused && onRide,
+    poll: ride !== null && pinsShared(ride.status),
+  });
   const pickPickup = usePickLocation(({ name, point }) => {
     setOrigin(name);
     setPickupPoint(point);
@@ -144,6 +162,8 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
       destination: dropOff.trim(),
       originPoint: pickupPoint,
       destinationPoint: dropOffPoint,
+      // The form and the picker show the sharing notices next to every pin.
+      shareNoticeShown: true,
     });
     inFlight.current = false;
     setSubmitting(false);
@@ -243,16 +263,13 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
             testID="ride-detail-summary"
             rows={detailRows(state.ride.data, seat)}
           />
-          {locations ? (
-            <LocationsMap
-              testID="ride-detail-map"
-              pins={ridePins(
-                state.ride.data,
-                locations,
-                state.request.ok ? state.request.data : null,
-              )}
-            />
-          ) : null}
+          <RidePins
+            ride={state.ride.data}
+            locations={locations}
+            riders={riders.state}
+            onRetry={riders.retry}
+            own={state.request.ok ? state.request.data : null}
+          />
           {canRequest ? (
             <View style={styles.form}>
               <TextField
@@ -277,10 +294,16 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
                       title: 'Your pickup',
                       initial: pickupPoint ? { name: pickup, point: pickupPoint } : null,
                       near: dropOffPoint,
+                      sharingNotice: PICKUP_SHARING_NOTICE,
                     })
                   }
                   onRemove={() => setPickupPoint(null)}
                 />
+              ) : null}
+              {maps ? (
+                <AppText variant="micro" color="secondary" testID="pickup-sharing-notice">
+                  {PICKUP_SHARING_NOTICE}
+                </AppText>
               ) : null}
               <TextField
                 label="Your drop-off"
@@ -304,14 +327,17 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
                       title: 'Your drop-off',
                       initial: dropOffPoint ? { name: dropOff, point: dropOffPoint } : null,
                       near: pickupPoint,
+                      sharingNotice: DROPOFF_SHARING_NOTICE,
                     })
                   }
                   onRemove={() => setDropOffPoint(null)}
                 />
               ) : null}
-              <AppText variant="micro" color="secondary">
-                Only you and the host see your exact pickup and drop-off pins.
-              </AppText>
+              {maps ? (
+                <AppText variant="micro" color="secondary" testID="dropoff-sharing-notice">
+                  {DROPOFF_SHARING_NOTICE}
+                </AppText>
+              ) : null}
             </View>
           ) : null}
           {submitError ? (
@@ -369,28 +395,79 @@ function RideHeading({ ride }: { ride: RideDetail }) {
   );
 }
 
-/** The pins this viewer may see, named by their text labels. */
-function ridePins(
-  ride: RideDetail,
-  locations: RideLocations,
-  request: { origin: string; destination: string } | null,
-): MapPin[] {
-  const pins: MapPin[] = [];
-  if (locations.start) pins.push({ kind: 'start', label: ride.origin, point: locations.start });
-  if (locations.end) pins.push({ kind: 'end', label: ride.destination, point: locations.end });
-  if (locations.myPickup)
-    pins.push({
-      kind: 'pickup',
-      label: request?.origin ?? 'Your pickup',
-      point: locations.myPickup,
-    });
-  if (locations.myDropoff)
-    pins.push({
-      kind: 'dropoff',
-      label: request?.destination ?? 'Your drop-off',
-      point: locations.myDropoff,
-    });
-  return pins;
+/** Ride statuses in which other people's pins are shared (changelog 017). */
+const pinsShared = (status: RideDetail['status']) =>
+  status === 'open' || status === 'locked' || status === 'in_progress';
+
+/**
+ * The ride map and the people under it (VROAM-18): only pins the database returned, each
+ * person listed by name and place names, with loading, empty and error states.
+ */
+function RidePins({
+  ride,
+  locations,
+  riders,
+  onRetry,
+  own,
+}: {
+  ride: RideDetail;
+  locations: RideLocations | null;
+  riders: RiderLocationsState;
+  onRetry: () => void;
+  own: { origin: string; destination: string } | null;
+}) {
+  const model = ridePinModel(
+    ride,
+    locations,
+    riders.status === 'ready' ? riders.riders : null,
+    own,
+  );
+  const listed = new Set(model.rows.map((r) => r.key));
+  const isCreator = ride.viewerRole === 'creator';
+  return (
+    <>
+      {model.pins.length > 0 ? (
+        <LocationsMap
+          testID="ride-detail-map"
+          pins={model.pins}
+          // People in the list below are named there; the legend names the rest.
+          legend={(pin) => !pin.key || !listed.has(pin.key.slice(pin.key.indexOf(':') + 1))}
+        />
+      ) : null}
+      {riders.status === 'loading' ? (
+        <AppText variant="caption" color="secondary" accessibilityLiveRegion="polite">
+          Loading riders’ pins…
+        </AppText>
+      ) : riders.status === 'error' ? (
+        <View style={styles.pinsError}>
+          <InfoPanel
+            tone="danger"
+            live
+            title="Riders’ pins didn’t load"
+            message={riders.error.message}
+            testID="rider-pins-error"
+          />
+          <Button label="Try again" variant="secondary" onPress={onRetry} />
+        </View>
+      ) : riders.status === 'ready' && model.rows.length > 0 ? (
+        <View style={styles.pinsList}>
+          <AppText variant="section" accessibilityRole="header">
+            {isCreator ? 'Riders and requests' : 'Riders'}
+          </AppText>
+          <RiderPinList rows={model.rows} showStatus={isCreator} testID="rider-pin-list" />
+          {!pinsShared(ride.status) ? (
+            <AppText variant="micro" color="secondary">
+              Other people’s pins are hidden now that this ride has ended.
+            </AppText>
+          ) : null}
+        </View>
+      ) : riders.status === 'ready' && isCreator ? (
+        <AppText variant="caption" color="secondary" testID="rider-pins-empty">
+          No riders or requests yet. Their pickup and drop-off appear here.
+        </AppText>
+      ) : null}
+    </>
+  );
 }
 
 function detailRows(ride: RideDetail, seat: SeatState) {
@@ -472,4 +549,6 @@ const styles = StyleSheet.create({
   heading: { gap: spacing.lg },
   form: { gap: spacing.xl },
   actions: { gap: spacing.lg },
+  pinsError: { gap: spacing.lg },
+  pinsList: { gap: spacing.md },
 });
