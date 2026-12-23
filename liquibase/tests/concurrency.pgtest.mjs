@@ -652,4 +652,24 @@ it('staff deciding one membership request at once: one decision, one audit row, 
       ['60'],
     );
   });
+
+  it('simultaneous geo-search reservations never pass 4 in a second and are all counted (VROAM-17)', async () => {
+    sql('DELETE FROM public.geo_usage_user; DELETE FROM public.geo_usage_global;');
+    const users = Array.from({ length: 12 }, () => randomUUID());
+    const results = await Promise.all(users.map((u) => session(`SELECT public.reserve_geo_request('${u}');\n`)));
+    const outcomes = results.map((r) => {
+      assert.equal(r.code, 0, r.stderr);
+      return r.stdout.split(/\r?\n/).map((l) => l.trim()).find((l) => /^(ok|global_rate)$/.test(l));
+    });
+    const ok = outcomes.filter((o) => o === 'ok').length;
+    assert.equal(ok + outcomes.filter((o) => o === 'global_rate').length, 12, outcomes.join(','));
+    assert.ok(ok >= 1);
+    const [maxSecond, seconds, hours, days] = sql(`SELECT
+      (SELECT coalesce(max(requests), 0) FROM public.geo_usage_global WHERE window_kind = 'second'),
+      (SELECT coalesce(sum(requests), 0) FROM public.geo_usage_global WHERE window_kind = 'second'),
+      (SELECT coalesce(sum(requests), 0) FROM public.geo_usage_global WHERE window_kind = 'hour'),
+      (SELECT coalesce(sum(requests), 0) FROM public.geo_usage_user WHERE window_kind = 'day')`)[0].split('|');
+    assert.ok(Number(maxSecond) <= 4, `at most 4 in one second, got ${maxSecond}`);
+    assert.deepEqual([seconds, hours, days].map(Number), [ok, ok, ok], 'every reservation counted once everywhere');
+  });
 });

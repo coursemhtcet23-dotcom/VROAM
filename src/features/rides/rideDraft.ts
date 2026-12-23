@@ -1,3 +1,4 @@
+import type { GeoPoint } from '../location/places';
 import { latestDeparture } from './departureTime';
 
 export type RideType = 'cab' | 'auto' | 'bike';
@@ -17,6 +18,9 @@ export interface RideDraft {
   audienceNames: readonly string[];
   origin: string;
   destination: string;
+  /** Map pins confirmed in the picker (VROAM-17); null for a typed-only place. */
+  originPoint: GeoPoint | null;
+  destinationPoint: GeoPoint | null;
   departure: Date | null;
   /** Total people including the creator. */
   seats: number;
@@ -31,6 +35,8 @@ export const emptyDraft = (): RideDraft => ({
   audienceNames: [],
   origin: '',
   destination: '',
+  originPoint: null,
+  destinationPoint: null,
   departure: null,
   seats: MAX_SEATS,
   rideType: 'cab',

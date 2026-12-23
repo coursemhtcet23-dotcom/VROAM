@@ -3,3 +3,8 @@
 # platform JWT check is off; the function checks the "push_dispatch" secret key itself.
 [functions.push-dispatch]
 verify_jwt = false
+
+# geo-search (VROAM-17) accepts only signed-in VROAM users: keep the platform JWT check on.
+# The function also checks the user itself and never runs for anon callers.
+[functions.geo-search]
+verify_jwt = true

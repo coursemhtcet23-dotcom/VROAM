@@ -18,6 +18,8 @@ import { createCommunitiesRepository } from './features/communities/communitiesR
 import { CommunitiesRepositoryProvider } from './features/communities/CommunitiesProvider';
 import { createOnboardingRepository } from './features/onboarding/onboardingRepository';
 import { OnboardingProvider } from './features/onboarding/OnboardingProvider';
+import { createLocationRepository } from './features/location/locationRepository';
+import { LocationRepositoryProvider } from './features/location/LocationProvider';
 import { createPushRepository } from './features/push/pushRepository';
 import { PushProvider } from './features/push/PushProvider';
 import { createRidesRepository } from './features/rides/ridesRepository';
@@ -41,7 +43,7 @@ const navigationTheme: Theme = {
   },
 };
 
-/** Connects onboarding, community, ride, admin and push data to the current Supabase user. */
+/** Connects onboarding, community, ride, admin, push and location data to the current Supabase user. */
 function SessionScopedData({ children }: { children: ReactNode }) {
   const { state } = useAuth();
   const userId = state.status === 'signedIn' ? state.session.user.id : null;
@@ -56,6 +58,7 @@ function SessionScopedData({ children }: { children: ReactNode }) {
       rides: createRidesRepository(client),
       admin: createAdminRepository(client),
       push: createPushRepository(client),
+      location: createLocationRepository(client),
     };
   }, [signedIn]);
 
@@ -71,7 +74,9 @@ function SessionScopedData({ children }: { children: ReactNode }) {
               repository={repositories?.push ?? null}
               userId={repositories ? userId : null}
             >
-              {children}
+              <LocationRepositoryProvider repository={repositories?.location ?? null}>
+                {children}
+              </LocationRepositoryProvider>
             </PushProvider>
           </AdminRepositoryProvider>
         </RidesRepositoryProvider>

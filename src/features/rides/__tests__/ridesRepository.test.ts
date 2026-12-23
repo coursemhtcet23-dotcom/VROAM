@@ -84,6 +84,56 @@ describe('createRidesRepository', () => {
     expect(Object.keys(args).some((k) => /creator|gender/.test(k))).toBe(false);
   });
 
+  it('sends confirmed map pins through create_ride_with_locations (VROAM-17)', async () => {
+    const rpc = jest.fn().mockResolvedValue({ data: 'r1', error: null });
+    await createRidesRepository(clientWith(rpc)).createRide({
+      requestKey: 'key-1',
+      draft: { ...draft, originPoint: { lat: 19.2289, lng: 72.857208 } },
+    });
+    const [fn, args] = rpc.mock.calls[0] as [string, Record<string, unknown>];
+    expect(fn).toBe('create_ride_with_locations');
+    expect(args).toMatchObject({
+      p_origin: 'Borivali West',
+      p_origin_lat: 19.2289,
+      p_origin_lng: 72.857208,
+      p_destination_lat: null,
+      p_destination_lng: null,
+    });
+  });
+
+  it('sends a seat request’s pins only when the user pinned one, and maps a bad pin', async () => {
+    const rpc = jest
+      .fn()
+      .mockResolvedValueOnce({ data: [{ request_id: 'q1', status: 'pending' }], error: null })
+      .mockResolvedValueOnce({ data: [{ request_id: 'q2', status: 'pending' }], error: null })
+      .mockResolvedValueOnce({ data: null, error: { code: 'VRG01', message: '' } });
+    const repository = createRidesRepository(clientWith(rpc));
+    const base = { requestKey: 'k', rideId: 'r1', origin: 'Kandivali', destination: 'VJTI' };
+    await repository.requestToJoin(base);
+    await repository.requestToJoin({
+      ...base,
+      destinationPoint: { lat: 19.022978, lng: 72.856978 },
+    });
+    const bad = await repository.requestToJoin({ ...base, originPoint: { lat: 19, lng: 72 } });
+
+    expect(rpc.mock.calls[0]?.[0]).toBe('request_to_join');
+    expect(Object.keys(rpc.mock.calls[0]?.[1] as object)).not.toContain('p_origin_lat');
+    expect(rpc.mock.calls[1]).toEqual([
+      'request_to_join_with_locations',
+      {
+        p_client_request_id: 'k',
+        p_ride_id: 'r1',
+        p_origin: 'Kandivali',
+        p_destination: 'VJTI',
+        p_origin_lat: null,
+        p_origin_lng: null,
+        p_destination_lat: 19.022978,
+        p_destination_lng: 72.856978,
+      },
+    ]);
+    expect(bad).toMatchObject({ ok: false, error: { kind: 'location' } });
+  });
+
   it('maps a rejected audience', async () => {
     const rpc = jest.fn().mockResolvedValue({ data: null, error: { code: 'VRR04', message: '' } });
     const result = await createRidesRepository(clientWith(rpc)).createRide({

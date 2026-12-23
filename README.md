@@ -26,7 +26,7 @@ When creating a ride, users choose which of their communities can see it. Only m
 
 ## Creating and joining a ride
 
-A ride creator enters a route and departure time, chooses a maximum group size of up to **4 people including themselves**, selects ride type and fare-split method, and chooses the audience communities. Eligible community members can request to join with their own pickup and drop-off. The creator can accept or reject a request; participants can withdraw a pending request, leave before the ride starts, or be removed by the creator.
+A ride creator enters a route and departure time, chooses a maximum group size of up to **4 people including themselves**, selects ride type and fare-split method, and chooses the audience communities. Places can be typed or pinned on a map (exact pins are shown only to the people on the ride). Eligible community members can request to join with their own pickup and drop-off. The creator can accept or reject a request; participants can withdraw a pending request, leave before the ride starts, or be removed by the creator.
 
 A creator with fewer than four riders can start with the current group or wait. Starting closes the remaining seat(s), and the fare is split among the people who actually travelled.
 
@@ -71,6 +71,7 @@ The product should limit exposure of phone numbers and UPI details. Authenticati
 - **[Google sign-in setup](docs/AUTH_SETUP.md)** — Google OAuth provider, Supabase redirect URLs, env vars, and how the auth/onboarding flow works.
 - **[VROAM app flows and Figma screens](docs/USER_FLOWS.md)** — onboarding, ride discovery and creation, joining, lifecycle, settlement, edge cases, and direct links to each design frame.
 - **[Database and Architecture Design](docs/DATABASE_DESIGN.md)** — proposed PostgreSQL/Supabase data model, ER diagram, authorization, transactions, fare allocation, and growth path.
+- **[Map locations](docs/MAP_LOCATIONS.md)** — the location picker, who can see exact pins, address-search limits, owner steps, privacy drafts and device tests (VROAM-17).
 - **[UPI ID format validation and privacy](docs/UPI_VALIDATION.md)** — MVP input-check policy, limitations, privacy rules, and tests.
 - **[Release runbook and Play Store checklist](docs/RELEASE.md)** — environment and OAuth configuration, migrations, privilege verification, Android builds, Play Console steps, known limitations and the readiness checklist.
 - **[Public pages](site/)** — the privacy policy and “Delete your VROAM account” pages published to GitHub Pages (only `site/` is published). [docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md) is the superseded internal draft.

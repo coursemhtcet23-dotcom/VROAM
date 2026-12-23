@@ -21,3 +21,5 @@ export { EmptyState, ErrorState, StateMessage } from './StateMessage';
 export { StatusPill, type StatusTone } from './StatusPill';
 export { SummaryCard } from './SummaryCard';
 export { TextField } from './TextField';
+export { LocationPinRow } from './LocationPinRow';
+export { LocationsMap, type MapPin, type MapPinKind } from './LocationsMap';

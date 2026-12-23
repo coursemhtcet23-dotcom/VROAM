@@ -44,3 +44,6 @@ databaseChangeLog:
   - include:
       file: changelog/015-push-notifications.sql
       relativeToChangelogFile: true
+  - include:
+      file: changelog/016-map-locations.sql
+      relativeToChangelogFile: true

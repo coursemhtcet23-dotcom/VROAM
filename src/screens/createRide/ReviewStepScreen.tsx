@@ -2,7 +2,17 @@ import { StackActions } from '@react-navigation/native';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { AppBar, Button, InfoPanel, Screen, StateMessage, SummaryCard } from '../../components';
+import {
+  AppBar,
+  AppText,
+  Button,
+  InfoPanel,
+  LocationsMap,
+  Screen,
+  StateMessage,
+  SummaryCard,
+  type MapPin,
+} from '../../components';
 import { formatDeparture } from '../../features/rides/departureTime';
 import { hasErrors, validateAudience, validateDetails } from '../../features/rides/rideDraft';
 import {
@@ -20,7 +30,8 @@ import { spacing } from '../../theme';
 const STALE_DETAILS = 'Some ride details need attention. Go back to Ride details to fix them.';
 
 /**
- * Step 3 (Figma 14:21): summarizes exactly what will be posted. "Post ride" waits for the
+ * Step 3 (Figma 14:21): summarizes exactly what will be posted, with a small map when From or
+ * To is pinned (VROAM-17). "Post ride" waits for the
  * database to confirm the commit before showing the posted screen; repeated taps and
  * retries reuse the same request key, so they can't create a second ride.
  */
@@ -55,6 +66,15 @@ export function ReviewStepScreen({ navigation }: CreateRideScreenProps<'Review'>
     ...(draft.notes.trim() ? [{ label: 'Note', value: draft.notes.trim() }] : []),
   ];
 
+  const pins: MapPin[] = [
+    ...(draft.originPoint
+      ? [{ kind: 'start' as const, label: draft.origin.trim(), point: draft.originPoint }]
+      : []),
+    ...(draft.destinationPoint
+      ? [{ kind: 'end' as const, label: draft.destination.trim(), point: draft.destinationPoint }]
+      : []),
+  ];
+
   return (
     <Screen
       testID="create-ride-review-screen"
@@ -82,6 +102,14 @@ export function ReviewStepScreen({ navigation }: CreateRideScreenProps<'Review'>
         description="Check the route, cost-sharing method, and who can see this ride."
       />
       <SummaryCard title="Ride summary" rows={rows} testID="ride-summary" />
+      {pins.length > 0 ? (
+        <>
+          <LocationsMap pins={pins} testID="review-map" />
+          <AppText variant="micro" color="secondary">
+            The ride list shows place names only. Exact pins are shown to you and accepted riders.
+          </AppText>
+        </>
+      ) : null}
       <InfoPanel
         title={audienceTitle(draft.audienceNames.length)}
         message={`Members of ${joinNames(draft.audienceNames)} only. Your exact meeting point is shared only with accepted riders. Phone and email aren’t shown.`}
