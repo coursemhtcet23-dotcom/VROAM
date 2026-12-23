@@ -44,6 +44,7 @@ export function BrandSplashScreen() {
       </View>
       <View style={styles.illustrationArea}>
         <Image
+          testID="splash-illustration"
           source={require('../../assets/images/splash-community.png')}
           style={styles.illustration}
           resizeMode="cover"
@@ -64,5 +65,7 @@ const styles = StyleSheet.create({
   pin: { width: 101, height: 110, marginBottom: spacing.xs },
   spinner: { marginTop: spacing.xs },
   illustrationArea: { flex: 1, justifyContent: 'flex-end', overflow: 'hidden' },
-  illustration: { width: '100%', aspectRatio: ILLUSTRATION_ASPECT_RATIO },
+  // `height: 'auto'` lets the aspect ratio set the height. Without it, React Native keeps the
+  // image file's own height (1008) and widens the image to match, zooming it in (VROAM-20).
+  illustration: { width: '100%', height: 'auto', aspectRatio: ILLUSTRATION_ASPECT_RATIO },
 });

@@ -5,6 +5,7 @@ import {
   formatExactRupees,
   formatKm,
   formatRupees,
+  formatUpiAmount,
   isFareEntered,
   MAX_FARE_PAISE,
   owedToCreatorPaise,
@@ -73,6 +74,13 @@ describe('display policy', () => {
     expect(formatExactRupees(17990)).toBe('₹179.90');
     expect(formatExactRupees(1)).toBe('₹0.01');
     expect(formatExactRupees(12_345_678)).toBe('₹1,23,456.78');
+  });
+
+  it('copies the amount as a UPI app takes it: no ₹, no grouping, two decimals', () => {
+    expect(formatUpiAmount(26805)).toBe('268.05');
+    expect(formatUpiAmount(68400)).toBe('684.00');
+    expect(formatUpiAmount(1)).toBe('0.01');
+    expect(formatUpiAmount(12_345_678)).toBe('123456.78');
   });
 
   it('formats recorded distances from hundredths of a km', () => {

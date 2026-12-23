@@ -17,6 +17,11 @@ jest.mock('@react-native-community/datetimepicker', () => ({
   DateTimePickerAndroid: { open: jest.fn(), dismiss: jest.fn() },
 }));
 
+// expo-clipboard needs the native module; tests read what was copied from this mock.
+jest.mock('expo-clipboard', () => ({
+  setStringAsync: jest.fn().mockResolvedValue(true),
+}));
+
 // expo-notifications needs the native module; push code is tested through its own mocks of
 // src/features/push/pushDevice. Android-only features stay off under the default iOS preset.
 jest.mock('expo-notifications', () => ({

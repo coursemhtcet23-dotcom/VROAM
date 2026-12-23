@@ -25,7 +25,7 @@ Examples that pass this shape check include `rahul@oksbi`, `9876543210@ybl`, and
 - The mobile client may mirror the check for immediate field feedback.
 - The backend/database write path is authoritative and must validate the private value before saving it. Do not rely on client-only validation.
 - Keep the UPI ID in restricted private profile storage. Never include it in public profile/feed responses, analytics, crash reports, or routine application logs.
-- At payment time, only provide the intended payee details to the payer's explicit UPI handoff flow. The external UPI app may display the payee identity; do not promise that it remains hidden there.
+- At payment time, only provide the intended payee details to the payer's explicit UPI handoff flow: opening a UPI app, or showing the UPI ID for a manual payment (VROAM-20, below). The external UPI app may display the payee identity; do not promise that it remains hidden there.
 - If the ID is missing or fails the shape check, explain the issue and provide the supported alternative (for example cash) rather than creating a malformed payment handoff.
 
 ## Entering a UPI ID (VROAM-15)
@@ -40,6 +40,17 @@ The setup step and Profile → UPI ID use the same input (`src/features/upi/UpiI
 - **Saved values:** both parts are filled in from the saved ID. Only an exact match selects a listed handle; anything else (for example an upper-case handle) is shown under "Other" exactly as saved. If the fields are left as they were, nothing is saved, so the saved value never changes unless the user enters a new one.
 - **Profile → UPI ID:** shows the saved ID (or "None yet"). Success is shown only after the backend saves; if saving fails, what the user typed stays and they can try again. Emptying the input doesn't remove a UPI ID (there is no remove action); setup keeps its existing behaviour (Skip saves nothing). The screen explains that a new UPI ID is used the next time a rider opens a UPI payment to the user (`start_upi_payment` reads the current ID each time) and that payments already made or reported don't change (payments never store a UPI ID).
 - Picking or typing a handle is **not verification**: no "verified" wording, and `upi_verified_at` is never set.
+
+## Manual UPI payment (VROAM-20)
+
+Some UPI apps (reported with Google Pay) decline a payment to a personal UPI ID when another app opens it through the `upi://pay` link, with a message such as "You've exceeded the bank limit for this payment", although the payer's limit isn't used up. Entering the same UPI ID by hand in that app works. VROAM can't remove that check and doesn't try to get around it: the payment link is unchanged and no payment provider is added. Instead, Pay share offers a manual option alongside **"Open UPI app to pay"**:
+
+- **"Or pay from any UPI app"** shows the creator's name, the exact amount with **"Copy amount"** (copied as `268.05`, the same value as the link's `am`), and short steps: open your UPI app yourself, choose to pay a UPI ID, paste it, check the name and amount, pay, then come back and tap "Report paid".
+- **The UPI ID** appears only after the rider taps **"Show UPI ID"** (or after opening a UPI app from VROAM), with **"Copy UPI ID"**. Both come from `start_upi_payment`, so the same rules apply: only a rider who owes an unpaid share on a ride that is `awaiting_settlement`; the creator, other community members, users not on the ride, signed-out callers, a rider whose payment is confirmed and anyone after the ride ends are refused. Nothing loads when the screen opens. Like opening a UPI app, "Show UPI ID" marks the payment pending ("Not paid") at most.
+- The ID is kept only in the screen's memory while it is open. It is never logged, saved on the device, or shown on any other screen, list or notification. Copying puts it on the phone's clipboard because the rider asked to copy it.
+- **"Copied"** is shown briefly and announced to screen readers ("UPI ID copied", "Amount copied"); a failed copy says so.
+- After returning from a UPI app, the rider is told that if the app declined the payment or showed a limit message, they can copy the UPI ID and pay from inside that app.
+- Copying, showing the ID, opening a UPI app or returning from one never reports or confirms the payment. Every UPI or cash report first asks "Have you paid [amount] to [creator]? They'll be asked to check that they received it." ("Yes, I've paid" / "Not yet"); only the creator can confirm, after being asked to check their bank or UPI app rather than a screenshot.
 
 ## UPI handle list
 

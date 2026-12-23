@@ -365,6 +365,32 @@ describe('settlement (changelog 010)', () => {
       assert.equal(await h.report(ids.alice, ride, 'cash'), 'payer_reported');
     });
 
+    it('VROAM-20: the UPI ID for a manual payment goes only to a rider who still owes a share', async () => {
+      const ride = await h.settlingRide();
+      // Signed-out callers, the creator and users who owe nothing on the ride get no UPI ID.
+      assert.equal(await sqlStateOf(h.call(null, `SELECT * FROM public.start_upi_payment('${ride}')`)), '42501');
+      for (const userId of [ids.cara, ids.dave, ids.eve]) {
+        assert.equal(await sqlStateOf(h.startUpi(userId, ride)), 'VRP01');
+      }
+      // "Show UPI ID" asked twice: still only pending, never reported, and nobody is notified.
+      assert.equal((await h.startUpi(ids.alice, ride)).payee_upi_id, 'cara.shah@oksbi');
+      assert.equal((await h.startUpi(ids.alice, ride)).payee_upi_id, 'cara.shah@oksbi');
+      const pending = await h.paymentOf(ride, ids.alice);
+      assert.deepEqual([pending.status, pending.reported_at, pending.confirmed_at], ['pending', null, null]);
+      assert.deepEqual(await h.notified('payment_reported', ride), []);
+      // A rider whose payment is confirmed owes nothing more, so gets no UPI ID.
+      await h.report(ids.alice, ride, 'upi');
+      await h.confirm(ids.cara, (await h.paymentOf(ride, ids.alice)).id);
+      assert.equal(await sqlStateOf(h.startUpi(ids.alice, ride)), 'VRP05');
+      // Once the ride is no longer waiting for payments, nobody gets it.
+      await h.report(ids.bob, ride, 'cash');
+      await h.confirm(ids.cara, (await h.paymentOf(ride, ids.bob)).id);
+      assert.equal(await h.complete(ids.cara, ride), 'completed');
+      for (const userId of [ids.alice, ids.bob]) {
+        assert.equal(await sqlStateOf(h.startUpi(userId, ride)), 'VRP02');
+      }
+    });
+
     it('never sets upi_verified_at, whatever happens', async () => {
       const ride = await h.settlingRide();
       await h.startUpi(ids.alice, ride);

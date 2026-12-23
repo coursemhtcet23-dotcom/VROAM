@@ -101,6 +101,14 @@ export function formatExactRupees(paise: number): string {
     : `₹${groupIndian(whole)}.${String(rest).padStart(2, '0')}`;
 }
 
+/**
+ * 26805 → "268.05": the amount as a UPI app's amount field takes it (no ₹, no grouping, always
+ * two decimals), matching the amount in the UPI payment link.
+ */
+export function formatUpiAmount(paise: number): string {
+  return `${Math.floor(paise / 100)}.${String(paise % 100).padStart(2, '0')}`;
+}
+
 /** 723 → "7.23 km". */
 export function formatKm(hundredths: number): string {
   return `${Math.floor(hundredths / 100)}.${String(hundredths % 100).padStart(2, '0')} km`;
