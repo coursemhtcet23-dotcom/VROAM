@@ -13,6 +13,7 @@ import { AppState } from 'react-native';
 
 import { useAuth } from '../auth/AuthProvider';
 import {
+  getDevicePushToken,
   getExpoPushToken,
   getPushPermission,
   isPushSupported,
@@ -107,6 +108,8 @@ export function PushProvider({ repository, userId, children }: PushProviderProps
   const [inboxVersion, setInboxVersion] = useState(0);
   const [registrationRun, setRegistrationRun] = useState(0);
   const tokenRef = useRef<string | null>(null);
+  /** The FCM token the latest registration used; a report of the same token is ignored. */
+  const deviceTokenRef = useRef<string | null>(null);
   const signingOut = useRef(false);
 
   const noteInboxChanged = useCallback(() => setInboxVersion((v) => v + 1), []);
@@ -127,7 +130,11 @@ export function PushProvider({ repository, userId, children }: PushProviderProps
     const unsubscribers = [
       onPushTapped(keepTap),
       onPushReceived(() => active && setInboxVersion((v) => v + 1)),
-      onPushTokenChange(() => active && setRegistrationRun((n) => n + 1)),
+      // Android reports the token after every fetch too; registering again for that report
+      // would cancel the registration in progress and fetch again, forever.
+      onPushTokenChange((deviceToken) => {
+        if (active && deviceToken !== deviceTokenRef.current) setRegistrationRun((n) => n + 1);
+      }),
     ];
     return () => {
       active = false;
@@ -170,7 +177,9 @@ export function PushProvider({ repository, userId, children }: PushProviderProps
     void (async () => {
       let token: string;
       try {
-        token = await getExpoPushToken();
+        const deviceToken = await getDevicePushToken();
+        deviceTokenRef.current = deviceToken;
+        token = await getExpoPushToken(deviceToken);
       } catch {
         // No FCM (Expo Go, a build without google-services.json, no Play services).
         if (active) setError(PUSH_UNAVAILABLE_MESSAGE);
