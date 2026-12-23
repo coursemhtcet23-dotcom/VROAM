@@ -38,6 +38,11 @@ export interface JoinRequestInput {
   /** Map pins confirmed in the picker (VROAM-17); omitted or null for typed-only places. */
   originPoint?: GeoPoint | null;
   destinationPoint?: GeoPoint | null;
+  /**
+   * True when the app showed the pin-sharing notice while these pins were set (VROAM-18).
+   * Pins sent without it are never shown to anyone else.
+   */
+  shareNoticeShown?: boolean;
 }
 
 /** Matches request_to_join: labels are trimmed, 1-120 characters and different. */

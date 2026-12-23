@@ -2,6 +2,7 @@ import type {
   LocationRepository,
   LocationResult,
   PinAddress,
+  RiderLocation,
 } from '../src/features/location/locationRepository';
 import type { PlaceSuggestion } from '../src/features/location/places';
 
@@ -31,6 +32,19 @@ export const searchPlace = (name: string, lat: number, lng: number): PlaceSugges
   source: 'search',
 });
 
+/** A rider row as list_ride_rider_locations returns it (VROAM-18). */
+export const riderLocation = (overrides: Partial<RiderLocation> = {}): RiderLocation => ({
+  entryId: 'seat-1',
+  name: 'Alice Iyer',
+  status: 'accepted',
+  isMe: false,
+  pickup: 'Kandivali',
+  dropoff: 'Dadar',
+  pickupPoint: { lat: 19.2041, lng: 72.8514 },
+  dropoffPoint: null,
+  ...overrides,
+});
+
 /** A location repository whose methods are spies; defaults succeed. */
 export function fakeLocationRepository(
   overrides: Partial<LocationRepository> = {},
@@ -51,6 +65,10 @@ export function fakeLocationRepository(
     getRideLocations: jest.fn(async () => ({
       ok: true as const,
       data: { start: null, end: null, myPickup: null, myDropoff: null },
+    })),
+    listRiderLocations: jest.fn(async (): Promise<LocationResult<RiderLocation[]>> => ({
+      ok: true,
+      data: [],
     })),
     ...overrides,
   } as jest.Mocked<LocationRepository>;

@@ -21,13 +21,15 @@ VROAM is a community ride-sharing app. It helps members of a community (such as 
 | Notifications and history     | Created by your activity in the app                                                                                  | To show your inbox, ride history and payment history                                                                                                                    |
 | Moderation records            | Actions by VROAM staff (approving community requests, account restrictions)                                          | To run communities safely and keep an audit trail                                                                                                                       |
 
-We do **not** collect your device location, contacts, photos or files. Routes are text labels you type; VROAM has no maps. We do not use advertising or third-party analytics, and we do not sell personal data.
+**Locations you choose (VROAM-17/18).** When you create a ride or request a seat, you can pin places on a map; VROAM saves the place name and the exact pin you confirm. "Use my current location" reads your position once, only when tapped, and it is not stored unless you confirm that place. Map searches go to Geoapify; VROAM does not store them. We do not collect contacts, photos or files, use advertising or third-party analytics, or sell personal data.
 
 ## Who can see your information
 
 - **Other members of your communities** can see your name, profile photo and the rides you post to that community.
-- **Riders on the same ride** can see each other's names and the ride details. The meeting point is shown to the creator and accepted riders.
-- **The ride creator** sees join requests, including the requester's pickup and drop-off labels.
+- **Riders on the same ride** can see each other's names, pickup and drop-off place names and the ride details. The meeting point and the ride's exact start and end pins are shown to the creator and accepted riders.
+- **The ride creator** sees join requests, including the requester's pickup and drop-off and their exact pins.
+- **Other accepted riders** see an accepted rider's exact pickup pin, but only the place name of their drop-off (VROAM-18).
+- Other people's exact pins are shown only while the ride is open, full or under way, and are hidden once it ends or the person leaves, is removed, withdraws or is declined. Pins set before the in-app sharing notice existed are not shown to anyone else.
 - **A rider who owes you a share** sees your UPI ID only when they choose to pay by UPI, so their UPI app can pay you. Your UPI ID is never shown in ride feeds, profiles or lists.
 - **Your phone number and email** are not shown to other users.
 - **VROAM staff** (moderators and admins) can see names, photos, community requests and account status to run the service. Staff screens do not show phone numbers, UPI IDs or email addresses.

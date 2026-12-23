@@ -32,6 +32,8 @@ export interface PickOptions {
   initial?: PickedLocation | null;
   /** Where to centre the map and bias the search when nothing is chosen yet. */
   near?: GeoPoint | null;
+  /** Who will see this pin (VROAM-18), shown in the picker. Seat requests only. */
+  sharingNotice?: string;
 }
 
 /** Opens the full-screen location picker and calls `onPicked` with the confirmed place. */
@@ -42,11 +44,17 @@ export function usePickLocation(onPicked: (picked: PickedLocation) => void) {
     callback.current = onPicked;
   });
   return useCallback(
-    ({ title, initial = null, near = null }: PickOptions) => {
+    ({ title, initial = null, near = null, sharingNotice }: PickOptions) => {
       const requestId = registerPicker((picked) => {
         if (picked) callback.current(picked);
       });
-      navigation.navigate('LocationPicker', { requestId, title, initial, near });
+      navigation.navigate('LocationPicker', {
+        requestId,
+        title,
+        initial,
+        near,
+        ...(sharingNotice ? { sharingNotice } : {}),
+      });
     },
     [navigation],
   );

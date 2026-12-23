@@ -40,7 +40,7 @@ import {
   settlement,
   settlementPayment,
 } from '../../../jest/rideFixtures';
-import { fakeLocationRepository } from '../../../jest/locationFixtures';
+import { fakeLocationRepository, riderLocation } from '../../../jest/locationFixtures';
 import type { MyJoinRequest } from '../../features/rides/joinRequests';
 import type { LocationRepository } from '../../features/location/locationRepository';
 import { LocationRepositoryProvider } from '../../features/location/LocationProvider';
@@ -1268,6 +1268,7 @@ describe('RootNavigator', () => {
           // Typed-only places: no map pins (VROAM-17).
           originPoint: null,
           destinationPoint: null,
+          shareNoticeShown: true,
         });
       });
 
@@ -1290,11 +1291,20 @@ describe('RootNavigator', () => {
         await user.press(screen.getByLabelText('Choose pickup on the map'));
         expect(await screen.findByTestId('location-picker-screen')).toBeOnTheScreen();
         fireEvent(screen.getByTestId('location-search'), 'focus');
+        // VROAM-18: the picker says who will see a seat request's pickup.
+        expect(screen.getByTestId('sharing-notice')).toHaveTextContent(
+          'The ride creator can see this. Other riders can see your pickup once you’re accepted.',
+        );
         await user.press(await screen.findByTestId('suggestion-popular:Andheri West'));
         await user.press(screen.getByTestId('confirm-location'));
         expect(await screen.findByTestId('ride-detail-screen')).toBeOnTheScreen();
         expect(screen.getByLabelText('Your pickup area').props.value).toBe('Andheri West');
-        expect(screen.getByText(/Only you and the host see your exact pickup/)).toBeOnTheScreen();
+        expect(screen.getByTestId('pickup-sharing-notice')).toHaveTextContent(
+          /Other riders can see your pickup/,
+        );
+        expect(screen.getByTestId('dropoff-sharing-notice')).toHaveTextContent(
+          'The ride creator can see this exact spot. Other accepted riders see only the place name.',
+        );
 
         await user.press(screen.getByRole('button', { name: 'Request to join' }));
         expect(rides.requestToJoin).toHaveBeenCalledWith(
@@ -1302,8 +1312,11 @@ describe('RootNavigator', () => {
             origin: 'Andheri West',
             originPoint: { lat: 19.119674, lng: 72.846351 },
             destinationPoint: null,
+            shareNoticeShown: true,
           }),
         );
+        // A member who isn't on the ride never asks for riders' pins.
+        expect(location.listRiderLocations).not.toHaveBeenCalled();
       });
 
       it('retries a failed submission with the same request key', async () => {
@@ -1419,8 +1432,11 @@ describe('RootNavigator', () => {
         });
       };
 
-      const openInbox = async (rides: jest.Mocked<RidesRepository>) => {
-        const user = await openFeed(rides);
+      const openInbox = async (
+        rides: jest.Mocked<RidesRepository>,
+        location: LocationRepository | null = null,
+      ) => {
+        const user = await openFeed(rides, location);
         await user.press(await screen.findByText('Dhruv Shah · Your ride'));
         await user.press(await screen.findByRole('button', { name: 'Manage join requests' }));
         expect(await screen.findByTestId('ride-requests-screen')).toBeOnTheScreen();
@@ -1467,11 +1483,223 @@ describe('RootNavigator', () => {
         expect(rides.listRideRequests.mock.calls.length).toBeGreaterThanOrEqual(2);
       });
 
+      it('opens a requester’s shared pickup and drop-off on a small map (VROAM-18)', async () => {
+        const rides = inboxFake();
+        const location = fakeLocationRepository({
+          listRiderLocations: jest.fn().mockResolvedValue({
+            ok: true,
+            data: [
+              riderLocation({
+                entryId: 'r-a',
+                name: 'Akanksha Iyer',
+                status: 'pending',
+                pickup: 'Kandivali West',
+                dropoff: 'NMIMS',
+                dropoffPoint: { lat: 19.1031, lng: 72.8368 },
+              }),
+              // Sent by an older app, or before the notice: place names only.
+              riderLocation({
+                entryId: 'r-m',
+                name: 'Mahir Mehta',
+                status: 'pending',
+                pickupPoint: null,
+                dropoffPoint: null,
+              }),
+            ],
+          }),
+        });
+        const user = await openInbox(rides, location);
+
+        const view = await screen.findByRole('button', {
+          name: 'View Akanksha Iyer’s pickup on a map',
+        });
+        expect(
+          screen.getByRole('button', { name: 'View Akanksha Iyer’s drop-off on a map' }),
+        ).toBeOnTheScreen();
+        expect(screen.queryByRole('button', { name: /View Mahir Mehta’s/ })).toBeNull();
+        expect(screen.queryByTestId('pin-preview-sheet')).toBeNull();
+
+        await user.press(view);
+        expect(await screen.findByTestId('pin-preview-sheet')).toBeOnTheScreen();
+        expect(screen.getByText('Akanksha Iyer’s pickup')).toBeOnTheScreen();
+        expect(screen.getByText('Pickup: Kandivali West')).toBeOnTheScreen();
+        expect(
+          within(screen.getByTestId('pin-preview-sheet')).getByTestId(
+            'marker-pickup:19.204100,72.851400',
+            {
+              includeHiddenElements: true,
+            },
+          ),
+        ).toBeOnTheScreen();
+        await user.press(screen.getByRole('button', { name: 'Close' }));
+        await waitFor(() => expect(screen.queryByTestId('pin-preview-sheet')).toBeNull());
+      });
+
       it('shows an empty inbox', async () => {
         const rides = inboxFake();
         rides.listRideRequests.mockResolvedValue({ ok: true, data: [] });
         await openInbox(rides);
         expect(await screen.findByText('No pending requests')).toBeOnTheScreen();
+      });
+    });
+
+    describe('riders’ pins on ride details (VROAM-18)', () => {
+      /** The text on a map marker (markers are hidden from screen readers; the list names them). */
+      const markerText = (testID: string) =>
+        within(screen.getByTestId(testID, { includeHiddenElements: true }))
+          .getAllByText(/./, { includeHiddenElements: true })
+          .map((node): unknown => node.props.children)
+          .filter((text): text is string => typeof text === 'string')
+          .join('');
+      const START = { lat: 19.2289, lng: 72.857208 };
+      const SHARED_PICKUP = { lat: 19.2041, lng: 72.8514 };
+      const ridesFor = (detail: ReturnType<typeof rideDetail>) =>
+        fakeRidesRepository({
+          listCommunityRides: jest
+            .fn()
+            .mockResolvedValue(page([feedRide({ isCreator: detail.viewerRole === 'creator' })])),
+          getRide: jest.fn().mockResolvedValue({ ok: true, data: detail }),
+        });
+      const open = async (detail: ReturnType<typeof rideDetail>, location: LocationRepository) => {
+        const user = await openFeed(ridesFor(detail), location);
+        await user.press(
+          await screen.findByText(
+            detail.viewerRole === 'creator' ? 'Dhruv Shah · Your ride' : 'Dhruv Shah',
+          ),
+        );
+        expect(await screen.findByTestId('ride-detail-screen')).toBeOnTheScreen();
+        return user;
+      };
+      const ridePins = (riders: ReturnType<typeof riderLocation>[]) =>
+        fakeLocationRepository({
+          getRideLocations: jest.fn().mockResolvedValue({
+            ok: true,
+            data: { start: START, end: null, myPickup: null, myDropoff: null },
+          }),
+          listRiderLocations: jest.fn().mockResolvedValue({ ok: true, data: riders }),
+        });
+
+      it('shows the creator every rider’s and requester’s pins, numbered, with a list that says the same', async () => {
+        const location = ridePins([
+          riderLocation({
+            entryId: 's1',
+            name: 'Alice Iyer',
+            dropoffPoint: { lat: 19.0176, lng: 72.8562 },
+          }),
+          // Same pickup as Alice: one marker, both numbers.
+          riderLocation({
+            entryId: 's2',
+            name: 'Amy Das',
+            pickup: 'Kandivali',
+            dropoff: 'Matunga',
+          }),
+          riderLocation({
+            entryId: 's3',
+            name: 'Ravi Rao',
+            pickupPoint: null,
+            dropoffPoint: null,
+            pickup: 'Malad',
+            dropoff: 'Sion',
+          }),
+          riderLocation({
+            entryId: 'q1',
+            name: 'Bob Mehta',
+            status: 'pending',
+            pickup: 'Goregaon',
+            dropoff: 'Dadar',
+            pickupPoint: { lat: 19.1702, lng: 72.8491 },
+          }),
+        ]);
+        await open(
+          rideDetail({ isCreator: true, viewerRole: 'creator', joinable: false }),
+          location,
+        );
+
+        expect(await screen.findByTestId('rider-pin-list')).toBeOnTheScreen();
+        expect(screen.getByText('Riders and requests')).toBeOnTheScreen();
+        expect(
+          screen.getByTestId('marker-start:19.228900,72.857208', { includeHiddenElements: true }),
+        ).toBeOnTheScreen();
+        expect(markerText('marker-pickup:19.204100,72.851400')).toBe('1, 2');
+        expect(markerText('marker-dropoff:19.017600,72.856200')).toBe('1');
+        expect(markerText('marker-pickup:19.170200,72.849100')).toBe('4');
+        expect(
+          screen.getByLabelText(
+            'Rider 1, Alice Iyer, accepted. Pickup Kandivali, shown on the map. Drop-off Dadar, shown on the map.',
+          ),
+        ).toBeOnTheScreen();
+        expect(
+          screen.getByLabelText(
+            'Rider 3, Ravi Rao, accepted. Pickup Malad, place name only. Drop-off Sion, place name only.',
+          ),
+        ).toBeOnTheScreen();
+        expect(
+          screen.getByLabelText(
+            'Rider 4, Bob Mehta, requested to join. Pickup Goregaon, shown on the map. Drop-off Dadar, place name only.',
+          ),
+        ).toBeOnTheScreen();
+        expect(screen.getByText('Requested')).toBeOnTheScreen();
+        // The legend names only what the list doesn't: the ride's own start.
+        expect(screen.getByText('Start: Borivali West')).toBeOnTheScreen();
+        expect(screen.queryByText(/Alice Iyer’s pickup:/)).toBeNull();
+      });
+
+      it('shows a fellow rider other riders’ pickups and only the names of their drop-offs', async () => {
+        const location = ridePins([
+          riderLocation({
+            entryId: 's1',
+            name: 'Alice Iyer',
+            isMe: true,
+            dropoffPoint: { lat: 19.0176, lng: 72.8562 },
+          }),
+          riderLocation({
+            entryId: 's2',
+            name: 'Amy Das',
+            pickup: 'Malad',
+            pickupPoint: { lat: 19.1868, lng: 72.8486 },
+            dropoff: 'Matunga',
+          }),
+        ]);
+        await open(rideDetail({ viewerRole: 'rider', joinable: false, filledSeats: 3 }), location);
+
+        expect(await screen.findByText('Riders')).toBeOnTheScreen();
+        expect(markerText('marker-pickup:19.204100,72.851400')).toBe('You');
+        expect(markerText('marker-dropoff:19.017600,72.856200')).toBe('You');
+        expect(markerText('marker-pickup:19.186800,72.848600')).toBe('1');
+        expect(
+          screen.getByLabelText(
+            'Rider 1, Amy Das. Pickup Malad, shown on the map. Drop-off Matunga, place name only.',
+          ),
+        ).toBeOnTheScreen();
+        expect(screen.getByText('Drop-off: Matunga · place name only')).toBeOnTheScreen();
+        expect(screen.queryByText('Requested')).toBeNull();
+      });
+
+      it('says so when riders’ pins fail, clears them, and retries', async () => {
+        const location = ridePins([]);
+        location.listRiderLocations
+          .mockResolvedValueOnce({
+            ok: false,
+            error: { kind: 'offline', message: 'You seem to be offline.' },
+          })
+          .mockResolvedValue({ ok: true, data: [riderLocation({ entryId: 's1' })] });
+        const user = await open(
+          rideDetail({ isCreator: true, viewerRole: 'creator', joinable: false }),
+          location,
+        );
+
+        expect(await screen.findByTestId('rider-pins-error')).toBeOnTheScreen();
+        expect(screen.queryByTestId('rider-pin-list')).toBeNull();
+        await user.press(screen.getByRole('button', { name: 'Try again' }));
+        expect(await screen.findByTestId('rider-pin-list')).toBeOnTheScreen();
+      });
+
+      it('tells the creator when nobody has joined yet', async () => {
+        await open(
+          rideDetail({ isCreator: true, viewerRole: 'creator', joinable: false }),
+          ridePins([]),
+        );
+        expect(await screen.findByTestId('rider-pins-empty')).toBeOnTheScreen();
       });
     });
 

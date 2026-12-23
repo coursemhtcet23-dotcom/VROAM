@@ -120,6 +120,8 @@ export type RootStackParamList = {
     title: string;
     initial: PickedLocation | null;
     near: GeoPoint | null;
+    /** Who will see this pin (VROAM-18); seat requests only, never a ride's From/To. */
+    sharingNotice?: string;
   };
   ComingSoon: { feature: ComingSoonFeature };
   /**

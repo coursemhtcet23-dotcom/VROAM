@@ -1,8 +1,8 @@
-# Map locations (VROAM-17)
+# Map locations (VROAM-17, VROAM-18)
 
 Riders can pin ride places on a map instead of only typing them. This page covers what is stored, who can see it, the address search and its limits, owner and operator steps, privacy drafts and real-device testing.
 
-Jira: [VROAM-17](https://coursemhtcet23.atlassian.net/browse/VROAM-17) · Decision log [#21](DECISION_LOG.md) · Changelog [`016-map-locations.sql`](../liquibase/changelog/016-map-locations.sql)
+Jira: [VROAM-17](https://coursemhtcet23.atlassian.net/browse/VROAM-17), [VROAM-18](https://coursemhtcet23.atlassian.net/browse/VROAM-18) · Decision log [#21](DECISION_LOG.md), [#22](DECISION_LOG.md) · Changelogs [`016-map-locations.sql`](../liquibase/changelog/016-map-locations.sql), [`017-rider-pins.sql`](../liquibase/changelog/017-rider-pins.sql)
 
 ## What it does
 
@@ -11,7 +11,8 @@ Jira: [VROAM-17](https://coursemhtcet23.atlassian.net/browse/VROAM-17) · Decisi
 | Create ride → Ride details: From/To | Type a name as before, or tap **Choose on map**. Typing a different name afterwards drops that pin.             |
 | Ride details: request a seat        | Same for **Your pickup area** and **Your drop-off**. The pre-filled ride route stays text-only unless pinned. |
 | Create ride → Review                | A small map shows the pinned start and end.                                                                     |
-| Ride details                        | A small map shows the pins the database lets this person see (below). Nothing is shown when there are no pins. |
+| Ride details                        | A small map shows the pins the database lets this person see (below), with the riders listed under it (VROAM-18). Nothing is drawn without pins. |
+| Ride → Manage join requests         | The creator can open a requester's shared pickup or drop-off on a small map (VROAM-18).                          |
 
 The meeting point stays text. Rides and requests with typed places only (including every ride made before VROAM-17) keep working unchanged.
 
@@ -56,16 +57,36 @@ The provider sits behind a small `GeoProvider` interface in [`supabase/functions
 
 ## Who can see exact coordinates
 
-Enforced in the database, not only in the app:
+Enforced in the database, not only in the app (VROAM-18 changed the rule for riders' pins; decision log #22). Everyone always sees their own pins.
 
-| Data                                   | Who can read it                                                                   | How                                                                                     |
-| -------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| A ride's start and end pins            | The creator, and riders with an **active** seat                                   | `get_ride_locations`; the `rides` table itself is readable only by its creator           |
-| A requester's pickup and drop-off pins | That requester and the ride creator                                               | `ride_requests` row policies (own row; creator's rides); `get_ride_locations` (own only) |
-| A rider's seat pins                    | That rider (their own `ride_members` row), and the creator through the request    | `ride_members` own-row policy                                                            |
-| Everyone else                          | Nothing: other members, pending requesters (for the ride's pins), unrelated users, signed-out callers | Feeds, `get_ride`, `list_ride_members`, `list_ride_requests` return labels only |
+| Pin                                          | Creator                                    | Accepted rider (active seat)                    | Pending requester | Anyone else |
+| -------------------------------------------- | ------------------------------------------ | ----------------------------------------------- | ----------------- | ----------- |
+| The ride's start and end                     | Yes                                        | Yes                                             | No                | No          |
+| A pending requester's pickup and drop-off    | Yes\*                                      | No (nor their name)                             | Only their own    | No          |
+| An accepted rider's pickup                   | Yes\*                                      | Yes\* (place name always)                        | No                | No          |
+| An accepted rider's drop-off                 | Yes\*                                      | **Place name only**, never coordinates          | No                | No          |
 
-A rider who **leaves or is removed** loses access to the ride's pins at once (their own pickup stays visible to them).
+\* Only while the ride is `open`, `locked` or `in_progress`, and only for pins set with the sharing notice (`share_notice_shown`). Once the ride is `awaiting_settlement`, `completed` or `cancelled`, other people's coordinates come back empty and only place names remain. A person who **leaves, is removed, withdraws or is declined** disappears from everyone's list at once and stops seeing anyone else's pins.
+
+How it is read:
+
+- `get_ride_locations` (VROAM-17, unchanged): the ride's start and end for the creator and active riders, plus the caller's own pickup and drop-off.
+- `list_ride_rider_locations` (VROAM-18): the people the caller may see, with names, place names and only the coordinates in the table above. The creator is never listed (their seat uses the ride's route).
+- **Direct table reads:** `ride_requests` is readable only by column, without the four coordinates and the flag (changeset 056; row policies unchanged), so a creator can no longer read old, withdrawn or declined requesters' pins from the table. `ride_members` (own row) and `rides` (creator only) expose nothing beyond the reader's own data. Feeds, `get_ride`, `list_ride_members` and `list_ride_requests` return labels only.
+
+## Riders' pins (VROAM-18)
+
+- **Sharing notice.** In a seat request, each pin row and the picker show who will see it:
+  - pickup: “The ride creator can see this. Other riders can see your pickup once you’re accepted.”
+  - drop-off: “The ride creator can see this exact spot. Other accepted riders see only the place name.”
+
+  Not shown for a ride's From and To. The app then calls `request_to_join_with_shared_locations` with `p_share_notice_shown = true`; the flag is stored only on the pending request that call creates and copied to the seat on acceptance (a trigger; never taken from an insert).
+- **Older app versions** keep calling `request_to_join_with_locations` / `request_to_join`, which still work; their pins have the flag false, so nobody else sees them. Pins saved before changelog 017 are treated the same way.
+- **Ride details map.** Start and End are labelled tags; each other person has a number (1, 2…) and the viewer is “You”. A pickup is a round marker with a person icon, a drop-off a square marker with a flag icon, so they differ without colour. Riders at the same pickup share one marker showing both numbers (“1, 2”). The list under the map gives each person's number, name, pickup and drop-off, and “place name only” when there is no shareable pin; each row reads as one sentence to screen readers (the map itself stays hidden from them). Loading, error (with **Try again**) and empty states are shown; nothing is placed from a name.
+- **Requests screen.** A pending card has **View pickup on map** / **View drop-off on map** when that pin is shared; each opens a bottom sheet with one pin. The sheet closes if the pin is no longer shared.
+- **Owner steps.** Take a backup, apply changelog 017 with the Liquibase workflow (`update`; 4 changesets, 055–058, total 58), then build a new preview APK. Nothing was applied or deployed by Claude.
+- **Refreshing.** The list is re-read when the screen gains focus, the app returns to the foreground, the ride's status, seats or the viewer's seat change, and every 60 seconds while the ride is open, locked or in progress. A failed or changed read drops the previous riders; other people's coordinates are kept in memory only, never stored on the phone.
+- Pins never appear in push notifications, and there are still no route lines, distances, travel times, pickup order, live location or fare use of pins.
 
 ## Address search limits
 
@@ -122,13 +143,11 @@ UPDATE public.popular_places SET active = false WHERE name = 'Dadar Station (Wes
 
 The first five places (VJTI Campus, Matunga East, Bandra West (Turner Road), Andheri West, Borivali East) come from changeset 051 with coordinates supplied by the product owner.
 
-## Privacy policy and Data safety (draft changes for review)
+## Privacy policy and Data safety (for review)
 
-Not published. The live policy is `site/privacy/index.html`; [PRIVACY_POLICY.md](PRIVACY_POLICY.md) is superseded. Review the wording, then publish both the policy and the Play Console answers together with the release that ships maps.
+VROAM-18 applied this wording (updated for riders' pins) to `site/privacy/index.html` and the superseded [PRIVACY_POLICY.md](PRIVACY_POLICY.md). **Merging to `main` publishes `site/` automatically** (Public pages workflow), so review the page in the pull request first and merge it together with the release that ships maps, along with the Play Console answers. The published page is the source of truth; the summary below matches it.
 
-**Replace** "We do not collect your device location… VROAM has no maps." with:
-
-> **Locations you choose.** When you create a ride or request a seat, you can pin places on a map. VROAM saves the place name and the pin's coordinates you confirm. The ride list shows place names only. A ride's exact pins are shown only to its creator and accepted riders; your exact pickup and drop-off are shown only to you and the ride's creator.
+> **Locations you choose.** When you create a ride or request a seat, you can pin places on a map. VROAM saves the place name and the pin's coordinates you confirm. The ride list shows place names only. A ride's exact start and end are shown to its creator and accepted riders. When you ask for a seat, the creator sees your exact pickup and drop-off; once you're accepted, the other accepted riders also see your exact pickup but only the place name of your drop-off. Other people's pins are shown only while the ride is open or under way, and pins set before this was explained in the app aren't shown to anyone else.
 >
 > **Your current location.** If you tap "Use my current location", the app asks for location permission and reads your position once to move the map. It is not stored unless you confirm that place, and VROAM never tracks your location in the background.
 >
@@ -143,7 +162,7 @@ Not published. The live policy is `site/privacy/index.html`; [PRIVACY_POLICY.md]
 | Approximate location       | Yes       | No     | App functionality | Yes      | Only when the user taps "Use my current location"; stored only as a place they confirm |
 | Precise location           | Yes       | No     | App functionality | Yes      | Same; pins are saved at about 0.1 m precision                                           |
 
-Geoapify, OpenFreeMap, Supabase and Google act as service providers, so this is not "sharing" under Play's definitions; data is encrypted in transit. Also remove "No location … are collected" from the RELEASE.md footnote when these answers are submitted.
+Geoapify, OpenFreeMap, Supabase and Google act as service providers; data is encrypted in transit. Since VROAM-18, pins are also shown to other users on the same ride; confirm against Google's current Data safety guidance whether that changes the "Shared" answer. Also remove "No location … are collected" from the RELEASE.md footnote when these answers are submitted.
 
 ## Real-device test steps
 
@@ -161,10 +180,29 @@ Not run yet. Use a preview build made after the owner steps above, on one small 
 10. **TalkBack.** With TalkBack on, the map is skipped; search → pick a result → **Use this place** works end to end.
 11. **Legacy.** Open a ride created before VROAM-17: it shows as before with no map.
 
+## Riders' pins: real-device test steps
+
+Not run yet. Four Android phones (or accounts on separate phones) in one community, on a build with changelog 017 applied: **Creator C**, **Rider A**, **Rider B**, **Requester R**. Use one small and one large phone among them.
+
+1. **Notice.** As A, open C's open ride, tap **Choose pickup on the map**: the pickup notice shows in the picker and under the pin row; the drop-off notice shows for drop-off. Create a ride as C: From/To show **no** notice.
+2. **Requests map.** A pins pickup and drop-off and requests. As C: **Manage join requests** shows **View pickup on map** and **View drop-off on map** for A; each opens the sheet with the right spot; Close works.
+3. **Creator view.** C accepts A. B requests with **the same pickup as A** and a different drop-off; C accepts B. R requests with pins and stays pending. As C, Ride details: markers numbered 1 (A), 2 (B), 3 (R); A and B share one pickup marker “1, 2”; drop-offs are square flag markers; the list shows R as “Requested”.
+4. **Fellow rider view.** As A: own pins marked “You”; B's pickup is shown, B's drop-off says “place name only” and has no marker; R is not listed.
+5. **Pending view.** As R: only R's own pins; no list of others; no ride start/end pins.
+6. **Full and started.** Make the ride full (seats = 3: C, A, B) and start it: the same pins stay for C and A.
+7. **Leave and remove.** On another ride, A leaves: within a minute (or on reopening) A disappears from C's and B's lists, and A no longer sees B. Repeat with C removing B, R withdrawing, and C declining R.
+8. **Ride ends.** Finalise the fare (awaiting settlement), then also check a cancelled ride: C and A see place names only for others; their own pins stay.
+9. **No pins / one pin.** A rider who typed places only shows text only; a rider with only a pickup pin shows one marker.
+10. **Older app.** On a phone with the earlier VROAM-17 build, request with a pin: C sees the request with place names only, and after acceptance other riders see place names only.
+11. **Small screen and TalkBack.** Four riders on the small phone: nothing overlaps or is clipped. With TalkBack, each list row reads the number, name and both places, with “shown on the map” or “place name only”.
+12. **Offline.** Turn on airplane mode on Ride details: “Riders’ pins didn’t load” appears and the list clears; **Try again** restores it once back online.
+13. **Deletion.** After a ride ends, delete A's account: A's pins are gone everywhere (`SELECT origin_lat FROM ride_requests WHERE user_id = …` in the SQL editor returns NULL).
+
 ## Known limitations
 
 - Untested on real devices so far; MapLibre's compatibility with Expo SDK 58 / React Native 0.88 meets the documented requirements (RN ≥ 0.80, New Architecture), but the EAS build is the real proof.
-- The creator sees requesters' pickup pins only as data (request rows), not on a map yet.
+- VROAM-18 riders' pins are untested on real devices so far (steps below).
+- The riders list refreshes on focus, foreground and every 60 seconds; it isn't pushed live, so a change can take up to a minute to appear (the database hides it at once).
 - Search is limited to India and English names; quality depends on Geoapify's OpenStreetMap data.
 - Tiles come from OpenFreeMap's public instance, which has no SLA; `EXPO_PUBLIC_MAP_STYLE_URL` allows switching.
 - Popular places can be changed only with operator SQL.

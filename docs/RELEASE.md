@@ -36,7 +36,7 @@ Follow [AUTH_SETUP.md](AUTH_SETUP.md). For the release build:
 ## 3. Database migrations
 
 1. Back up first (section 8).
-2. Open a PR with the changeset; the Liquibase check validates, applies, rolls back all 54 changesets and re-applies them on PostgreSQL 16.
+2. Open a PR with the changeset; the Liquibase check validates, applies, rolls back all 58 changesets and re-applies them on PostgreSQL 16.
 3. After review and merge, run **Actions → Liquibase → Run workflow** with `operation: update`. A reviewer approves the `supabase-production` environment.
 4. In the Supabase SQL editor run `NOTIFY pgrst, 'reload schema';` so the API sees new functions.
 5. Verify (section 4).
@@ -70,7 +70,7 @@ SELECT user_id FROM public.user_private_details
 WHERE upi_verified_at IS NOT NULL OR phone_verified_at IS NOT NULL;
 ```
 
-Also check `SELECT count(*) FROM public.databasechangelog;` equals the number of changesets (54 after changelog `016`). The same checks, and more, run automatically in `liquibase/tests/security.dbtest.mjs`. VROAM uses no Supabase Storage buckets; if one is added later it needs its own reviewed policies.
+Also check `SELECT count(*) FROM public.databasechangelog;` equals the number of changesets (58 after changelog `017`). The same checks, and more, run automatically in `liquibase/tests/security.dbtest.mjs`. VROAM uses no Supabase Storage buckets; if one is added later it needs its own reviewed policies.
 
 ## 5. Staff, communities and test users
 
@@ -135,9 +135,9 @@ Play Console steps:
 | Other user-generated content (ride labels, notes, pickup/drop-off) | Yes | No | App functionality   | No                |
 | App interactions (requests, payment reports) | Yes  | No     | App functionality              | No                |
 | Device or other IDs (Expo push token, VROAM-16) | Yes | No\*\* | App functionality (push notifications) | Yes (push can be off) |
-| Approximate and precise location (VROAM-17, draft) | Yes | No | App functionality (choosing ride places) | Yes (only on "Use my current location" or pins the user confirms) |
+| Approximate and precise location (VROAM-17/18, draft) | Yes | No | App functionality (choosing ride places; coordinating pickups) | Yes (only on "Use my current location" or pins the user confirms) |
 
-\* The payee's UPI ID goes to the payer's own UPI app only when the payer starts a UPI payment (a user-initiated action). Supabase and Google act as service providers. Data is encrypted in transit. Deletion: users delete their account themselves in the app (Profile → Delete account), effective at once, or ask by email from the deletion page (handled within 30 days); ride and payment records are kept anonymised (decision log #18). No contacts, files, advertising ID or analytics are collected. Location: see the VROAM-17 row; its policy wording is drafted in [MAP_LOCATIONS.md](MAP_LOCATIONS.md#privacy-policy-and-data-safety-draft-changes-for-review) and must be published before the release that ships maps.
+\* The payee's UPI ID goes to the payer's own UPI app only when the payer starts a UPI payment (a user-initiated action). Supabase and Google act as service providers. Data is encrypted in transit. Deletion: users delete their account themselves in the app (Profile → Delete account), effective at once, or ask by email from the deletion page (handled within 30 days); ride and payment records are kept anonymised (decision log #18). No contacts, files, advertising ID or analytics are collected. Location: see the VROAM-17/18 row. Pins are shown to other VROAM users on the same ride (the creator; accepted riders see pickups only), which the app explains before a pin is set; whether that changes the "Shared" answer is for the owner to confirm against Google's current Data safety guidance. The location wording is in `site/privacy/index.html` (VROAM-18 update) and must be published before the release that ships maps.
 
 \*\* Sent through Expo and Google Firebase Cloud Messaging as service providers to deliver pushes; deleted on sign-out on that phone or account deletion. Draft privacy-policy wording is in [NOTIFICATIONS.md](NOTIFICATIONS.md#privacy-policy-and-data-safety-draft-changes-for-review); the app also requests the `POST_NOTIFICATIONS` permission (Android 13+).
 
@@ -157,7 +157,7 @@ Play Console steps:
 
 - No automatic UPI payment confirmation: VROAM never moves or verifies money. Riders report payments and the ride creator confirms them.
 - UPI ID check is format only; no account, ownership or receive-capability verification. Phone numbers are unverified.
-- Map pins are optional and only for choosing places (VROAM-17); no route matching, routing, travel time or tracking. Distance split is disabled for new rides and never uses pins. Maps are untested on real devices so far; see [MAP_LOCATIONS.md](MAP_LOCATIONS.md#known-limitations).
+- Map pins are optional and only for choosing places and coordinating pickups (VROAM-17/18); no route matching, routing, pickup order, travel time or tracking. Distance split is disabled for new rides and never uses pins. Maps are untested on real devices so far; see [MAP_LOCATIONS.md](MAP_LOCATIONS.md#known-limitations).
 - Ratings are future scope. Chat is not implemented. Push notifications are Android only and untested on real devices so far; see [NOTIFICATIONS.md](NOTIFICATIONS.md#known-limitations).
 - Women Only rides are disabled until an eligibility and privacy policy is approved.
 - Riders cannot file reports from the app yet; staff can review reports. Archived communities can be restored only with SQL.
@@ -195,3 +195,4 @@ Women Only, UPI verification and phone verification are not blockers: they stay 
 | Closed test: 12 testers for 14 days                          | **Owner**                                                                                                             |
 | Push notifications (VROAM-16)                                | Built and tested without devices (database, Edge Function logic, app). **Owner:** Firebase, FCM key, `push_dispatch` key, deploy, operator SQL, then the [real-device tests](NOTIFICATIONS.md#real-device-test-steps); update the privacy policy and Data safety first |
 | Map locations (VROAM-17)                                     | Built and tested without devices (database, Edge Function logic, app). **Owner:** `GEOAPIFY_API_KEY`, changelog 016, deploy `geo-search`, new build, then the [real-device tests](MAP_LOCATIONS.md#real-device-test-steps); publish the location privacy wording and Data safety answers first |
+| Riders' pins (VROAM-18)                                     | Built and tested without devices (database, app). **Owner:** apply changelog 017, new build, then the [real-device tests](MAP_LOCATIONS.md#riders-pins-real-device-test-steps); review and publish the updated privacy policy with that release |

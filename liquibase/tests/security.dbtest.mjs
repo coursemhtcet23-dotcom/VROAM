@@ -15,10 +15,37 @@ const AUTHENTICATED_SELECT_TABLES = [
   'profiles',
   'ride_communities',
   'ride_members',
-  'ride_requests',
   'rides',
   'user_private_details',
 ];
+
+// Tables a signed-in user may SELECT only some columns of (same row policies). Communities
+// since Task 03 (changelog 004). VROAM-18: requesters' pins and the sharing-notice flag are
+// read only through functions.
+const AUTHENTICATED_COLUMN_SELECT = {
+  communities: [
+    'access_type',
+    'created_at',
+    'description',
+    'id',
+    'logo_url',
+    'name',
+    'status',
+    'type',
+    'updated_at',
+  ],
+  ride_requests: [
+    'client_request_id',
+    'destination',
+    'id',
+    'origin',
+    'requested_at',
+    'responded_at',
+    'ride_id',
+    'status',
+    'user_id',
+  ],
+};
 
 // Every function a signed-in client may call (as PostgREST RPC). Everything else is internal.
 const CLIENT_FUNCTIONS = [
@@ -68,6 +95,7 @@ const CLIENT_FUNCTIONS = [
   'list_popular_places',
   'list_ride_members',
   'list_ride_requests',
+  'list_ride_rider_locations',
   'mark_all_notifications_read',
   'mark_notification_read',
   'preview_ride_fare',
@@ -76,6 +104,7 @@ const CLIENT_FUNCTIONS = [
   'report_payment',
   'request_to_join',
   'request_to_join_with_locations',
+  'request_to_join_with_shared_locations',
   'respond_to_join_request',
   'set_my_push_enabled',
   'set_my_upi_id',
@@ -141,6 +170,26 @@ describe('whole-schema privileges after every changeset', () => {
       readable.map((r) => r.relname),
       AUTHENTICATED_SELECT_TABLES,
     );
+    const columnReadable = await rows(
+      `SELECT c.relname, a.attname FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+       WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+         AND NOT has_table_privilege('authenticated', c.oid, 'SELECT')
+         AND has_column_privilege('authenticated', c.oid, a.attnum, 'SELECT')
+       ORDER BY 1, 2`,
+    );
+    const byTable = {};
+    for (const r of columnReadable) (byTable[r.relname] ??= []).push(r.attname);
+    assert.deepEqual(byTable, AUTHENTICATED_COLUMN_SELECT);
+    const columnWritable = await rows(
+      `SELECT c.relname, a.attname FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+       WHERE n.nspname = 'public' AND c.relname IN ('rides', 'ride_requests', 'ride_members')
+         AND has_column_privilege('authenticated', c.oid, a.attnum, 'INSERT,UPDATE,REFERENCES')`,
+    );
+    assert.deepEqual(columnWritable, [], 'no column-level write on ride tables either');
   });
 
   it('has no policy for the signed-out or PUBLIC role, and every readable table has an own-row policy', async () => {
@@ -154,7 +203,9 @@ describe('whole-schema privileges after every changeset', () => {
         (r) => r.tablename,
       ),
     );
-    for (const table of AUTHENTICATED_SELECT_TABLES) assert.ok(withSelectPolicy.has(table), table);
+    for (const table of [...AUTHENTICATED_SELECT_TABLES, ...Object.keys(AUTHENTICATED_COLUMN_SELECT)]) {
+      assert.ok(withSelectPolicy.has(table), table);
+    }
   });
 
   it('pins search_path on every SECURITY DEFINER function', async () => {

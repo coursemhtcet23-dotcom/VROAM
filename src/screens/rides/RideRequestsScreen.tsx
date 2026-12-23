@@ -1,4 +1,4 @@
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { Fragment, useCallback, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -10,11 +10,14 @@ import {
   ErrorState,
   InfoPanel,
   LoadingState,
+  PinPreviewSheet,
   RequestCard,
   Screen,
   StatusPill,
   type StatusTone,
 } from '../../components';
+import type { RiderLocation } from '../../features/location/locationRepository';
+import { useRiderLocations } from '../../features/location/useRiderLocations';
 import type { JoinRequestStatus, RideRequest } from '../../features/rides/joinRequests';
 import { isBeforeStart } from '../../features/rides/rideLifecycle';
 import type { RideDetail, RideError, RideResult } from '../../features/rides/ridesRepository';
@@ -62,6 +65,7 @@ export function RideRequestsScreen({ navigation, route }: RootStackScreenProps<'
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [deciding, setDeciding] = useState(false);
   const [notice, setNotice] = useState<{ title: string; message: string } | null>(null);
+  const [preview, setPreview] = useState<PinPreview | null>(null);
   const generation = useRef(0);
   const inFlight = useRef(false);
 
@@ -107,6 +111,25 @@ export function RideRequestsScreen({ navigation, route }: RootStackScreenProps<'
   const requests = state.status === 'ready' && state.requests.ok ? state.requests.data : [];
   const pending = requests.filter((r) => r.status === 'pending');
   const decided = requests.filter(isDecided);
+  // Requesters' pins the database shares with the creator (VROAM-18), keyed by request id.
+  const focused = useIsFocused();
+  const riders = useRiderLocations(rideId, pending.map((r) => r.id).join(','), {
+    active: focused && pending.length > 0,
+    poll: true,
+  });
+  const pinsByRequest = new Map(
+    riders.state.status === 'ready'
+      ? riders.state.riders.filter((r) => r.status === 'pending').map((r) => [r.entryId, r])
+      : [],
+  );
+  // Read from the latest data, so a pin the creator may no longer see closes the sheet.
+  const previewRider = preview ? pinsByRequest.get(preview.requestId) : undefined;
+  const previewPoint =
+    preview && previewRider
+      ? preview.kind === 'pickup'
+        ? previewRider.pickupPoint
+        : previewRider.dropoffPoint
+      : null;
 
   return (
     <Screen
@@ -173,6 +196,12 @@ export function RideRequestsScreen({ navigation, route }: RootStackScreenProps<'
                       pickup={request.origin}
                       destination={request.destination}
                       disabled={deciding}
+                      onViewPickup={pinAction(pinsByRequest.get(request.id), 'pickup', setPreview)}
+                      onViewDropoff={pinAction(
+                        pinsByRequest.get(request.id),
+                        'dropoff',
+                        setPreview,
+                      )}
                       onAccept={() => void decide(request, true)}
                       onReject={() => void decide(request, false)}
                     />
@@ -217,8 +246,42 @@ export function RideRequestsScreen({ navigation, route }: RootStackScreenProps<'
           ) : null}
         </>
       )}
+      <PinPreviewSheet
+        pin={
+          previewRider && previewPoint && preview
+            ? {
+                kind: preview.kind,
+                label: preview.kind === 'pickup' ? previewRider.pickup : previewRider.dropoff,
+                point: previewPoint,
+                title: preview.kind === 'pickup' ? 'Pickup' : 'Drop-off',
+              }
+            : null
+        }
+        title={
+          previewRider && preview
+            ? `${previewRider.name}’s ${preview.kind === 'pickup' ? 'pickup' : 'drop-off'}`
+            : ''
+        }
+        onClose={() => setPreview(null)}
+      />
     </Screen>
   );
+}
+
+interface PinPreview {
+  requestId: string;
+  kind: 'pickup' | 'dropoff';
+}
+
+/** Opens the map preview for a shared pin; undefined (no button) when there is none. */
+function pinAction(
+  rider: RiderLocation | undefined,
+  kind: PinPreview['kind'],
+  open: (preview: PinPreview) => void,
+): (() => void) | undefined {
+  const point = kind === 'pickup' ? rider?.pickupPoint : rider?.dropoffPoint;
+  if (!rider || !point) return undefined;
+  return () => open({ requestId: rider.entryId, kind });
 }
 
 const styles = StyleSheet.create({

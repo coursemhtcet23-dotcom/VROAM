@@ -106,6 +106,52 @@ describe('createLocationRepository', () => {
     expect(parseRideLocations(null)).toBeNull();
   });
 
+  it('reads the riders the database shares, with only the coordinates it returns (VROAM-18)', async () => {
+    const rpc = jest.fn().mockResolvedValue({
+      data: [
+        {
+          entry_id: 's1',
+          display_name: 'Amy Das',
+          seat_status: 'accepted',
+          is_me: false,
+          pickup: 'Malad',
+          dropoff: 'Matunga',
+          pickup_lat: 19.1868,
+          pickup_lng: 72.8486,
+          dropoff_lat: null,
+          dropoff_lng: null,
+        },
+      ],
+      error: null,
+    });
+    const result = await createLocationRepository(clientWith(rpc)).listRiderLocations('r1');
+    expect(rpc).toHaveBeenCalledWith('list_ride_rider_locations', { p_ride_id: 'r1' });
+    expect(result).toEqual({
+      ok: true,
+      data: [
+        {
+          entryId: 's1',
+          name: 'Amy Das',
+          status: 'accepted',
+          isMe: false,
+          pickup: 'Malad',
+          dropoff: 'Matunga',
+          pickupPoint: { lat: 19.1868, lng: 72.8486 },
+          dropoffPoint: null,
+        },
+      ],
+    });
+  });
+
+  it('rejects a malformed rider row instead of guessing', async () => {
+    const rpc = jest.fn().mockResolvedValue({
+      data: [{ entry_id: 's1', display_name: 'Amy', seat_status: 'left', is_me: false }],
+      error: null,
+    });
+    const result = await createLocationRepository(clientWith(rpc)).listRiderLocations('r1');
+    expect(result).toMatchObject({ ok: false, error: { kind: 'unknown' } });
+  });
+
   it('maps database errors', async () => {
     const rpc = jest.fn().mockResolvedValue({ data: null, error: { code: '28000', message: '' } });
     expect(await createLocationRepository(clientWith(rpc)).listPopularPlaces()).toMatchObject({
