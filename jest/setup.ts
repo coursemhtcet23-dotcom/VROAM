@@ -33,3 +33,43 @@ jest.mock('expo-notifications', () => ({
   getLastNotificationResponseAsync: jest.fn().mockResolvedValue(null),
   clearLastNotificationResponseAsync: jest.fn().mockResolvedValue(undefined),
 }));
+
+// MapLibre is native-only. The mock renders plain Views that keep the props, so tests can
+// fire onRegionDidChange themselves; the camera's methods are spies on a shared object.
+jest.mock('@maplibre/maplibre-react-native', () => {
+  const { createElement, useImperativeHandle } =
+    jest.requireActual<typeof import('react')>('react');
+  const { View } = jest.requireActual<typeof import('react-native')>('react-native');
+  const camera = {
+    jumpTo: jest.fn(),
+    easeTo: jest.fn(),
+    flyTo: jest.fn(),
+    fitBounds: jest.fn(),
+    zoomTo: jest.fn(),
+    setStop: jest.fn().mockResolvedValue(undefined),
+  };
+  type MockProps = Record<string, unknown> & {
+    children?: import('react').ReactNode;
+    ref?: unknown;
+  };
+  return {
+    __mockCamera: camera,
+    Map: ({ children, ref: _ref, ...props }: MockProps) =>
+      createElement(View, { testID: 'maplibre-map', ...props }, children),
+    Camera: ({ ref }: MockProps) => {
+      useImperativeHandle(ref as never, () => camera);
+      return null;
+    },
+    Marker: ({ children, id }: MockProps) =>
+      createElement(View, { testID: `marker-${String(id)}` }, children),
+  };
+});
+
+// expo-location: permission denied by default; tests override per case.
+jest.mock('expo-location', () => ({
+  PermissionStatus: { GRANTED: 'granted', DENIED: 'denied', UNDETERMINED: 'undetermined' },
+  Accuracy: { Lowest: 1, Low: 2, Balanced: 3, High: 4, Highest: 5, BestForNavigation: 6 },
+  requestForegroundPermissionsAsync: jest.fn().mockResolvedValue({ status: 'denied' }),
+  hasServicesEnabledAsync: jest.fn().mockResolvedValue(true),
+  getCurrentPositionAsync: jest.fn(),
+}));

@@ -1,5 +1,6 @@
 import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
 
+import type { GeoPoint } from '../location/places';
 import { toRepositoryError } from '../onboarding/onboardingRepository';
 import { toDepartureIso } from './departureTime';
 import type { RideDraft, RideType, SplitMethod } from './rideDraft';
@@ -140,6 +141,7 @@ export type RideErrorKind =
   | 'notMember'
   | 'filters'
   | 'joinLabels'
+  | 'location'
   | 'ownRide'
   | 'notOpen'
   | 'alreadyRider'
@@ -197,6 +199,7 @@ const messages: Record<RideErrorKind, string> = {
   notMember: 'You’re not an active member of this community, so its rides aren’t shown.',
   filters: 'Those filters aren’t valid. Clear them and try again.',
   joinLabels: 'Check your pickup and drop-off: they must be different and under 120 characters.',
+  location: 'A map pin was invalid. Choose the place on the map again, or remove the pin.',
   ownRide: 'You can’t request to join your own ride.',
   notOpen: 'This ride isn’t taking riders any more.',
   alreadyRider: 'This rider is already on the ride.',
@@ -243,7 +246,7 @@ const messages: Record<RideErrorKind, string> = {
 /**
  * Error codes raised by changelogs 005 (creation), 006 (discovery), 007 (join requests),
  * 008 (lifecycle), 009 (fares), 010 (settlement), 011 (notifications and history) and 012
- * (account status).
+ * (account status), plus 016 (map locations).
  */
 const rideCodes: Record<string, RideErrorKind> = {
   VRR01: 'route',
@@ -287,6 +290,7 @@ const rideCodes: Record<string, RideErrorKind> = {
   VRN01: 'notificationNotFound',
   VRU01: 'accountRestricted',
   VRU02: 'otherAccountRestricted',
+  VRG01: 'location',
 };
 
 /** Exported for tests. */
@@ -464,6 +468,19 @@ export function parseRideDetail(row: unknown): RideDetail | null {
   };
 }
 
+/**
+ * Coordinate arguments of the *_with_locations functions (changelog 016). Text-only places
+ * keep using create_ride/request_to_join, so older servers and rides are unaffected.
+ */
+export function pointArgs(origin: GeoPoint | null, destination: GeoPoint | null) {
+  return {
+    p_origin_lat: origin?.lat ?? null,
+    p_origin_lng: origin?.lng ?? null,
+    p_destination_lat: destination?.lat ?? null,
+    p_destination_lng: destination?.lng ?? null,
+  };
+}
+
 /** Rides per feed page; a full page means there may be more. */
 export const FEED_PAGE_SIZE = 20;
 
@@ -570,18 +587,23 @@ export function createRidesRepository(client: SupabaseClient): RidesRepository {
     async createRide({ requestKey, draft }) {
       if (!draft.departure)
         return { ok: false, error: toRideError({ code: 'VRR02', message: '' }) };
-      const { data, error } = await client.rpc('create_ride', {
-        p_client_request_id: requestKey,
-        p_origin: draft.origin,
-        p_destination: draft.destination,
-        p_departure_time: toDepartureIso(draft.departure),
-        p_seats_limit: draft.seats,
-        p_ride_type: draft.rideType,
-        p_split_method: draft.splitMethod,
-        p_meeting_point: draft.meetingPoint,
-        p_notes: draft.notes,
-        p_community_ids: draft.communityIds,
-      });
+      const pinned = draft.originPoint !== null || draft.destinationPoint !== null;
+      const { data, error } = await client.rpc(
+        pinned ? 'create_ride_with_locations' : 'create_ride',
+        {
+          p_client_request_id: requestKey,
+          p_origin: draft.origin,
+          p_destination: draft.destination,
+          p_departure_time: toDepartureIso(draft.departure),
+          p_seats_limit: draft.seats,
+          p_ride_type: draft.rideType,
+          p_split_method: draft.splitMethod,
+          p_meeting_point: draft.meetingPoint,
+          p_notes: draft.notes,
+          p_community_ids: draft.communityIds,
+          ...(pinned ? pointArgs(draft.originPoint, draft.destinationPoint) : {}),
+        },
+      );
       if (error) return fail(error);
       return typeof data === 'string' ? { ok: true, data } : unexpected();
     },
@@ -636,13 +658,25 @@ export function createRidesRepository(client: SupabaseClient): RidesRepository {
       return ride ? { ok: true, data: ride } : unexpected();
     },
 
-    async requestToJoin({ requestKey, rideId, origin, destination }) {
-      const { data, error } = await client.rpc('request_to_join', {
-        p_client_request_id: requestKey,
-        p_ride_id: rideId,
-        p_origin: origin,
-        p_destination: destination,
-      });
+    async requestToJoin({
+      requestKey,
+      rideId,
+      origin,
+      destination,
+      originPoint = null,
+      destinationPoint = null,
+    }) {
+      const pinned = originPoint !== null || destinationPoint !== null;
+      const { data, error } = await client.rpc(
+        pinned ? 'request_to_join_with_locations' : 'request_to_join',
+        {
+          p_client_request_id: requestKey,
+          p_ride_id: rideId,
+          p_origin: origin,
+          p_destination: destination,
+          ...(pinned ? pointArgs(originPoint, destinationPoint) : {}),
+        },
+      );
       if (error) return fail(error);
       const outcome = Array.isArray(data) && data.length === 1 ? parseJoinOutcome(data[0]) : null;
       return outcome ? { ok: true, data: outcome } : unexpected();

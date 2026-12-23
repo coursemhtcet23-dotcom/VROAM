@@ -40,7 +40,10 @@ import {
   settlement,
   settlementPayment,
 } from '../../../jest/rideFixtures';
+import { fakeLocationRepository } from '../../../jest/locationFixtures';
 import type { MyJoinRequest } from '../../features/rides/joinRequests';
+import type { LocationRepository } from '../../features/location/locationRepository';
+import { LocationRepositoryProvider } from '../../features/location/LocationProvider';
 
 import type { AdminRepository } from '../../features/admin/adminRepository';
 import { AdminRepositoryProvider } from '../../features/admin/AdminProvider';
@@ -95,6 +98,7 @@ const renderWith = async (
   rides: jest.Mocked<RidesRepository> = fakeRidesRepository(),
   admin: jest.Mocked<AdminRepository> = fakeAdminRepository(),
   push?: PushContextValue,
+  location: LocationRepository | null = null,
 ) => {
   const authValue: AuthContextValue = {
     state: auth,
@@ -116,17 +120,19 @@ const renderWith = async (
         <CommunitiesRepositoryProvider repository={communities}>
           <RidesRepositoryProvider repository={rides}>
             <AdminRepositoryProvider repository={admin}>
-              {push ? (
-                <PushContextProvider value={push}>
+              <LocationRepositoryProvider repository={location}>
+                {push ? (
+                  <PushContextProvider value={push}>
+                    <NavigationContainer>
+                      <RootNavigator />
+                    </NavigationContainer>
+                  </PushContextProvider>
+                ) : (
                   <NavigationContainer>
                     <RootNavigator />
                   </NavigationContainer>
-                </PushContextProvider>
-              ) : (
-                <NavigationContainer>
-                  <RootNavigator />
-                </NavigationContainer>
-              )}
+                )}
+              </LocationRepositoryProvider>
             </AdminRepositoryProvider>
           </RidesRepositoryProvider>
         </CommunitiesRepositoryProvider>
@@ -865,6 +871,71 @@ describe('RootNavigator', () => {
       expect(await screen.findByTestId('rides-screen')).toBeOnTheScreen();
     });
 
+    it('pins places on the map, shows them on review and posts the confirmed pin (VROAM-17)', async () => {
+      const user = userEvent.setup();
+      const location = fakeLocationRepository();
+      const rides = fakeRidesRepository({
+        getMyRide: jest
+          .fn()
+          .mockImplementation(() => Promise.resolve(postedRide(new Date(Date.now() + 3_600_000)))),
+      });
+      await renderWith(
+        { status: 'signedIn', session },
+        ready(completedProfile),
+        {},
+        memberships,
+        rides,
+        undefined,
+        undefined,
+        location,
+      );
+      await user.press(await screen.findByRole('button', { name: 'Create Ride' }));
+      await user.press(await screen.findByRole('checkbox', { name: 'Alpha' }));
+      await user.press(screen.getByRole('button', { name: 'Next: Ride details' }));
+
+      const pickPopular = async (field: string, place: string) => {
+        await user.press(await screen.findByLabelText(`Choose ${field} on the map`));
+        expect(await screen.findByTestId('location-picker-screen')).toBeOnTheScreen();
+        fireEvent(screen.getByTestId('location-search'), 'focus');
+        await user.press(await screen.findByTestId(`suggestion-popular:${place}`));
+        await user.press(screen.getByTestId('confirm-location'));
+        expect(await screen.findByTestId('create-ride-details-screen')).toBeOnTheScreen();
+      };
+      await pickPopular('From', 'VJTI Campus');
+      expect(screen.getByLabelText('From').props.value).toBe('VJTI Campus');
+      await pickPopular('To', 'Andheri West');
+      expect(screen.getAllByText('Pinned on map')).toHaveLength(2);
+      // Typing a different name drops that pin; the name alone is still a valid place.
+      await user.type(screen.getByLabelText('To'), ' Station');
+      expect(screen.getAllByText('Pinned on map')).toHaveLength(1);
+      expect(location.search).not.toHaveBeenCalled();
+
+      await user.press(screen.getByTestId('departure-field'));
+      await user.press(await screen.findByRole('button', { name: 'Done' }));
+      await user.press(screen.getByRole('button', { name: 'Next: Review & post' }));
+      expect(await screen.findByTestId('review-map')).toBeOnTheScreen();
+      expect(screen.getByText('Start: VJTI Campus')).toBeOnTheScreen();
+      expect(screen.queryByText(/^End:/)).toBeNull();
+
+      await user.press(screen.getByRole('button', { name: 'Post ride' }));
+      expect(rides.createRide.mock.calls[0]![0].draft).toMatchObject({
+        origin: 'VJTI Campus',
+        originPoint: { lat: 19.022978, lng: 72.856978 },
+        destination: 'Andheri West Station',
+        destinationPoint: null,
+      });
+    });
+
+    it('keeps ride creation text-only when maps aren’t available', async () => {
+      const user = userEvent.setup();
+      await renderWith({ status: 'signedIn', session }, ready(completedProfile), {}, memberships);
+      await user.press(await screen.findByRole('button', { name: 'Create Ride' }));
+      await user.press(await screen.findByRole('checkbox', { name: 'Alpha' }));
+      await user.press(screen.getByRole('button', { name: 'Next: Ride details' }));
+      expect(await screen.findByLabelText('From')).toBeOnTheScreen();
+      expect(screen.queryByLabelText('Choose From on the map')).toBeNull();
+    });
+
     it('attaches missing details to their fields', async () => {
       const user = userEvent.setup();
       await renderWith({ status: 'signedIn', session }, ready(completedProfile), {}, memberships);
@@ -973,7 +1044,10 @@ describe('RootNavigator', () => {
     });
     const page = (rides: FeedRide[]) => ({ ok: true as const, data: { rides, nextCursor: null } });
 
-    const openFeed = async (rides: jest.Mocked<RidesRepository>) => {
+    const openFeed = async (
+      rides: jest.Mocked<RidesRepository>,
+      location: LocationRepository | null = null,
+    ) => {
       const user = userEvent.setup();
       await renderWith(
         { status: 'signedIn', session },
@@ -981,6 +1055,9 @@ describe('RootNavigator', () => {
         {},
         memberships,
         rides,
+        undefined,
+        undefined,
+        location,
       );
       await user.press(await screen.findByRole('button', { name: 'Western Line, 12.4K members' }));
       expect(await screen.findByTestId('community-rides-screen')).toBeOnTheScreen();
@@ -1158,8 +1235,11 @@ describe('RootNavigator', () => {
         return { rides, set: (next: MyJoinRequest | null) => (mine = next) };
       };
 
-      const openRide = async (rides: jest.Mocked<RidesRepository>) => {
-        const user = await openFeed(rides);
+      const openRide = async (
+        rides: jest.Mocked<RidesRepository>,
+        location: LocationRepository | null = null,
+      ) => {
+        const user = await openFeed(rides, location);
         await user.press(await screen.findByText('Dhruv Shah'));
         expect(await screen.findByTestId('ride-detail-screen')).toBeOnTheScreen();
         return user;
@@ -1185,6 +1265,9 @@ describe('RootNavigator', () => {
           rideId: 'ride-1',
           origin: 'Kandivali West',
           destination: 'NMIMS',
+          // Typed-only places: no map pins (VROAM-17).
+          originPoint: null,
+          destinationPoint: null,
         });
       });
 
@@ -1195,6 +1278,32 @@ describe('RootNavigator', () => {
         await user.press(screen.getByRole('button', { name: 'Request to join' }));
         expect(await screen.findByText('Enter your pickup area.')).toBeOnTheScreen();
         expect(rides.requestToJoin).not.toHaveBeenCalled();
+      });
+
+      it('sends a pickup pinned on the map, and shows no ride pins to a member who isn’t riding (VROAM-17)', async () => {
+        const { rides } = joinFake();
+        const location = fakeLocationRepository();
+        const user = await openRide(rides, location);
+        await waitFor(() => expect(location.getRideLocations).toHaveBeenCalledWith('ride-1'));
+        expect(screen.queryByTestId('ride-detail-map')).toBeNull();
+
+        await user.press(screen.getByLabelText('Choose pickup on the map'));
+        expect(await screen.findByTestId('location-picker-screen')).toBeOnTheScreen();
+        fireEvent(screen.getByTestId('location-search'), 'focus');
+        await user.press(await screen.findByTestId('suggestion-popular:Andheri West'));
+        await user.press(screen.getByTestId('confirm-location'));
+        expect(await screen.findByTestId('ride-detail-screen')).toBeOnTheScreen();
+        expect(screen.getByLabelText('Your pickup area').props.value).toBe('Andheri West');
+        expect(screen.getByText(/Only you and the host see your exact pickup/)).toBeOnTheScreen();
+
+        await user.press(screen.getByRole('button', { name: 'Request to join' }));
+        expect(rides.requestToJoin).toHaveBeenCalledWith(
+          expect.objectContaining({
+            origin: 'Andheri West',
+            originPoint: { lat: 19.119674, lng: 72.846351 },
+            destinationPoint: null,
+          }),
+        );
       });
 
       it('retries a failed submission with the same request key', async () => {

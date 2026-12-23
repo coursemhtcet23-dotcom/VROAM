@@ -4,6 +4,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import type { AdminCommunity } from '../features/admin/admin';
 import type { SignInFailureReason } from '../features/auth/googleSignIn';
+import type { GeoPoint, PickedLocation } from '../features/location/places';
 
 /** Features reachable from the shell that later tasks will implement. */
 export type ComingSoonFeature = 'savedPlaces' | 'settings';
@@ -110,6 +111,16 @@ export type RootStackParamList = {
   PushNotifications: undefined;
   /** Profile → Delete account (VROAM-14): delete your own account once nothing blocks it. */
   DeleteAccount: undefined;
+  /**
+   * Full-screen map picker (VROAM-17) for ride From/To and seat pickup/drop-off. The result
+   * goes back through features/location/pickLocation.ts under requestId.
+   */
+  LocationPicker: {
+    requestId: string;
+    title: string;
+    initial: PickedLocation | null;
+    near: GeoPoint | null;
+  };
   ComingSoon: { feature: ComingSoonFeature };
   /**
    * Admin tools (Task 11; no Figma frames), from Profile → Admin tools. Shown only to staff,

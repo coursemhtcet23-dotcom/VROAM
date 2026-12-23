@@ -7,10 +7,13 @@ import {
   Button,
   ChoiceChip,
   ChoiceChipGroup,
+  LocationPinRow,
   PickerField,
   Screen,
   TextField,
 } from '../../components';
+import { usePickLocation } from '../../features/location/pickLocation';
+import { useLocationRepository } from '../../features/location/LocationProvider';
 import { formatDeparture } from '../../features/rides/departureTime';
 import {
   hasErrors,
@@ -42,7 +45,8 @@ function FieldError({ message }: { message?: string }) {
 
 /**
  * Step 2 (Figma 2:38): route labels, departure, total people (creator included), ride type,
- * split method, meeting point and an optional note. No maps or distance estimates.
+ * split method, meeting point and an optional note. From and To can also be pinned on a map
+ * (VROAM-17); typing a different name drops the pin. Pins never feed distances or fares.
  * Distance-based split and Women Only are not offered (unapproved product decisions).
  */
 export function RideDetailsStepScreen({ navigation }: CreateRideScreenProps<'Details'>) {
@@ -61,6 +65,14 @@ export function RideDetailsStepScreen({ navigation }: CreateRideScreenProps<'Det
     }
   };
 
+  const maps = useLocationRepository() !== null;
+  const pickOrigin = usePickLocation(({ name, point }) =>
+    change({ origin: name, originPoint: point }, 'origin', 'destination'),
+  );
+  const pickDestination = usePickLocation(({ name, point }) =>
+    change({ destination: name, destinationPoint: point }, 'destination'),
+  );
+
   const next = () => {
     const found = validateDetails(draft);
     setErrors(found);
@@ -77,21 +89,55 @@ export function RideDetailsStepScreen({ navigation }: CreateRideScreenProps<'Det
         label="From"
         placeholder="e.g. Borivali West"
         value={draft.origin}
-        onChangeText={(origin) => change({ origin }, 'origin', 'destination')}
+        onChangeText={(origin) => change({ origin, originPoint: null }, 'origin', 'destination')}
         error={errors.origin}
         maxLength={ROUTE_LABEL_MAX}
         autoCapitalize="words"
         returnKeyType="next"
       />
+      {maps ? (
+        <LocationPinRow
+          testID="origin-pin"
+          label="From"
+          pinned={draft.originPoint !== null}
+          onPick={() =>
+            pickOrigin({
+              title: 'From',
+              initial: draft.originPoint ? { name: draft.origin, point: draft.originPoint } : null,
+              near: draft.destinationPoint,
+            })
+          }
+          onRemove={() => update({ originPoint: null })}
+        />
+      ) : null}
       <TextField
         label="To"
         placeholder="e.g. NMIMS (Via Park)"
         value={draft.destination}
-        onChangeText={(destination) => change({ destination }, 'destination')}
+        onChangeText={(destination) =>
+          change({ destination, destinationPoint: null }, 'destination')
+        }
         error={errors.destination}
         maxLength={ROUTE_LABEL_MAX}
         autoCapitalize="words"
       />
+      {maps ? (
+        <LocationPinRow
+          testID="destination-pin"
+          label="To"
+          pinned={draft.destinationPoint !== null}
+          onPick={() =>
+            pickDestination({
+              title: 'To',
+              initial: draft.destinationPoint
+                ? { name: draft.destination, point: draft.destinationPoint }
+                : null,
+              near: draft.originPoint,
+            })
+          }
+          onRemove={() => update({ destinationPoint: null })}
+        />
+      ) : null}
 
       <PickerField
         testID="departure-field"

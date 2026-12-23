@@ -2,6 +2,8 @@
  * Join requests (Task 06, changelog 007). `cancelled` is the database name for a request the
  * requester withdrew. A pending request reserves no seat; only acceptance adds a rider.
  */
+import type { GeoPoint } from '../location/places';
+
 export type JoinRequestStatus = 'pending' | 'accepted' | 'rejected' | 'cancelled';
 
 /** The signed-in user's latest request on one ride (get_my_join_request). */
@@ -33,6 +35,9 @@ export interface JoinRequestInput {
   /** The requester's own pickup and drop-off labels. */
   origin: string;
   destination: string;
+  /** Map pins confirmed in the picker (VROAM-17); omitted or null for typed-only places. */
+  originPoint?: GeoPoint | null;
+  destinationPoint?: GeoPoint | null;
 }
 
 /** Matches request_to_join: labels are trimmed, 1-120 characters and different. */

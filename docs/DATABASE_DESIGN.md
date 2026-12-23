@@ -184,7 +184,7 @@ Do not rely on hiding UI elements for authorization. Never ship service-role cre
 
 PostgreSQL is suitable for the expected MVP and can scale substantially with good query plans, indexes, connection pooling, and operational monitoring. Add capacity based on measurements, not anticipated scale:
 
-- Add latitude/longitude and later PostGIS indexes when map/radius or route matching is introduced; retain suitable display labels and carefully control location access.
+- Latitude/longitude pairs now sit next to the route labels on `rides`, `ride_requests` and `ride_members` (VROAM-17, changelog 016; [MAP_LOCATIONS.md](MAP_LOCATIONS.md)). Labels stay required; pairs are complete and in range; exact coordinates are readable only by the creator and accepted riders (ride) or the requester and creator (request), through `get_ride_locations` and the existing own-row policies. `popular_places` is read-only for users (`list_popular_places`), and `geo_usage_user` / `geo_usage_global` hold the address-search counters (no text or coordinates). Add PostGIS indexes only if radius search or route matching is ever approved.
 - Add notification delivery/outbox or attempt tables when push/email delivery needs retries and observability.
 - Add payment attempt/provider tables only if reliable external confirmation or retries become a supported feature.
 - Add partitioning or read replicas only after data volume and query metrics demonstrate a need.
