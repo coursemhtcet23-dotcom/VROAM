@@ -5,6 +5,7 @@ import {
   AppBar,
   AppText,
   Button,
+  ConfirmationSheet,
   ErrorState,
   InfoPanel,
   PaymentSkeleton,
@@ -30,7 +31,8 @@ import { spacing } from '../../theme';
 /**
  * The creator reviews one rider's payment (layout from Figma 14:81). Only the creator can
  * confirm receipt or mark it not received; VROAM never sees the transfer itself, so the
- * creator confirms only after checking they received the money. Confirmation is final.
+ * creator confirms only after checking they received the money. Confirmation is final, so it
+ * is asked again first: check the bank or UPI app, not a screenshot (VROAM-20).
  */
 export function PaymentReviewScreen({ navigation, route }: RootStackScreenProps<'PaymentReview'>) {
   const repository = useRidesRepository();
@@ -38,6 +40,7 @@ export function PaymentReviewScreen({ navigation, route }: RootStackScreenProps<
   const { state, reload } = useSettlement(rideId);
   const [actionError, setActionError] = useState<RideError | null>(null);
   const [busy, setBusy] = useState<'confirm' | 'dispute' | null>(null);
+  const [askingToConfirm, setAskingToConfirm] = useState(false);
   const inFlight = useRef(false);
 
   const settlement = state.status === 'ready' && state.result.ok ? state.result.data : null;
@@ -55,6 +58,7 @@ export function PaymentReviewScreen({ navigation, route }: RootStackScreenProps<
         : await repository.disputePayment(paymentId);
     inFlight.current = false;
     setBusy(null);
+    setAskingToConfirm(false);
     if (result.ok) {
       navigation.goBack();
       return;
@@ -76,8 +80,11 @@ export function PaymentReviewScreen({ navigation, route }: RootStackScreenProps<
           variant="success"
           loading={busy === 'confirm'}
           disabled={busy !== null}
-          accessibilityHint="Confirms you received this money. This can’t be undone."
-          onPress={() => void act('confirm', paymentId)}
+          accessibilityHint="Asks you to check that you received this money. This can’t be undone."
+          onPress={() => {
+            setActionError(null);
+            setAskingToConfirm(true);
+          }}
         />
       ) : null}
       {canDispute && paymentId ? (
@@ -102,6 +109,19 @@ export function PaymentReviewScreen({ navigation, route }: RootStackScreenProps<
       }
       footer={footer}
     >
+      {payment && paymentId ? (
+        <ConfirmationSheet
+          visible={askingToConfirm}
+          title={`Did you receive ${formatExactRupees(payment.amountPaise)} from ${payment.riderName}?`}
+          message="Check your bank or UPI app for the money, not a screenshot. A confirmed payment can’t be undone."
+          confirmLabel="Yes, I received it"
+          cancelLabel="Not yet"
+          confirmVariant="success"
+          busy={busy === 'confirm'}
+          onConfirm={() => void act('confirm', paymentId)}
+          onCancel={() => setAskingToConfirm(false)}
+        />
+      ) : null}
       {state.status === 'loading' ? (
         <SkeletonArea label="Loading payment…" testID="payment-review-loading">
           <PaymentSkeleton />

@@ -161,6 +161,8 @@ This produces **₹448 owed to the creator** by the other riders (₹268 + ₹18
 
 Participants choose UPI or cash. The UPI flow opens an external UPI app and returns to report payment; a receipt may be uploaded. Cash is reported by the participant and confirmed by the creator. Neither a UPI app handoff nor an uploaded receipt is, by itself, proof that funds cleared. The current design includes unpaid and disputed states; disputed amounts should not count as collected until resolved. Creator confirmation of self-reported payments is the MVP authority unless a trusted payment-provider integration is added.
 
+**Implemented (VROAM-20):** because some UPI apps decline a payment opened from another app (for example Google Pay's "exceeded the bank limit" message), Pay share keeps "Open UPI app to pay" and adds **"Or pay from any UPI app"**: the creator's name, "Show UPI ID" then "Copy UPI ID", the exact amount with "Copy amount", and steps to pay that UPI ID from inside any UPI app and then tap "Report paid". A rider can report a manual UPI payment without opening a UPI app from VROAM. Every UPI or cash report asks "Have you paid [amount] to [creator]? They'll be asked to check that they received it." ("Yes, I've paid" / "Not yet"), and "Confirm payment" asks the creator to check their bank or UPI app, not a screenshot, because it can't be undone. "Not received", reporting again and ending the ride only when every payment is confirmed are unchanged. See [UPI_VALIDATION.md](UPI_VALIDATION.md#manual-upi-payment-vroam-20).
+
 ### Fare and settlement screens
 
 | Screen | Figma frame |

@@ -30,7 +30,7 @@ VROAM is a community ride-sharing app. It helps members of a community (such as 
 - **The ride creator** sees join requests, including the requester's pickup and drop-off and their exact pins.
 - **Other accepted riders** see an accepted rider's exact pickup pin, but only the place name of their drop-off (VROAM-18).
 - Other people's exact pins are shown only while the ride is open, full or under way, and are hidden once it ends or the person leaves, is removed, withdraws or is declined. Pins set before the in-app sharing notice existed are not shown to anyone else.
-- **A rider who owes you a share** sees your UPI ID only when they choose to pay by UPI, so their UPI app can pay you. Your UPI ID is never shown in ride feeds, profiles or lists.
+- **A rider who owes you an unpaid share** on a ride waiting for payments sees your UPI ID only when they choose to pay by UPI: it is sent to their UPI app, and they can show it in VROAM and copy it to pay you from inside their own UPI app (VROAM-20). Your UPI ID is never shown in ride feeds, profiles, lists or notifications, and VROAM doesn't keep it on their phone.
 - **Your phone number and email** are not shown to other users.
 - **VROAM staff** (moderators and admins) can see names, photos, community requests and account status to run the service. Staff screens do not show phone numbers, UPI IDs or email addresses.
 
@@ -38,7 +38,7 @@ VROAM is a community ride-sharing app. It helps members of a community (such as 
 
 - **Supabase** stores the app's data and handles sign-in. Region: [Supabase project region].
 - **Google** provides sign-in with your Google account.
-- **Your UPI app** (chosen by you) receives the payee UPI ID, name and amount when you choose to pay by UPI. What happens in that app is covered by its own privacy policy. VROAM does not learn whether a payment succeeded; riders and creators report it.
+- **Your UPI app** (chosen by you) receives the payee UPI ID, name and amount when you choose to pay by UPI, either from VROAM or because you paste the copied UPI ID into it. What happens in that app is covered by its own privacy policy. VROAM does not learn whether a payment succeeded; riders and creators report it.
 
 Data is sent over encrypted connections (HTTPS). Access in the database is limited per user by row-level security.
 

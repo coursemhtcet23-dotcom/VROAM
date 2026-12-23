@@ -36,6 +36,7 @@ export function SetupCompleteScreen({ navigation }: SetupScreenProps<'SetupCompl
     >
       <View style={styles.success}>
         <Image
+          testID="setup-complete-illustration"
           source={require('../../../assets/images/onboarding-complete.png')}
           style={styles.illustration}
           resizeMode="contain"
@@ -57,5 +58,11 @@ export function SetupCompleteScreen({ navigation }: SetupScreenProps<'SetupCompl
 
 const styles = StyleSheet.create({
   success: { alignItems: 'center', gap: spacing.lg, marginTop: spacing.xxxl * 2 },
-  illustration: { width: 230, maxWidth: '100%', aspectRatio: ILLUSTRATION_ASPECT_RATIO },
+  // `height: 'auto'` keeps the design size (230 × 126); without it the file's own height wins.
+  illustration: {
+    width: 230,
+    maxWidth: '100%',
+    height: 'auto',
+    aspectRatio: ILLUSTRATION_ASPECT_RATIO,
+  },
 });

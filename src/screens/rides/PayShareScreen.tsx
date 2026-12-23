@@ -7,6 +7,7 @@ import {
   Button,
   ChoiceChip,
   ChoiceChipGroup,
+  ConfirmationSheet,
   Divider,
   ErrorState,
   InfoPanel,
@@ -26,6 +27,7 @@ import {
 } from '../../features/rides/settlement';
 import { openUpiApp } from '../../features/rides/upiHandoff';
 import { useMyPayment } from '../../features/rides/useSettlement';
+import { ManualUpiPayment } from './ManualUpiPayment';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { spacing } from '../../theme';
 
@@ -35,8 +37,10 @@ type Notice = { title: string; message: string };
  * Pay your share (Figma 2:62 UPI, 2:66 cash). UPI opens an external UPI app with the creator
  * as payee and the exact amount, for the payer to check and approve there. Neither opening
  * nor returning from that app changes the payment: the rider reports it, and only the
- * creator can confirm it. The creator's UPI ID is fetched only for the handoff and is never
- * shown, stored or logged here.
+ * creator can confirm it. Because some UPI apps decline payments opened by another app, the
+ * rider can also copy the creator's UPI ID and pay from inside their own app (VROAM-20). The
+ * UPI ID is fetched through start_upi_payment only when the rider opens a UPI app or taps
+ * "Show UPI ID", is kept in screen memory, and is never stored or logged.
  */
 export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayShare'>) {
   const repository = useRidesRepository();
@@ -45,7 +49,9 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
   const { state: profileState } = useOnboarding();
   const [chosen, setChosen] = useState<PaymentMethod | null>(null);
   const [handedOff, setHandedOff] = useState(false);
-  const [busy, setBusy] = useState<'upi' | 'report' | null>(null);
+  const [busy, setBusy] = useState<'upi' | 'reveal' | 'report' | null>(null);
+  const [upiId, setUpiId] = useState<string | null>(null);
+  const [confirmingReport, setConfirmingReport] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [error, setError] = useState<RideError | null>(null);
   const inFlight = useRef(false);
@@ -60,7 +66,7 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
   const name =
     profileState.status === 'ready' ? (profileState.snapshot.profile?.displayName ?? null) : null;
 
-  const run = async (kind: 'upi' | 'report', action: () => Promise<void>) => {
+  const run = async (kind: 'upi' | 'reveal' | 'report', action: () => Promise<void>) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(kind);
@@ -71,16 +77,32 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
     setBusy(null);
   };
 
+  /**
+   * Asks the database for the UPI handoff (payee, amount). Like opening a UPI app, this marks
+   * the payment pending ("Not paid") at most; it never reports or confirms it.
+   */
+  const startUpi = async () => {
+    const handoff = await repository.startUpiPayment(rideId);
+    if (!handoff.ok) {
+      setError(handoff.error);
+      if (handoff.error.kind === 'upiUnavailable') setChosen('cash');
+      reload();
+      return null;
+    }
+    setUpiId(handoff.data.payeeUpiId);
+    return handoff.data;
+  };
+
+  const revealUpiId = () =>
+    run('reveal', async () => {
+      await startUpi();
+    });
+
   const openUpi = () =>
     run('upi', async () => {
-      const handoff = await repository.startUpiPayment(rideId);
-      if (!handoff.ok) {
-        setError(handoff.error);
-        if (handoff.error.kind === 'upiUnavailable') setChosen('cash');
-        reload();
-        return;
-      }
-      const opened = await openUpiApp(handoff.data);
+      const handoff = await startUpi();
+      if (!handoff) return;
+      const opened = await openUpiApp(handoff);
       if (opened === 'unavailable') {
         setNotice({
           title: 'No UPI app found',
@@ -94,6 +116,7 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
   const report = () =>
     run('report', async () => {
       const result = await repository.reportPayment(rideId, method);
+      setConfirmingReport(false);
       if (!result.ok) {
         setError(result.error);
         reload();
@@ -101,6 +124,13 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
       }
       navigation.goBack();
     });
+
+  /** Every report asks first; "Not yet" sends nothing. */
+  const askToReport = () => {
+    if (inFlight.current) return;
+    setError(null);
+    setConfirmingReport(true);
+  };
 
   const selectMethod = (next: PaymentMethod) => {
     setChosen(next);
@@ -116,7 +146,7 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
         variant="success"
         loading={busy === 'report'}
         disabled={busy !== null}
-        onPress={() => void report()}
+        onPress={askToReport}
       />
     ) : (
       <View style={styles.actions}>
@@ -126,7 +156,7 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
               label="Report paid"
               loading={busy === 'report'}
               disabled={busy !== null}
-              onPress={() => void report()}
+              onPress={askToReport}
             />
             <Button
               label="Open UPI app again"
@@ -150,7 +180,7 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
               loading={busy === 'report'}
               disabled={busy !== null}
               accessibilityHint="Use this if you already paid by UPI"
-              onPress={() => void report()}
+              onPress={askToReport}
             />
           </>
         )}
@@ -168,6 +198,19 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
       }
       footer={footer}
     >
+      {payment ? (
+        <ConfirmationSheet
+          visible={confirmingReport}
+          title={`Have you paid ${formatExactRupees(payment.amountPaise)} to ${payment.creatorName}?`}
+          message="They’ll be asked to check that they received it."
+          confirmLabel="Yes, I’ve paid"
+          cancelLabel="Not yet"
+          confirmVariant="success"
+          busy={busy === 'report'}
+          onConfirm={() => void report()}
+          onCancel={() => setConfirmingReport(false)}
+        />
+      ) : null}
       {state.status === 'loading' ? (
         <SkeletonArea label="Loading your share…" testID="pay-share-loading">
           <PaymentSkeleton />
@@ -203,12 +246,24 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
               }
             />
           ) : (
-            <PayOptions
-              payment={payment}
-              method={method}
-              handedOff={handedOff}
-              onSelect={selectMethod}
-            />
+            <>
+              <PayOptions
+                payment={payment}
+                method={method}
+                handedOff={handedOff}
+                onSelect={selectMethod}
+              />
+              {method === 'upi' && payment.payeeUpiAvailable ? (
+                <ManualUpiPayment
+                  creatorName={payment.creatorName}
+                  amountPaise={payment.amountPaise}
+                  upiId={upiId}
+                  revealing={busy === 'reveal'}
+                  disabled={busy !== null}
+                  onReveal={() => void revealUpiId()}
+                />
+              ) : null}
+            </>
           )}
           {notice ? (
             <InfoPanel tone="danger" live title={notice.title} message={notice.message} />
@@ -283,7 +338,7 @@ function PayOptions({
         <InfoPanel
           testID="upi-did-you-pay"
           title="Did you finish paying?"
-          message={`VROAM can’t see your UPI app. If ${amount} went through to ${creator}, report it so they can confirm. If it didn’t, you can try again or pay in cash.`}
+          message={`VROAM can’t see your UPI app. If ${amount} went through to ${creator}, report it so they can confirm. If your UPI app declined the payment or showed a limit message, copy the UPI ID below and pay from inside the app. Or pay in cash.`}
         />
       ) : (
         <View style={styles.copy} testID="pay-upi">

@@ -10,7 +10,8 @@ import {
   within,
 } from '@testing-library/react-native';
 import * as WebBrowser from 'expo-web-browser';
-import { Animated, Linking } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
+import { AccessibilityInfo, Animated, Linking, StyleSheet } from 'react-native';
 import type { ReactElement } from 'react';
 
 import {
@@ -92,6 +93,15 @@ const session: Session = {
 
 const ok = { ok: true as const, data: null };
 
+/** A result the test hands back when it chooses, to hold an action in flight. */
+const deferredResult = <T,>() => {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+};
+
 const renderWith = async (
   auth: AuthState,
   onboarding: OnboardingState,
@@ -165,6 +175,14 @@ describe('RootNavigator', () => {
   it('shows the brand splash while the session is restored', async () => {
     await renderWith({ status: 'initializing' }, { status: 'idle' });
     expect(await screen.findByTestId('splash-screen')).toBeOnTheScreen();
+  });
+
+  it('sizes the splash illustration from the screen width, not the image file (VROAM-20)', async () => {
+    await renderWith({ status: 'initializing' }, { status: 'idle' });
+    const style = StyleSheet.flatten(screen.getByTestId('splash-illustration').props.style);
+    // Without height auto, React Native keeps the file's 1008 px height and widens the image
+    // to match the aspect ratio, so only a zoomed-in corner shows.
+    expect(style).toMatchObject({ width: '100%', height: 'auto', aspectRatio: 390 / 336 });
   });
 
   it('shows a setup error instead of crashing when Supabase is not configured', async () => {
@@ -673,6 +691,20 @@ describe('RootNavigator', () => {
 
       expect(repo.join).not.toHaveBeenCalled();
       expect(await screen.findByTestId('setup-complete-screen')).toBeOnTheScreen();
+    });
+
+    it('shows the setup-complete illustration at its design size (VROAM-20)', async () => {
+      const user = userEvent.setup();
+      await renderWith({ status: 'signedIn', session }, interrupted);
+      await user.press(await screen.findByRole('button', { name: 'Skip for now' }));
+      await user.press(await screen.findByRole('button', { name: 'Continue with selected' }));
+      const image = await screen.findByTestId('setup-complete-illustration');
+      expect(StyleSheet.flatten(image.props.style)).toMatchObject({
+        width: 230,
+        maxWidth: '100%',
+        height: 'auto',
+        aspectRatio: 230 / 126,
+      });
     });
 
     it('shows active communities with member counts and pending requests on Home', async () => {
@@ -2157,12 +2189,21 @@ describe('RootNavigator', () => {
           'upi://pay?pa=dhruv.test%40oksbi&pn=Dhruv%20Shah&am=268.05&cu=INR&tn=VROAM%20ride%20to%20NMIMS',
         );
         expect(await screen.findByTestId('upi-did-you-pay')).toBeOnTheScreen();
-        // Returning from the UPI app changes nothing by itself, and the payee ID is never shown.
+        expect(
+          screen.getByText(/If your UPI app declined the payment or showed a limit message/),
+        ).toBeOnTheScreen();
+        // Returning from the UPI app changes nothing by itself. The payee ID from that handoff
+        // is shown once, in the manual payment section, so the rider can pay it by hand.
         expect(rides.reportPayment).not.toHaveBeenCalled();
         expect(rides.confirmPayment).not.toHaveBeenCalled();
-        expect(screen.queryByText(/dhruv\.test@oksbi/)).toBeNull();
+        expect(screen.getAllByText(/dhruv\.test@oksbi/)).toHaveLength(1);
+        expect(screen.getByTestId('manual-upi-id')).toHaveTextContent('dhruv.test@oksbi');
+        expect(rides.startUpiPayment).toHaveBeenCalledTimes(1);
 
         await user.press(screen.getByRole('button', { name: 'Report paid' }));
+        expect(await screen.findByText('Have you paid ₹268.05 to Dhruv Shah?')).toBeOnTheScreen();
+        expect(rides.reportPayment).not.toHaveBeenCalled();
+        await user.press(screen.getByRole('button', { name: 'Yes, I’ve paid' }));
         expect(rides.reportPayment).toHaveBeenCalledTimes(1);
         expect(rides.reportPayment).toHaveBeenCalledWith('ride-1', 'upi');
         expect(await screen.findByText('₹268.05 reported paid')).toBeOnTheScreen();
@@ -2193,7 +2234,10 @@ describe('RootNavigator', () => {
         expect(await screen.findByTestId('upi-not-available')).toBeOnTheScreen();
         expect(screen.getByRole('radio', { name: 'UPI' })).toBeDisabled();
         expect(screen.getByText('Pay cash to Dhruv Shah')).toBeOnTheScreen();
+        expect(screen.queryByTestId('manual-upi')).toBeNull();
         await user.press(screen.getByRole('button', { name: 'Report cash payment' }));
+        expect(await screen.findByText('Have you paid ₹268.05 to Dhruv Shah?')).toBeOnTheScreen();
+        await user.press(screen.getByRole('button', { name: 'Yes, I’ve paid' }));
         expect(rides.reportPayment).toHaveBeenCalledWith('ride-1', 'cash');
         expect(rides.startUpiPayment).not.toHaveBeenCalled();
         expect(openURL).not.toHaveBeenCalled();
@@ -2220,6 +2264,151 @@ describe('RootNavigator', () => {
         expect(await screen.findByText('₹268.05 disputed')).toBeOnTheScreen();
         expect(screen.getByText(/Dhruv Shah hasn’t received your UPI payment/)).toBeOnTheScreen();
         expect(screen.getByRole('button', { name: 'View payment options' })).toBeOnTheScreen();
+      });
+
+      describe('manual UPI payment (VROAM-20)', () => {
+        const openPayShare = async (rides: jest.Mocked<RidesRepository>) => {
+          const user = await openMyPayment(rides);
+          await user.press(await screen.findByRole('button', { name: 'View payment options' }));
+          expect(await screen.findByTestId('manual-upi')).toBeOnTheScreen();
+          return user;
+        };
+        const copied = () => jest.mocked(Clipboard.setStringAsync);
+
+        beforeEach(() => {
+          copied().mockReset();
+          copied().mockResolvedValue(true);
+        });
+
+        it('shows the UPI ID only when asked, copies it and the exact amount, and reports nothing', async () => {
+          const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+          const announce = jest
+            .spyOn(AccessibilityInfo, 'announceForAccessibility')
+            .mockImplementation(() => undefined);
+          const rides = riderFake();
+          const user = await openPayShare(rides);
+
+          // Nothing about the payee is loaded when the screen opens.
+          expect(rides.startUpiPayment).not.toHaveBeenCalled();
+          expect(screen.queryByTestId('manual-upi-id')).toBeNull();
+          expect(screen.queryByText(/oksbi/)).toBeNull();
+          expect(screen.getByText('Or pay from any UPI app')).toBeOnTheScreen();
+          expect(screen.getByTestId('manual-upi-amount')).toHaveTextContent('₹268.05');
+          expect(
+            screen.getByText('4. Check that the name is Dhruv Shah and the amount is ₹268.05.'),
+          ).toBeOnTheScreen();
+
+          await user.press(screen.getByRole('button', { name: 'Copy amount' }));
+          expect(copied()).toHaveBeenLastCalledWith('268.05');
+          expect(await screen.findByTestId('manual-upi-copied')).toHaveTextContent('Copied');
+          expect(announce).toHaveBeenLastCalledWith('Amount copied');
+
+          await user.press(screen.getByRole('button', { name: 'Show UPI ID' }));
+          expect(await screen.findByTestId('manual-upi-id')).toHaveTextContent('dhruv.test@oksbi');
+          expect(rides.startUpiPayment).toHaveBeenCalledTimes(1);
+          expect(rides.startUpiPayment).toHaveBeenCalledWith('ride-1');
+          expect(openURL).not.toHaveBeenCalled();
+
+          await user.press(screen.getByRole('button', { name: 'Copy UPI ID' }));
+          expect(copied()).toHaveBeenLastCalledWith('dhruv.test@oksbi');
+          expect(announce).toHaveBeenLastCalledWith('UPI ID copied');
+          // Copying or showing the ID never reports or confirms the payment.
+          expect(rides.reportPayment).not.toHaveBeenCalled();
+          expect(rides.confirmPayment).not.toHaveBeenCalled();
+        });
+
+        it('reports a manual UPI payment without opening a UPI app, only after "Yes, I’ve paid"', async () => {
+          const openURL = jest.spyOn(Linking, 'openURL');
+          openURL.mockClear();
+          const rides = riderFake();
+          const user = await openPayShare(rides);
+
+          await user.press(screen.getByRole('button', { name: 'Report paid' }));
+          expect(await screen.findByText('Have you paid ₹268.05 to Dhruv Shah?')).toBeOnTheScreen();
+          expect(
+            screen.getByText('They’ll be asked to check that they received it.'),
+          ).toBeOnTheScreen();
+          await user.press(screen.getByRole('button', { name: 'Not yet' }));
+          await waitFor(() =>
+            expect(screen.queryByText('Have you paid ₹268.05 to Dhruv Shah?')).toBeNull(),
+          );
+          expect(rides.reportPayment).not.toHaveBeenCalled();
+
+          await user.press(screen.getByRole('button', { name: 'Report paid' }));
+          await user.press(await screen.findByRole('button', { name: 'Yes, I’ve paid' }));
+          expect(rides.reportPayment).toHaveBeenCalledTimes(1);
+          expect(rides.reportPayment).toHaveBeenCalledWith('ride-1', 'upi');
+          expect(rides.startUpiPayment).not.toHaveBeenCalled();
+          expect(openURL).not.toHaveBeenCalled();
+          expect(await screen.findByText('₹268.05 reported paid')).toBeOnTheScreen();
+        });
+
+        it('sends one report when "Yes, I’ve paid" is tapped twice', async () => {
+          const sent = deferredResult<Awaited<ReturnType<RidesRepository['reportPayment']>>>();
+          const rides = riderFake(undefined, {
+            reportPayment: jest.fn().mockImplementation(() => sent.promise),
+          });
+          const user = await openPayShare(rides);
+          await user.press(screen.getByRole('button', { name: 'Report paid' }));
+          const yes = await screen.findByRole('button', { name: 'Yes, I’ve paid' });
+          await user.press(yes);
+          await user.press(yes);
+          await act(async () => sent.resolve({ ok: true, data: 'payer_reported' }));
+          // Back on the payment screen once the single report is sent.
+          expect(await screen.findByTestId('ride-payment-screen')).toBeOnTheScreen();
+          expect(rides.reportPayment).toHaveBeenCalledTimes(1);
+        });
+
+        it('keeps the payment unchanged and explains when the report can’t be sent', async () => {
+          const rides = riderFake(undefined, {
+            reportPayment: jest.fn().mockResolvedValue({
+              ok: false,
+              error: { kind: 'offline', message: 'You seem to be offline.' },
+            }),
+          });
+          const user = await openPayShare(rides);
+          await user.press(screen.getByRole('button', { name: 'Report paid' }));
+          await user.press(await screen.findByRole('button', { name: 'Yes, I’ve paid' }));
+          expect(await screen.findByText('Payment not updated')).toBeOnTheScreen();
+          expect(screen.getByText('You seem to be offline.')).toBeOnTheScreen();
+          expect(screen.queryByText('Have you paid ₹268.05 to Dhruv Shah?')).toBeNull();
+          expect(screen.getByTestId('pay-share-screen')).toBeOnTheScreen();
+        });
+
+        it('falls back to cash, without showing an ID, when the creator’s UPI ID is gone', async () => {
+          const rides = riderFake(undefined, {
+            startUpiPayment: jest.fn().mockResolvedValue({
+              ok: false,
+              error: { kind: 'upiUnavailable', message: 'The creator has no usable UPI ID.' },
+            }),
+          });
+          const user = await openPayShare(rides);
+          await user.press(screen.getByRole('button', { name: 'Show UPI ID' }));
+          expect(await screen.findByText('UPI isn’t available')).toBeOnTheScreen();
+          expect(screen.getByText('Pay cash to Dhruv Shah')).toBeOnTheScreen();
+          expect(screen.queryByTestId('manual-upi')).toBeNull();
+          expect(rides.reportPayment).not.toHaveBeenCalled();
+        });
+
+        it('says when copying fails', async () => {
+          copied().mockResolvedValue(false);
+          const user = await openPayShare(riderFake());
+          await user.press(screen.getByRole('button', { name: 'Copy amount' }));
+          expect(await screen.findByTestId('manual-upi-copied')).toHaveTextContent(
+            'Couldn’t copy. Try again.',
+          );
+        });
+
+        it('lets a rider report again after the creator marked it not received', async () => {
+          const rides = riderFake(
+            myPayment({ paymentId: 'payment-1', status: 'disputed', method: 'upi' }),
+          );
+          const user = await openPayShare(rides);
+          await user.press(screen.getByRole('button', { name: 'Report paid' }));
+          await user.press(await screen.findByRole('button', { name: 'Yes, I’ve paid' }));
+          expect(rides.reportPayment).toHaveBeenCalledWith('ride-1', 'upi');
+          expect(await screen.findByText('₹268.05 reported paid')).toBeOnTheScreen();
+        });
       });
 
       describe('creator', () => {
@@ -2312,6 +2501,20 @@ describe('RootNavigator', () => {
           expect(await screen.findByText('₹268.05 reported paid')).toBeOnTheScreen();
           expect(screen.getByText(/VROAM doesn’t verify transfers/)).toBeOnTheScreen();
           await user.press(screen.getByRole('button', { name: 'Confirm payment' }));
+          expect(
+            await screen.findByText('Did you receive ₹268.05 from Akanksha Iyer?'),
+          ).toBeOnTheScreen();
+          expect(
+            screen.getByText(/Check your bank or UPI app for the money, not a screenshot/),
+          ).toBeOnTheScreen();
+          expect(rides.confirmPayment).not.toHaveBeenCalled();
+          await user.press(screen.getByRole('button', { name: 'Not yet' }));
+          await waitFor(() =>
+            expect(screen.queryByText('Did you receive ₹268.05 from Akanksha Iyer?')).toBeNull(),
+          );
+          expect(rides.confirmPayment).not.toHaveBeenCalled();
+          await user.press(screen.getByRole('button', { name: 'Confirm payment' }));
+          await user.press(await screen.findByRole('button', { name: 'Yes, I received it' }));
           expect(rides.confirmPayment).toHaveBeenCalledTimes(1);
           expect(rides.confirmPayment).toHaveBeenCalledWith('payment-1');
 
