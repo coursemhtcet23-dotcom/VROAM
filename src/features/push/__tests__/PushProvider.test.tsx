@@ -26,6 +26,7 @@ jest.mock('expo-secure-store', () => ({
 const mocked = jest.mocked(device);
 const store = jest.mocked(SecureStore);
 const TOKEN = 'ExponentPushToken[phone-1]';
+const DEVICE_TOKEN = 'fcm-phone-1';
 const NOTIFICATION = '10000000-0000-4000-8000-000000000001';
 const RIDE = '20000000-0000-4000-8000-000000000001';
 
@@ -34,7 +35,7 @@ const session = { user: { id: 'user-a' } } as unknown as Session;
 type Captured = {
   tap?: (data: unknown) => void;
   received?: () => void;
-  tokenChange?: () => void;
+  tokenChange?: (deviceToken: string) => void;
   beforeSignOut?: BeforeSignOutTask;
 };
 
@@ -43,6 +44,7 @@ function setUpDevice(options: { permission?: device.PushPermission; launchTap?: 
   mocked.isPushSupported.mockReturnValue(true);
   mocked.getPushPermission.mockResolvedValue(options.permission ?? 'granted');
   mocked.requestPushPermission.mockResolvedValue('granted');
+  mocked.getDevicePushToken.mockResolvedValue(DEVICE_TOKEN);
   mocked.getExpoPushToken.mockResolvedValue(TOKEN);
   mocked.takeLaunchTap.mockResolvedValue(options.launchTap ?? null);
   mocked.onPushTapped.mockImplementation((listener) => {
@@ -151,7 +153,23 @@ describe('PushProvider', () => {
     await renderPush(captured, repository);
     expect(await screen.findByText('true')).toBeOnTheScreen();
     expect(repository.register).toHaveBeenCalledWith(TOKEN);
+    expect(mocked.getExpoPushToken).toHaveBeenCalledWith(DEVICE_TOKEN);
     expect(mocked.showNothingWhileOpen).toHaveBeenCalled();
+  });
+
+  it('ignores the token report Android sends after every fetch, so it registers once', async () => {
+    const captured = setUpDevice();
+    // Like a real phone: fetching the FCM token also reports it as a token change.
+    mocked.getDevicePushToken.mockImplementation(async () => {
+      setTimeout(() => captured.tokenChange?.(DEVICE_TOKEN), 0);
+      return DEVICE_TOKEN;
+    });
+    const repository = fakeRepository();
+    await renderPush(captured, repository);
+    expect(await screen.findByTestId('enabled')).toHaveTextContent('true');
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(mocked.getDevicePushToken).toHaveBeenCalledTimes(1);
+    expect(repository.register).toHaveBeenCalledTimes(1);
   });
 
   it('does not ask or register before the user chooses to (no prompt on launch)', async () => {
@@ -226,7 +244,7 @@ describe('PushProvider', () => {
 
   it('explains when push is unavailable (no FCM) and never shows success', async () => {
     const captured = setUpDevice();
-    mocked.getExpoPushToken.mockRejectedValue(new Error('no FCM'));
+    mocked.getDevicePushToken.mockRejectedValue(new Error('no FCM'));
     const repository = fakeRepository();
     await renderPush(captured, repository);
     expect(await screen.findByText(PUSH_UNAVAILABLE_MESSAGE)).toBeOnTheScreen();
@@ -239,8 +257,10 @@ describe('PushProvider', () => {
     const repository = fakeRepository();
     await renderPush(captured, repository);
     await screen.findByText('true');
+    mocked.getDevicePushToken.mockResolvedValue('fcm-phone-1-new');
     mocked.getExpoPushToken.mockResolvedValue('ExponentPushToken[phone-1-new]');
-    await act(async () => captured.tokenChange?.());
+    await act(async () => captured.tokenChange?.('fcm-phone-1-new'));
+    expect(mocked.getExpoPushToken).toHaveBeenLastCalledWith('fcm-phone-1-new');
     expect(repository.register).toHaveBeenLastCalledWith('ExponentPushToken[phone-1-new]');
   });
 

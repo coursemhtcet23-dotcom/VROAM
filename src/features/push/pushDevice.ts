@@ -50,11 +50,24 @@ const projectId = (): string | undefined => {
   return undefined;
 };
 
-/** The Expo push token for this install. Throws without FCM set up (e.g. Expo Go). */
-export async function getExpoPushToken(): Promise<string> {
+/**
+ * This install's FCM token. Throws without FCM set up (e.g. Expo Go). Android also reports
+ * the token through onPushTokenChange after every fetch, even when it hasn't changed.
+ */
+export async function getDevicePushToken(): Promise<string> {
   await ensureRideUpdatesChannel();
+  const token = await Notifications.getDevicePushTokenAsync();
+  if (typeof token.data !== 'string') throw new Error('Unexpected push token');
+  return token.data;
+}
+
+/** The Expo push token for an FCM token, without fetching the FCM token again. */
+export async function getExpoPushToken(devicePushToken: string): Promise<string> {
   const id = projectId();
-  const token = await Notifications.getExpoPushTokenAsync(id ? { projectId: id } : undefined);
+  const token = await Notifications.getExpoPushTokenAsync({
+    ...(id ? { projectId: id } : {}),
+    devicePushToken: { type: 'android', data: devicePushToken },
+  });
   return token.data;
 }
 
@@ -72,9 +85,11 @@ export function showNothingWhileOpen(): void {
 
 export type Unsubscribe = () => void;
 
-/** Called when FCM rotates this install's token. */
-export function onPushTokenChange(listener: () => void): Unsubscribe {
-  const subscription = Notifications.addPushTokenListener(() => listener());
+/** Called with the FCM token when FCM rotates it, and also after every getDevicePushToken. */
+export function onPushTokenChange(listener: (devicePushToken: string) => void): Unsubscribe {
+  const subscription = Notifications.addPushTokenListener((token) => {
+    if (typeof token.data === 'string') listener(token.data);
+  });
   return () => subscription.remove();
 }
 
