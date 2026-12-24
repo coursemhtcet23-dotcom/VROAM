@@ -98,7 +98,8 @@ describe('the sheet', () => {
       'accessibilityLabel',
       expect.stringContaining('start the ride here as usual'),
     );
-    expect(screen.getByText(/Opening Uber shares these places with\s+Uber/)).toBeOnTheScreen();
+    // Once for the link with stops and once for the one pickup, one drop-off link.
+    expect(screen.getAllByText(/Opening Uber shares these places with\s+Uber/)).toHaveLength(2);
     expect(
       screen.getByText(
         /Check the pin there before\s+booking. Use copied locations only to book this ride./,
@@ -153,6 +154,238 @@ describe('the sheet', () => {
     expect(await screen.findByTestId('book-cab-rider-seat-alice')).toBeOnTheScreen();
     expect(screen.queryByTestId('book-cab-rider-seat-amy')).toBeNull();
     expect(screen.queryByText('Amy Das')).toBeNull();
+  });
+});
+
+describe('Open in Uber with stops (decision log #27)', () => {
+  type Stop = { latitude: number; longitude: number; addressLine1: string };
+  /** The pickup and stops sent to Uber, in order. */
+  const sent = (open: jest.SpyInstance) => {
+    const link = String(open.mock.lastCall?.[0]);
+    expect(link.startsWith('uber://?action=setPickup&pickup=')).toBe(true);
+    return link
+      .slice('uber://?'.length)
+      .split('&')
+      .map((pair) => pair.split('=').map(decodeURIComponent) as [string, string])
+      .filter(([key]) => key !== 'action')
+      .map(([key, value]) => [key, JSON.parse(value) as Stop] as const);
+  };
+  const order = () =>
+    within(screen.getByTestId('book-cab-stops'))
+      .queryAllByRole('button', { name: /^Remove / })
+      .map((b) => String(b.props.accessibilityLabel).replace(/^Remove | from the link$/g, ''));
+  const threeRiders = () =>
+    cabLocations({
+      riders: [
+        {
+          entryId: 'seat-alice',
+          name: 'Alice Iyer',
+          pickup: { name: 'Kandivali', point: { lat: 19.2041, lng: 72.8514 } },
+          dropoff: { name: 'Dadar', point: { lat: 19.0176, lng: 72.8562 } },
+        },
+        {
+          entryId: 'seat-bob',
+          name: 'Bob Rao',
+          pickup: { name: 'Malad', point: { lat: 19.1868, lng: 72.8486 } },
+          dropoff: { name: 'Bandra West', point: { lat: 19.0544, lng: 72.8406 } },
+        },
+        {
+          entryId: 'seat-cara',
+          name: 'Cara Shah',
+          pickup: { name: 'Goregaon', point: { lat: 19.1702, lng: 72.8491 } },
+          dropoff: { name: 'Matunga East', point: { lat: 19.018139, lng: 72.844519 } },
+        },
+      ],
+    });
+
+  it('starts in joining order and sends every pinned place, the ride’s end last', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const { user } = await openSheet(ready(threeRiders()));
+    await screen.findByTestId('book-cab-stops');
+    expect(order()).toEqual([
+      'Ride start',
+      'Alice Iyer’s pickup',
+      'Bob Rao’s pickup',
+      'Cara Shah’s pickup',
+      'Alice Iyer’s drop-off',
+      'Bob Rao’s drop-off',
+      'Cara Shah’s drop-off',
+      'Ride end',
+    ]);
+    expect(screen.getByTestId('book-cab-stop-ride:start')).toHaveTextContent(/^Pickup/);
+    expect(screen.getByTestId('book-cab-stop-seat-alice:pickup')).toHaveTextContent(/^Stop 1/);
+    expect(screen.getByTestId('book-cab-stop-ride:end')).toHaveTextContent(/^Final drop-off/);
+    await user.press(screen.getByRole('button', { name: 'Open in Uber with stops' }));
+    const places = sent(open);
+    expect(places.map(([key]) => key)).toEqual([
+      'pickup',
+      'drop[0]',
+      'drop[1]',
+      'drop[2]',
+      'drop[3]',
+      'drop[4]',
+      'drop[5]',
+      'drop[6]',
+    ]);
+    expect(places[0]?.[1]).toEqual({
+      latitude: 19.2289,
+      longitude: 72.857208,
+      addressLine1: 'Borivali East',
+    });
+    expect(places[1]?.[1]).toEqual({
+      latitude: 19.2041,
+      longitude: 72.8514,
+      addressLine1: 'Kandivali',
+    });
+    expect(places[4]?.[1]).toEqual({
+      latitude: 19.0176,
+      longitude: 72.8562,
+      addressLine1: 'Dadar',
+    });
+    expect(places[7]?.[1]).toEqual({
+      latitude: 19.022978,
+      longitude: 72.856978,
+      addressLine1: 'VJTI Campus',
+    });
+    expect(String(open.mock.lastCall?.[0])).not.toMatch(/Alice|Bob|Cara|ride-1|seat-/);
+  });
+
+  it('lets the creator move places up and down and sends them in that order', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    const { user } = await openSheet(ready());
+    await screen.findByTestId('book-cab-stops');
+    expect(order()).toEqual([
+      'Ride start',
+      'Alice Iyer’s pickup',
+      'Alice Iyer’s drop-off',
+      'Ride end',
+    ]);
+    expect(screen.getByRole('button', { name: 'Move Ride start up' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Move Ride end down' })).toBeDisabled();
+    await user.press(screen.getByRole('button', { name: 'Move Alice Iyer’s pickup up' }));
+    expect(announce).toHaveBeenCalledWith('Alice Iyer’s pickup is now pickup');
+    await user.press(screen.getByRole('button', { name: 'Move Ride end up' }));
+    expect(order()).toEqual([
+      'Alice Iyer’s pickup',
+      'Ride start',
+      'Ride end',
+      'Alice Iyer’s drop-off',
+    ]);
+    await user.press(screen.getByRole('button', { name: 'Open in Uber with stops' }));
+    expect(sent(open).map(([, place]) => place.addressLine1)).toEqual([
+      'Kandivali',
+      'Borivali East',
+      'VJTI Campus',
+      'Dadar',
+    ]);
+  });
+
+  it('lets the creator remove a place and add it back as a stop, keeping the final drop-off', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const { user } = await openSheet(ready());
+    await screen.findByTestId('book-cab-stops');
+    await user.press(
+      screen.getByRole('button', { name: 'Remove Alice Iyer’s pickup from the link' }),
+    );
+    expect(order()).toEqual(['Ride start', 'Alice Iyer’s drop-off', 'Ride end']);
+    expect(screen.getByTestId('book-cab-stops-removed')).toHaveTextContent(
+      /Alice Iyer’s pickup: Kandivali/,
+    );
+    await user.press(screen.getByRole('button', { name: 'Open in Uber with stops' }));
+    expect(sent(open).map(([, place]) => place.addressLine1)).toEqual([
+      'Borivali East',
+      'Dadar',
+      'VJTI Campus',
+    ]);
+    await user.press(screen.getByTestId('book-cab-add-back-seat-alice:pickup'));
+    expect(order()).toEqual([
+      'Ride start',
+      'Alice Iyer’s drop-off',
+      'Alice Iyer’s pickup',
+      'Ride end',
+    ]);
+    expect(screen.queryByTestId('book-cab-stops-removed')).toBeNull();
+  });
+
+  it('needs at least two places', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    open.mockClear();
+    const { user } = await openSheet(ready(cabLocations({ riders: [] })));
+    await screen.findByTestId('book-cab-stops');
+    await user.press(screen.getByRole('button', { name: 'Remove Ride end from the link' }));
+    expect(screen.getByTestId('book-cab-stops-too-few')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Open in Uber with stops' })).toBeDisabled();
+    await user.press(screen.getByRole('button', { name: 'Open in Uber with stops' }));
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('leaves places without an exact pin out and asks the creator to add them by hand', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const { user } = await openSheet(ready());
+    expect(await screen.findByTestId('book-cab-stops-unpinned')).toHaveTextContent(
+      /No exact pin, so not in the link: Amy Das’s pickup \(Malad\), Amy Das’s drop-off \(Matunga\)\. Add them in Uber with Add stop/,
+    );
+    await user.press(screen.getByRole('button', { name: 'Open in Uber with stops' }));
+    const link = decodeURIComponent(String(open.mock.lastCall?.[0]));
+    expect(link).not.toMatch(/Malad|Matunga|Amy/);
+  });
+
+  it('asks the creator to check every stop in Uber', async () => {
+    await openSheet(ready());
+    expect(await screen.findByTestId('book-cab-stops-check')).toHaveProp(
+      'accessibilityLabel',
+      expect.stringContaining('Uber may limit the number of stops or charge for waiting at them'),
+    );
+  });
+
+  it('points out a place at almost the same spot as the one before', async () => {
+    await openSheet(
+      ready(
+        cabLocations({
+          riders: [
+            {
+              entryId: 'seat-alice',
+              name: 'Alice Iyer',
+              pickup: { name: 'Borivali station', point: { lat: 19.229, lng: 72.857208 } },
+              dropoff: { name: 'Dadar', point: { lat: 19.0176, lng: 72.8562 } },
+            },
+          ],
+        }),
+      ),
+    );
+    expect(await screen.findByTestId('book-cab-stop-seat-alice:pickup')).toHaveTextContent(
+      /Almost the same spot as the place before/,
+    );
+    expect(screen.getByTestId('book-cab-stop-seat-alice:dropoff')).not.toHaveTextContent(
+      /Almost the same spot/,
+    );
+  });
+
+  it('explains when Uber doesn’t open, and stays in VROAM', async () => {
+    jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('No app'));
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    const { user } = await openSheet(ready());
+    await user.press(await screen.findByRole('button', { name: 'Open in Uber with stops' }));
+    expect(await screen.findByTestId('book-cab-stops-failed')).toBeOnTheScreen();
+    expect(announce).toHaveBeenCalledWith('Couldn’t open Uber');
+  });
+
+  it('starts again from joining order each time the sheet opens', async () => {
+    const { user } = await openSheet(ready());
+    await screen.findByTestId('book-cab-stops');
+    await user.press(
+      screen.getByRole('button', { name: 'Remove Alice Iyer’s pickup from the link' }),
+    );
+    await user.press(screen.getByLabelText('Close', { includeHiddenElements: true }));
+    await user.press(screen.getByRole('button', { name: 'Book a cab' }));
+    await screen.findByTestId('book-cab-stops');
+    expect(order()).toEqual([
+      'Ride start',
+      'Alice Iyer’s pickup',
+      'Alice Iyer’s drop-off',
+      'Ride end',
+    ]);
   });
 });
 
