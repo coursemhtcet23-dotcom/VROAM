@@ -1,0 +1,81 @@
+# Starts an Android build on EAS (Expo's build servers) from GitHub, instead of
+# running `eas build` in a terminal. Run it from Actions → EAS build → Run workflow.
+# The build itself runs on EAS; this job only starts it and links to it.
+#
+# Needs the repository secret EXPO_TOKEN (an Expo access token). App settings
+# (Supabase URL and publishable key, Firebase file) come from the EAS
+# environment variables of the chosen profile, as for terminal builds.
+# Production builds run in the `eas-production` GitHub environment; add a
+# required reviewer there so they wait for approval.
+name: EAS build
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Build profile (from eas.json)
+        type: choice
+        options:
+          - preview
+          - production
+        default: preview
+      branch:
+        description: Branch to build (production builds must use main)
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eas-build-${{ inputs.profile }}-${{ inputs.branch }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Start ${{ inputs.profile }} build of ${{ inputs.branch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ inputs.profile == 'production' && 'eas-production' || 'eas-preview' }}
+    env:
+      PROFILE: ${{ inputs.profile }}
+      BRANCH: ${{ inputs.branch }}
+    steps:
+      - name: Check inputs
+        run: |
+          if ! printf '%s' "$BRANCH" | grep -Eq '^[A-Za-z0-9._/-]+$'; then
+            echo "::error::The branch name has characters that aren't allowed."
+            exit 1
+          fi
+          if [ "$PROFILE" = production ] && [ "$BRANCH" != main ]; then
+            echo "::error::Production builds must be built from main."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: 28.5.0
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Start the build on EAS
+        run: eas build --platform android --profile "$PROFILE" --non-interactive --no-wait
+
+      - name: Summary
+        run: |
+          {
+            echo "### EAS $PROFILE build started"
+            echo "Branch: \`$BRANCH\`. Follow the build and download the app on expo.dev → Projects → VROAM → Builds."
+          } >> "$GITHUB_STEP_SUMMARY"
