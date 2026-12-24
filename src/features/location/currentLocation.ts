@@ -3,7 +3,13 @@ import * as Location from 'expo-location';
 import { roundPoint, type GeoPoint } from './places';
 
 export type CurrentLocationResult =
-  { ok: true; point: GeoPoint } | { ok: false; reason: 'denied' | 'servicesOff' | 'unavailable' };
+  | {
+      ok: true;
+      point: GeoPoint;
+      /** The phone's estimate of how far off the fix may be, in metres; null when unknown. */
+      accuracyMetres: number | null;
+    }
+  | { ok: false; reason: 'denied' | 'servicesOff' | 'unavailable' };
 
 /**
  * One foreground position fix, asked only when the user taps "Use my current location".
@@ -20,9 +26,14 @@ export async function getCurrentLocation(): Promise<CurrentLocationResult> {
     const position = await Location.getCurrentPositionAsync({
       accuracy: Location.Accuracy.Balanced,
     });
+    const accuracy = position.coords.accuracy;
     return {
       ok: true,
       point: roundPoint({ lat: position.coords.latitude, lng: position.coords.longitude }),
+      accuracyMetres:
+        typeof accuracy === 'number' && Number.isFinite(accuracy) && accuracy >= 0
+          ? Math.round(accuracy)
+          : null,
     };
   } catch {
     return { ok: false, reason: 'unavailable' };

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
-import { applyChangesets, asCaller, createDatabase, loadChangesets, SUPABASE_AUTH_SIGN_IN_TABLES } from './harness.mjs';
+import { applyChangesets, asCaller, createDatabase, loadChangesets, SUPABASE_AUTH_SIGN_IN_TABLES, TEST_PINS } from './harness.mjs';
 
 export const changesets = loadChangesets();
 export const vroam21 = changesets.filter((cs) => cs.file.endsWith('018-ride-chat.sql'));
@@ -100,10 +100,7 @@ export function helpers(db) {
         ride,
         'Kandivali',
         'Dadar',
-        null,
-        null,
-        null,
-        null,
+        ...TEST_PINS,
         false,
       ])
     ).rows[0].request_id;

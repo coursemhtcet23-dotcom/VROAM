@@ -90,7 +90,7 @@ The design uses a three-step creation flow:
 
 The design includes **Everyone / Women Only** as a gender preference. Confirm whether this is in the MVP. If retained, specify eligibility, account/profile requirements, privacy-safe enforcement, and what happens when a participant's eligibility cannot be established. Do not rely on an unverified client-side toggle.
 
-From and To can be typed, or pinned with **Choose on map** (VROAM-17): a full-screen picker with popular places first, address search, a map with a fixed centre pin, "Use my current location" (permission asked only on tap) and an editable name. Typing a different name drops the pin. The review step shows a small map of the pins; the ride list shows names only. See [MAP_LOCATIONS.md](MAP_LOCATIONS.md).
+From and To must each be chosen on the map (VROAM-17; required since VROAM-23). Tapping a field opens a full-screen picker with popular places first, address search, a map with a fixed centre pin, "Use my current location" (permission asked only on tap) and an editable name. Typing only searches; the place is saved only on **Use this place**, after a popular place, search result, current location or map move put the pin there. The field then shows the name, "Exact location set" and **Change**. Continue is blocked until both places are set, with a message naming the missing one; the rest of the form is kept. If the two places are almost the same spot (within 50 m), the user is asked to check them but can continue. The meeting point stays optional text. The review step shows a small map of the pins; the ride list shows names only. See [MAP_LOCATIONS.md](MAP_LOCATIONS.md).
 
 Seats are the **total people including the creator**, capped at four. Keep copy clear between total capacity, occupied seats, and remaining seats. A request reserves no seat until the creator accepts it.
 
@@ -122,7 +122,7 @@ The designs cover a race outcome where a ride fills before the request is submit
 | Joiner · Ride full | [Open ride-full state](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-49) |
 | Joiner · Request withdrawn | [Open withdrawn state](https://www.figma.com/design/OHLEqr1McsbTUaWoXcofv3/SaathRide-%C2%B7-MVP?node-id=14-73) |
 
-The requester's pickup and drop-off can also be pinned on the map (VROAM-17). Exact pins are visible only to the requester and the creator; a ride's own pins only to the creator and accepted riders, who see them on a small map in ride details.
+The requester must choose their own pickup and drop-off on the map (VROAM-17; required since VROAM-23), the same way. The fields start empty: the ride's route is shown only as a hint ("This ride goes from X to Y…"), and a pending requester never gets the ride's exact pins. **Request to join** is blocked until both are set. Exact pins are visible only to the requester and the creator; a ride's own pins only to the creator and accepted riders, who see them on a small map in ride details.
 
 A withdrawn request can be submitted again if there is still room, as stated in the current design. The data model should retain request history while preventing duplicate pending requests.
 

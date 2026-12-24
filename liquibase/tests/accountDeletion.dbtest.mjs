@@ -16,6 +16,7 @@ import {
   rollbackChangesets,
   sqlStateOf,
   SUPABASE_AUTH_SIGN_IN_TABLES,
+  TEST_PINS,
 } from './harness.mjs';
 
 const changesets = loadChangesets();
@@ -97,7 +98,7 @@ function helpers(getDb) {
   const owner = async (sql, params) => (await getDb().query(sql, params)).rows;
 
   const createRide = (creator) =>
-    scalar(creator, 'SELECT public.create_ride($1, $2, $3, $4, 4, $5, $6, NULL, NULL, $7)', [
+    scalar(creator, 'SELECT public.create_ride_with_locations($1, $2, $3, $4, 4, $5, $6, NULL, NULL, $7, $8, $9, $10, $11)', [
       randomUUID(),
       'Borivali West',
       'NMIMS',
@@ -105,14 +106,16 @@ function helpers(getDb) {
       'cab',
       'equal',
       [ids.open],
+      ...TEST_PINS,
     ]);
   const requestSeat = async (rider, ride) =>
     (
-      await call(rider, 'SELECT * FROM public.request_to_join($1, $2, $3, $4)', [
+      await call(rider, 'SELECT * FROM public.request_to_join_with_locations($1, $2, $3, $4, $5, $6, $7, $8)', [
         randomUUID(),
         ride,
         'Kandivali',
         'NMIMS',
+        ...TEST_PINS,
       ])
     ).rows[0].request_id;
   const accept = async (creator, ride, rider) => {

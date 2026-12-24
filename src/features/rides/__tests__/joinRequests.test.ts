@@ -1,15 +1,20 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import {
+  DROPOFF_PIN_MISSING,
   parseJoinOutcome,
   parseMyJoinRequest,
   parseRideRequest,
+  PICKUP_PIN_MISSING,
   REQUEST_LABEL_MAX,
-  validateJoinLabels,
+  validateJoinPlaces,
 } from '../joinRequests';
 import { createRidesRepository, toRideError } from '../ridesRepository';
 
 const clientWith = (rpc: jest.Mock) => ({ rpc }) as unknown as SupabaseClient;
+// Made-up points.
+const PICKUP = { lat: 19.2041, lng: 72.8514 };
+const DROPOFF = { lat: 19.0176, lng: 72.8562 };
 
 const row = {
   id: 'q1',
@@ -20,13 +25,30 @@ const row = {
   responded_at: null,
 };
 
-describe('validateJoinLabels', () => {
+describe('validateJoinPlaces', () => {
+  const check = (
+    from: string,
+    to: string,
+    p: typeof PICKUP | null = PICKUP,
+    d: typeof DROPOFF | null = DROPOFF,
+  ) => validateJoinPlaces(from, to, p, d);
   it('requires a pickup and a different drop-off within the length limit', () => {
-    expect(validateJoinLabels('Kandivali West', 'NMIMS')).toEqual({});
-    expect(validateJoinLabels('  ', 'NMIMS').origin).toBe('Enter your pickup area.');
-    expect(validateJoinLabels('Kandivali', ' ').destination).toBe('Enter where you’re going.');
-    expect(validateJoinLabels('NMIMS', ' nmims ').destination).toMatch(/different/);
-    expect(validateJoinLabels('x'.repeat(REQUEST_LABEL_MAX + 1), 'NMIMS').origin).toMatch(/120/);
+    expect(check('Kandivali West', 'NMIMS')).toEqual({});
+    expect(check('  ', 'NMIMS').origin).toBe(PICKUP_PIN_MISSING);
+    expect(check('Kandivali', ' ').destination).toBe(DROPOFF_PIN_MISSING);
+    expect(check('NMIMS', ' nmims ').destination).toMatch(/different/);
+    expect(check('x'.repeat(REQUEST_LABEL_MAX + 1), 'NMIMS').origin).toMatch(/120/);
+  });
+
+  it('needs both places confirmed on the map: a typed name alone is not enough', () => {
+    expect(check('Kandivali West', 'NMIMS', null, DROPOFF)).toEqual({ origin: PICKUP_PIN_MISSING });
+    expect(check('Kandivali West', 'NMIMS', PICKUP, null)).toEqual({
+      destination: DROPOFF_PIN_MISSING,
+    });
+    expect(check('Kandivali West', 'NMIMS', null, null)).toEqual({
+      origin: PICKUP_PIN_MISSING,
+      destination: DROPOFF_PIN_MISSING,
+    });
   });
 });
 
@@ -79,7 +101,7 @@ describe('join request errors', () => {
 });
 
 describe('join request repository', () => {
-  it('sends the request key and the requester’s labels, never a user id', async () => {
+  it('sends the request key, the requester’s labels and both pins, never a user id', async () => {
     const rpc = jest
       .fn()
       .mockResolvedValue({ data: [{ request_id: 'q1', status: 'pending' }], error: null });
@@ -88,13 +110,21 @@ describe('join request repository', () => {
       rideId: 'r1',
       origin: 'Kandivali West',
       destination: 'NMIMS',
+      originPoint: PICKUP,
+      destinationPoint: DROPOFF,
     });
     expect(result).toEqual({ ok: true, data: { requestId: 'q1', status: 'pending' } });
-    expect(rpc).toHaveBeenCalledWith('request_to_join', {
+    expect(rpc).toHaveBeenCalledWith('request_to_join_with_cab_notice', {
       p_client_request_id: 'key-1',
       p_ride_id: 'r1',
       p_origin: 'Kandivali West',
       p_destination: 'NMIMS',
+      p_origin_lat: PICKUP.lat,
+      p_origin_lng: PICKUP.lng,
+      p_destination_lat: DROPOFF.lat,
+      p_destination_lng: DROPOFF.lng,
+      p_share_notice_shown: false,
+      p_cab_notice_shown: false,
     });
   });
 
@@ -105,6 +135,8 @@ describe('join request repository', () => {
       rideId: 'r1',
       origin: 'A',
       destination: 'B',
+      originPoint: PICKUP,
+      destinationPoint: DROPOFF,
     });
     expect(result).toMatchObject({ ok: false, error: { kind: 'full' } });
   });

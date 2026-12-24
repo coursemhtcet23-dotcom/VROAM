@@ -84,6 +84,19 @@ CREATE TABLE auth.identities (
 );
 `;
 
+/**
+ * Pins for rides and seat requests made by tests that are not about locations. Since
+ * changelog 020 every new ride and request needs both places pinned. The same public points
+ * as the map tests (changelog 016).
+ */
+export const TEST_START = [19.2289, 72.857208];
+export const TEST_END = [19.022978, 72.856978];
+/** [start lat, start lng, end lat, end lng], in the order the *_with_locations functions take them. */
+export const TEST_PINS = [...TEST_START, ...TEST_END];
+/** SQL literals for direct inserts: origin_lat, origin_lng, destination_lat, destination_lng. */
+export const TEST_PIN_COLUMNS = 'origin_lat, origin_lng, destination_lat, destination_lng';
+export const TEST_PIN_VALUES = TEST_PINS.join(', ');
+
 /** Changesets in master-changelog order: { id, file, sql, rollback }. */
 export function loadChangesets() {
   const master = readFileSync(join(liquibaseDir, 'db.changelog-master.yaml'), 'utf8');
@@ -146,6 +159,34 @@ export function asCaller(db, userId, fn) {
     await tx.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)]);
     await tx.exec(`SET LOCAL ROLE ${userId ? 'authenticated' : 'anon'}`);
     return fn(tx);
+  });
+}
+
+/**
+ * Like asCaller, but saves rows as they could be saved before changelog 020: the
+ * "both places pinned" insert checks are switched off for this transaction only (ALTER TABLE
+ * is transactional), so tests can make text-only rides and requests like the ones already in
+ * the database. Every other trigger and rule still runs.
+ */
+export function asCallerBeforePins(db, userId, fn) {
+  return db.transaction(async (tx) => {
+    await tx.exec(`
+      ALTER TABLE public.rides DISABLE TRIGGER rides_require_place_pins;
+      ALTER TABLE public.ride_requests DISABLE TRIGGER ride_requests_require_place_pins;
+    `);
+    await tx.query(`SELECT set_config('request.jwt.claims', $1, true)`, [
+      JSON.stringify({ sub: userId, role: 'authenticated' }),
+    ]);
+    await tx.exec('SET LOCAL ROLE authenticated');
+    const result = await fn(tx);
+    // Run the deferred checks (such as the ride audience) now, so the table can be altered back.
+    await tx.exec(`
+      SET CONSTRAINTS ALL IMMEDIATE;
+      RESET ROLE;
+      ALTER TABLE public.rides ENABLE TRIGGER rides_require_place_pins;
+      ALTER TABLE public.ride_requests ENABLE TRIGGER ride_requests_require_place_pins;
+    `);
+    return result;
   });
 }
 

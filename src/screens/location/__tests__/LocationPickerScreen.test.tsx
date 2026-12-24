@@ -9,7 +9,7 @@ import { registerPicker } from '../../../features/location/pickLocation';
 import type { PickedLocation } from '../../../features/location/places';
 import { SEARCH_DEBOUNCE_MS } from '../../../features/location/useLocationSearch';
 import type { RootStackScreenProps } from '../../../navigation/types';
-import { LocationPickerScreen } from '../LocationPickerScreen';
+import { ALL_FAILED, CHECK_PIN_SEARCH, LocationPickerScreen } from '../LocationPickerScreen';
 
 const camera = (MapLibre as unknown as { __mockCamera: { flyTo: jest.Mock } }).__mockCamera;
 const locationMock = Location as jest.Mocked<typeof Location>;
@@ -17,6 +17,7 @@ const locationMock = Location as jest.Mocked<typeof Location>;
 async function renderPicker(
   repository: LocationRepository = fakeLocationRepository(),
   initial: PickedLocation | null = null,
+  extra: Partial<RootStackScreenProps<'LocationPicker'>['route']['params']> = {},
 ) {
   const onPicked = jest.fn();
   const requestId = registerPicker(onPicked);
@@ -26,7 +27,7 @@ async function renderPicker(
     route: {
       key: 'k',
       name: 'LocationPicker',
-      params: { requestId, title: 'From', initial, near: null },
+      params: { requestId, title: 'From', initial, near: null, ...extra },
     },
   } as unknown as RootStackScreenProps<'LocationPicker'>;
   const view = await render(
@@ -241,5 +242,201 @@ describe('LocationPickerScreen', () => {
     expect(screen.getByTestId('location-map', { includeHiddenElements: true })).toBeTruthy();
     expect(screen.getByText('Powered by Geoapify')).toBeOnTheScreen();
     expect(screen.getByText(/© OpenStreetMap contributors/)).toBeOnTheScreen();
+  });
+  describe('exact places (VROAM-23)', () => {
+    it('never enables Use this place for typed text alone', async () => {
+      const { onPicked } = await renderPicker();
+      await act(async () => {
+        fireEvent.changeText(screen.getByTestId('location-search'), 'Borivali West');
+      });
+      await act(async () => {
+        fireEvent(screen.getByTestId('location-search'), 'blur');
+        fireEvent.changeText(screen.getByTestId('location-search'), '');
+      });
+      await act(async () => {
+        fireEvent.changeText(screen.getByTestId('place-name'), 'Borivali West');
+      });
+      expect(screen.getByTestId('confirm-location')).toBeDisabled();
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('confirm-location'));
+      });
+      expect(onPicked).not.toHaveBeenCalled();
+    });
+
+    it('asks to check the pin after a search result, not after a popular place, and stops once the user moves it', async () => {
+      jest.useFakeTimers();
+      try {
+        const station = searchPlace('Bandra Station', 19.0544, 72.8406);
+        const repository = fakeLocationRepository({
+          search: jest.fn(async () => ({ ok: true as const, data: [station] })),
+        });
+        await renderPicker(repository);
+        await act(async () => {
+          fireEvent(screen.getByTestId('location-search'), 'focus');
+        });
+        await act(async () => {
+          fireEvent.press(screen.getByTestId('suggestion-popular:VJTI Campus'));
+        });
+        expect(screen.queryByTestId('check-pin')).toBeNull();
+        await act(async () => {
+          fireEvent.changeText(screen.getByTestId('location-search'), 'Bandra');
+        });
+        await act(async () => {
+          jest.advanceTimersByTime(SEARCH_DEBOUNCE_MS);
+        });
+        await act(async () => {
+          fireEvent.press(screen.getByTestId('suggestion-search:Bandra Station'));
+        });
+        expect(screen.getByTestId('check-pin')).toHaveTextContent(CHECK_PIN_SEARCH);
+        await moveMap(19.0545, 72.8407);
+        expect(screen.queryByTestId('check-pin')).toBeNull();
+        // Adjusting the pin keeps the chosen name.
+        expect(screen.getByTestId('place-name').props.value).toBe('Bandra Station');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('asks to check the pin after using the current location, with its accuracy', async () => {
+      locationMock.requestForegroundPermissionsAsync.mockResolvedValue({
+        status: 'granted',
+      } as never);
+      locationMock.getCurrentPositionAsync.mockResolvedValue({
+        coords: { latitude: 19.1196, longitude: 72.8463, accuracy: 24.6 },
+      } as never);
+      await renderPicker();
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('use-current-location'));
+      });
+      expect(screen.getByTestId('check-pin')).toHaveTextContent(/off by about 25 m/);
+    });
+
+    it('warns, without blocking, when the pin is almost on the other place', async () => {
+      const other = { label: 'From', point: { lat: 19.022978, lng: 72.856978 } };
+      const { onPicked } = await renderPicker(fakeLocationRepository(), null, { other });
+      await moveMap(19.0231, 72.857); // about 15 m away
+      expect(screen.getByTestId('same-spot')).toHaveTextContent(
+        'This is almost the same spot as From. Check you chose the right places.',
+      );
+      await act(async () => {
+        fireEvent.changeText(screen.getByTestId('place-name'), 'Gate 2');
+      });
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('confirm-location'));
+      });
+      expect(onPicked).toHaveBeenCalledWith({
+        name: 'Gate 2',
+        point: { lat: 19.0231, lng: 72.857 },
+      });
+    });
+
+    it('does not warn when the places are apart', async () => {
+      const other = { label: 'From', point: { lat: 19.022978, lng: 72.856978 } };
+      await renderPicker(fakeLocationRepository(), null, { other });
+      await moveMap(19.03, 72.857); // about 780 m away
+      expect(screen.queryByTestId('same-spot')).toBeNull();
+    });
+
+    it('offers to load the map again when it fails, while search and current location still work', async () => {
+      await renderPicker();
+      await act(async () => {
+        const map = screen.getByTestId('location-map', { includeHiddenElements: true });
+        (map.props as { onDidFailLoadingMap: () => void }).onDidFailLoadingMap();
+      });
+      expect(screen.getByText(/The map couldn’t load/)).toBeOnTheScreen();
+      expect(screen.getByTestId('location-search')).toBeOnTheScreen();
+      expect(screen.getByTestId('use-current-location')).toBeOnTheScreen();
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('retry-map'));
+      });
+      expect(screen.queryByText(/The map couldn’t load/)).toBeNull();
+    });
+
+    it('explains when the map, search and location all fail, and tries them all again', async () => {
+      const repository = fakeLocationRepository({
+        listPopularPlaces: jest.fn(async () => ({
+          ok: false as const,
+          error: { kind: 'offline' as const, message: 'You seem to be offline.' },
+        })),
+      });
+      await renderPicker(repository);
+      await act(async () => {
+        const map = screen.getByTestId('location-map', { includeHiddenElements: true });
+        (map.props as { onDidFailLoadingMap: () => void }).onDidFailLoadingMap();
+      });
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('use-current-location'));
+      });
+      expect(screen.getByText(ALL_FAILED)).toBeOnTheScreen();
+      expect(screen.getByTestId('all-failed')).toBeOnTheScreen();
+      expect(screen.getByTestId('confirm-location')).toBeDisabled();
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('retry-all'));
+      });
+      expect(screen.queryByTestId('all-failed')).toBeNull();
+      expect(repository.listPopularPlaces).toHaveBeenCalledTimes(2);
+    });
+
+    it('still lets the user place the pin and type a name when search is at its limit', async () => {
+      jest.useFakeTimers();
+      try {
+        const repository = fakeLocationRepository({
+          search: jest.fn(async () => ({
+            ok: false as const,
+            error: {
+              kind: 'userLimit' as const,
+              message:
+                'You’ve searched a lot in a short time. Wait a little, or move the map to place the pin and type a name.',
+            },
+          })),
+          reverse: jest.fn(async () => ({ ok: true as const, data: null })),
+        });
+        const { onPicked } = await renderPicker(repository);
+        await act(async () => {
+          fireEvent.changeText(screen.getByTestId('location-search'), 'Dadar');
+        });
+        await act(async () => {
+          jest.advanceTimersByTime(SEARCH_DEBOUNCE_MS);
+        });
+        expect(screen.getByText(/searched a lot/)).toBeOnTheScreen();
+        await act(async () => {
+          fireEvent.changeText(screen.getByTestId('location-search'), '');
+          fireEvent(screen.getByTestId('location-search'), 'blur');
+        });
+        await moveMap(19.0176, 72.8562);
+        await act(async () => {
+          fireEvent.changeText(screen.getByTestId('place-name'), 'Dadar east exit');
+        });
+        await act(async () => {
+          fireEvent.press(screen.getByTestId('confirm-location'));
+        });
+        expect(onPicked).toHaveBeenCalledWith({
+          name: 'Dadar east exit',
+          point: { lat: 19.0176, lng: 72.8562 },
+        });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('says when a search finds nothing', async () => {
+      jest.useFakeTimers();
+      try {
+        const repository = fakeLocationRepository({
+          listPopularPlaces: jest.fn(async () => ({ ok: true as const, data: [] })),
+        });
+        await renderPicker(repository);
+        await act(async () => {
+          fireEvent.changeText(screen.getByTestId('location-search'), 'Nowhere');
+        });
+        await act(async () => {
+          jest.advanceTimersByTime(SEARCH_DEBOUNCE_MS);
+        });
+        expect(screen.getByText(/No places found/)).toBeOnTheScreen();
+        expect(screen.queryByTestId('confirm-location')).toBeNull();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 });

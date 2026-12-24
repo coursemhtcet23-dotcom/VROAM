@@ -199,7 +199,7 @@ const messages: Record<RideErrorKind, string> = {
   notMember: 'You’re not an active member of this community, so its rides aren’t shown.',
   filters: 'Those filters aren’t valid. Clear them and try again.',
   joinLabels: 'Check your pickup and drop-off: they must be different and under 120 characters.',
-  location: 'A map pin was invalid. Choose the place on the map again, or remove the pin.',
+  location: 'A place isn’t pinned on the map. Choose both places on the map, then try again.',
   ownRide: 'You can’t request to join your own ride.',
   notOpen: 'This ride isn’t taking riders any more.',
   alreadyRider: 'This rider is already on the ride.',
@@ -469,15 +469,15 @@ export function parseRideDetail(row: unknown): RideDetail | null {
 }
 
 /**
- * Coordinate arguments of the *_with_locations functions (changelog 016). Text-only places
- * keep using create_ride/request_to_join, so older servers and rides are unaffected.
+ * Coordinate arguments of the *_with_locations functions (changelog 016). Every new ride and
+ * seat request sends both pins (VROAM-23); the database refuses one without them.
  */
-export function pointArgs(origin: GeoPoint | null, destination: GeoPoint | null) {
+export function pointArgs(origin: GeoPoint, destination: GeoPoint) {
   return {
-    p_origin_lat: origin?.lat ?? null,
-    p_origin_lng: origin?.lng ?? null,
-    p_destination_lat: destination?.lat ?? null,
-    p_destination_lng: destination?.lng ?? null,
+    p_origin_lat: origin.lat,
+    p_origin_lng: origin.lng,
+    p_destination_lat: destination.lat,
+    p_destination_lng: destination.lng,
   };
 }
 
@@ -576,7 +576,8 @@ export interface RidesRepository {
 }
 
 /**
- * Ride data access. All writes go through create_ride (changelog 005); discovery reads go
+ * Ride data access. Rides are posted through create_ride_with_locations (changelogs 005, 016
+ * and 020: both places pinned); discovery reads go
  * through list_community_rides/get_ride (changelog 006), which enforce visibility; join
  * requests go through the changelog 007 functions, lifecycle changes through changelog 008,
  * fare entry through changelog 009 and settlement through changelog 010 (amounts always
@@ -587,23 +588,22 @@ export function createRidesRepository(client: SupabaseClient): RidesRepository {
     async createRide({ requestKey, draft }) {
       if (!draft.departure)
         return { ok: false, error: toRideError({ code: 'VRR02', message: '' }) };
-      const pinned = draft.originPoint !== null || draft.destinationPoint !== null;
-      const { data, error } = await client.rpc(
-        pinned ? 'create_ride_with_locations' : 'create_ride',
-        {
-          p_client_request_id: requestKey,
-          p_origin: draft.origin,
-          p_destination: draft.destination,
-          p_departure_time: toDepartureIso(draft.departure),
-          p_seats_limit: draft.seats,
-          p_ride_type: draft.rideType,
-          p_split_method: draft.splitMethod,
-          p_meeting_point: draft.meetingPoint,
-          p_notes: draft.notes,
-          p_community_ids: draft.communityIds,
-          ...(pinned ? pointArgs(draft.originPoint, draft.destinationPoint) : {}),
-        },
-      );
+      // Both places must be pinned (VROAM-23); the database checks this too.
+      if (!draft.originPoint || !draft.destinationPoint)
+        return { ok: false, error: toRideError({ code: 'VRG01', message: '' }) };
+      const { data, error } = await client.rpc('create_ride_with_locations', {
+        p_client_request_id: requestKey,
+        p_origin: draft.origin,
+        p_destination: draft.destination,
+        p_departure_time: toDepartureIso(draft.departure),
+        p_seats_limit: draft.seats,
+        p_ride_type: draft.rideType,
+        p_split_method: draft.splitMethod,
+        p_meeting_point: draft.meetingPoint,
+        p_notes: draft.notes,
+        p_community_ids: draft.communityIds,
+        ...pointArgs(draft.originPoint, draft.destinationPoint),
+      });
       if (error) return fail(error);
       return typeof data === 'string' ? { ok: true, data } : unexpected();
     },
@@ -663,28 +663,20 @@ export function createRidesRepository(client: SupabaseClient): RidesRepository {
       rideId,
       origin,
       destination,
-      originPoint = null,
-      destinationPoint = null,
+      originPoint,
+      destinationPoint,
       shareNoticeShown = false,
       cabNoticeShown = false,
     }) {
-      const pinned = originPoint !== null || destinationPoint !== null;
-      const { data, error } = await client.rpc(
-        pinned ? 'request_to_join_with_cab_notice' : 'request_to_join',
-        {
-          p_client_request_id: requestKey,
-          p_ride_id: rideId,
-          p_origin: origin,
-          p_destination: destination,
-          ...(pinned
-            ? {
-                ...pointArgs(originPoint, destinationPoint),
-                p_share_notice_shown: shareNoticeShown,
-                p_cab_notice_shown: cabNoticeShown,
-              }
-            : {}),
-        },
-      );
+      const { data, error } = await client.rpc('request_to_join_with_cab_notice', {
+        p_client_request_id: requestKey,
+        p_ride_id: rideId,
+        p_origin: origin,
+        p_destination: destination,
+        ...pointArgs(originPoint, destinationPoint),
+        p_share_notice_shown: shareNoticeShown,
+        p_cab_notice_shown: cabNoticeShown,
+      });
       if (error) return fail(error);
       const outcome = Array.isArray(data) && data.length === 1 ? parseJoinOutcome(data[0]) : null;
       return outcome ? { ok: true, data: outcome } : unexpected();

@@ -76,5 +76,30 @@ export function validatePlaceName(name: string): string | null {
   return null;
 }
 
+/**
+ * Pins closer than this (metres, in a straight line) count as "almost the same spot" (VROAM-23):
+ * the user is asked to check them, never blocked.
+ */
+export const SAME_SPOT_METRES = 50;
+const EARTH_RADIUS_METRES = 6_371_000;
+
+/**
+ * Straight-line distance between two pins in metres (haversine). Only for the "almost the same
+ * spot" warning: never a route or travel distance, and never used for fares.
+ */
+export function straightLineMetres(a: GeoPoint, b: GeoPoint): number {
+  const rad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h =
+    Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * EARTH_RADIUS_METRES * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** True when both pins are set and almost on the same spot. */
+export function isAlmostSameSpot(a: GeoPoint | null, b: GeoPoint | null): boolean {
+  return a !== null && b !== null && straightLineMetres(a, b) < SAME_SPOT_METRES;
+}
+
 /** "19.022978, 72.856978": shown when a pin has no address. */
 export const formatPoint = (point: GeoPoint) => `${point.lat.toFixed(6)}, ${point.lng.toFixed(6)}`;

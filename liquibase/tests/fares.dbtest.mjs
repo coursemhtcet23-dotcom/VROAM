@@ -15,6 +15,7 @@ import {
   loadChangesets,
   rollbackChangesets,
   sqlStateOf,
+  TEST_PINS,
 } from './harness.mjs';
 
 const changesets = loadChangesets();
@@ -80,7 +81,7 @@ describe('fare calculation (changelog 009)', () => {
   const call = (userId, sql, params) => as(userId, (tx) => tx.query(sql, params));
 
   const createRide = (userId, { seats = 4 } = {}) =>
-    call(userId, 'SELECT public.create_ride($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) AS id', [
+    call(userId, 'SELECT public.create_ride_with_locations($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) AS id', [
       randomUUID(),
       'Borivali West',
       'NMIMS',
@@ -91,13 +92,15 @@ describe('fare calculation (changelog 009)', () => {
       'Outside Gate 1',
       null,
       [ids.a],
+      ...TEST_PINS,
     ]).then((r) => r.rows[0].id);
   const request = (userId, rideId) =>
-    call(userId, 'SELECT * FROM public.request_to_join($1, $2, $3, $4)', [
+    call(userId, 'SELECT * FROM public.request_to_join_with_locations($1, $2, $3, $4, $5, $6, $7, $8)', [
       randomUUID(),
       rideId,
       'Kandivali West',
       'NMIMS',
+      ...TEST_PINS,
     ]).then((r) => r.rows[0].request_id);
   const accept = async (rideId, userId) => {
     const requestId = await request(userId, rideId);

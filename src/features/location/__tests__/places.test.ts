@@ -1,9 +1,12 @@
 import {
+  isAlmostSameSpot,
   isExactPopularMatch,
   isValidPoint,
   matchPopular,
   pointFrom,
   roundPoint,
+  SAME_SPOT_METRES,
+  straightLineMetres,
   validatePlaceName,
   type PlaceSuggestion,
 } from '../places';
@@ -70,5 +73,21 @@ describe('places', () => {
     expect(validatePlaceName('  ')).toMatch(/Enter a name/);
     expect(validatePlaceName('x'.repeat(121))).toMatch(/120/);
     expect(validatePlaceName('VJTI main gate')).toBeNull();
+  });
+});
+
+describe('same-spot check (VROAM-23)', () => {
+  const a = { lat: 19.022978, lng: 72.856978 };
+  it('measures straight-line metres', () => {
+    expect(straightLineMetres(a, a)).toBe(0);
+    // 0.001 degrees of latitude is about 111 m everywhere.
+    expect(straightLineMetres(a, { lat: a.lat + 0.001, lng: a.lng })).toBeCloseTo(111.2, 0);
+  });
+  it('flags pins closer than 50 m, and never a missing pin', () => {
+    expect(SAME_SPOT_METRES).toBe(50);
+    expect(isAlmostSameSpot(a, { lat: a.lat + 0.0004, lng: a.lng })).toBe(true); // ~44 m
+    expect(isAlmostSameSpot(a, { lat: a.lat + 0.0005, lng: a.lng })).toBe(false); // ~56 m
+    expect(isAlmostSameSpot(a, null)).toBe(false);
+    expect(isAlmostSameSpot(null, null)).toBe(false);
   });
 });

@@ -11,6 +11,9 @@ import {
   loadChangesets,
   rollbackChangesets,
   sqlStateOf,
+  TEST_PIN_COLUMNS,
+  TEST_PIN_VALUES,
+  TEST_PINS,
 } from './harness.mjs';
 
 const changesets = loadChangesets();
@@ -82,7 +85,7 @@ describe('ride creation (changelog 005)', () => {
   const as = (userId, fn) => asCaller(db, userId, fn);
   const createRide = (userId, args = createArgs()) =>
     as(userId, (tx) =>
-      tx.query('SELECT public.create_ride($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) AS id', [
+      tx.query('SELECT public.create_ride_with_locations($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) AS id', [
         args.key,
         args.origin,
         args.destination,
@@ -93,6 +96,7 @@ describe('ride creation (changelog 005)', () => {
         args.meetingPoint,
         args.notes,
         args.communities,
+        ...TEST_PINS,
       ]),
     ).then((r) => r.rows[0].id);
   const getMyRide = (userId, rideId) =>
@@ -150,8 +154,8 @@ describe('ride creation (changelog 005)', () => {
         db.transaction(async (tx) => {
           await tx.exec('SET LOCAL ROLE authenticated');
           return tx.query(
-            'SELECT public.create_ride($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
-            Object.values(createArgs()),
+            'SELECT public.create_ride_with_locations($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)',
+            [...Object.values(createArgs()), ...TEST_PINS],
           );
         }),
       );
@@ -162,8 +166,8 @@ describe('ride creation (changelog 005)', () => {
     for (const [label, sql, params] of [
       [
         'insert a ride directly (any creator)',
-        `INSERT INTO public.rides (creator_id, origin, destination, departure_time, ride_type, split_method)
-         VALUES ($1, 'A', 'B', now() + interval '1 hour', 'cab', 'equal')`,
+        `INSERT INTO public.rides (creator_id, origin, destination, departure_time, ride_type, split_method, ${TEST_PIN_COLUMNS})
+         VALUES ($1, 'A', 'B', now() + interval '1 hour', 'cab', 'equal', ${TEST_PIN_VALUES})`,
         [ids.bob],
       ],
       [
@@ -303,8 +307,8 @@ describe('ride creation (changelog 005)', () => {
       const state = await sqlStateOf(
         db.transaction((tx) =>
           tx.query(
-            `INSERT INTO public.rides (creator_id, origin, destination, departure_time, ride_type, split_method)
-             VALUES ($1, 'A', 'B', now() + interval '1 hour', 'cab', 'equal')`,
+            `INSERT INTO public.rides (creator_id, origin, destination, departure_time, ride_type, split_method, ${TEST_PIN_COLUMNS})
+             VALUES ($1, 'A', 'B', now() + interval '1 hour', 'cab', 'equal', ${TEST_PIN_VALUES})`,
             [ids.alice],
           ),
         ),
@@ -389,7 +393,7 @@ describe('ride creation (changelog 005)', () => {
 
     it('does not count pending join requests as filled seats', async () => {
       await db.query(
-        `INSERT INTO public.ride_requests (ride_id, user_id, origin, destination) VALUES ($1, $2, 'A', 'B')`,
+        `INSERT INTO public.ride_requests (ride_id, user_id, origin, destination, ${TEST_PIN_COLUMNS}) VALUES ($1, $2, 'A', 'B', ${TEST_PIN_VALUES})`,
         [rideId, ids.bob],
       );
       const summary = await getMyRide(ids.alice, rideId);

@@ -12,6 +12,9 @@ import {
   loadChangesets,
   rollbackChangesets,
   sqlStateOf,
+  TEST_PIN_COLUMNS,
+  TEST_PIN_VALUES,
+  TEST_PINS,
 } from './harness.mjs';
 
 const changesets = loadChangesets();
@@ -70,7 +73,7 @@ describe('join requests (changelog 007)', () => {
   const as = (userId, fn) => asCaller(db, userId, fn);
   const createRide = (userId, { seats = 4, departure = hoursFromNow(3) } = {}) =>
     as(userId, (tx) =>
-      tx.query('SELECT public.create_ride($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) AS id', [
+      tx.query('SELECT public.create_ride_with_locations($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) AS id', [
         randomUUID(),
         'Borivali West',
         'NMIMS',
@@ -81,11 +84,12 @@ describe('join requests (changelog 007)', () => {
         'Outside Gate 1',
         null,
         [ids.a],
+        ...TEST_PINS,
       ]),
     ).then((r) => r.rows[0].id);
   const request = (userId, rideId, { key = randomUUID(), origin = 'Kandivali West', destination = 'NMIMS' } = {}) =>
     as(userId, (tx) =>
-      tx.query('SELECT * FROM public.request_to_join($1, $2, $3, $4)', [key, rideId, origin, destination]),
+      tx.query('SELECT * FROM public.request_to_join_with_locations($1, $2, $3, $4, $5, $6, $7, $8)', [key, rideId, origin, destination, ...TEST_PINS]),
     ).then((r) => r.rows[0]);
   const withdraw = (userId, requestId) =>
     as(userId, (tx) => tx.query('SELECT public.withdraw_join_request($1) AS s', [requestId])).then(
@@ -163,7 +167,7 @@ describe('join requests (changelog 007)', () => {
     for (const [label, sql] of [
       [
         'insert a request directly',
-        `INSERT INTO public.ride_requests (ride_id, user_id, origin, destination) VALUES (gen_random_uuid(), '${ids.alice}', 'A', 'B')`,
+        `INSERT INTO public.ride_requests (ride_id, user_id, origin, destination, ${TEST_PIN_COLUMNS}) VALUES (gen_random_uuid(), '${ids.alice}', 'A', 'B', ${TEST_PIN_VALUES})`,
       ],
       ['accept a request directly', `UPDATE public.ride_requests SET status = 'accepted'`],
       ['delete request history', 'DELETE FROM public.ride_requests'],

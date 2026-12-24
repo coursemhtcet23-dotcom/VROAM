@@ -42,7 +42,7 @@ import {
   settlement,
   settlementPayment,
 } from '../../../jest/rideFixtures';
-import { fakeLocationRepository, riderLocation } from '../../../jest/locationFixtures';
+import { fakeLocationRepository, riderLocation, searchPlace } from '../../../jest/locationFixtures';
 import { fakeChatRepository, openSummary } from '../../../jest/chatFixtures';
 import type { ChatRepository } from '../../features/chat/chatRepository';
 import { ChatRepositoryProvider } from '../../features/chat/ChatProvider';
@@ -836,14 +836,24 @@ describe('RootNavigator', () => {
 
     type User = ReturnType<typeof userEvent.setup>;
 
-    /** Home → audience (Alpha, Beta) → filled details → review. */
+    /** Opens a place field, picks a suggestion in the picker and confirms it (VROAM-23). */
+    const pickPlace = async (user: User, field: RegExp, suggestion: string) => {
+      await user.press(await screen.findByLabelText(field));
+      expect(await screen.findByTestId('location-picker-screen')).toBeOnTheScreen();
+      fireEvent(screen.getByTestId('location-search'), 'focus');
+      await user.press(await screen.findByTestId(`suggestion-${suggestion}`));
+      await user.press(screen.getByTestId('confirm-location'));
+      expect(await screen.findByTestId('create-ride-details-screen')).toBeOnTheScreen();
+    };
+
+    /** Home → audience (Alpha, Beta) → filled details (places from the map) → review. */
     const fillToReview = async (user: User) => {
       await user.press(await screen.findByRole('button', { name: 'Create Ride' }));
       await user.press(await screen.findByRole('checkbox', { name: 'Alpha' }));
       await user.press(screen.getByRole('checkbox', { name: 'Beta' }));
       await user.press(screen.getByRole('button', { name: 'Next: Ride details' }));
-      await user.type(await screen.findByLabelText('From'), 'Borivali West');
-      await user.type(screen.getByLabelText('To'), 'NMIMS');
+      await pickPlace(user, /^From:/, 'popular:VJTI Campus');
+      await pickPlace(user, /^To:/, 'popular:Andheri West');
       await user.press(screen.getByTestId('departure-field'));
       await user.press(await screen.findByRole('button', { name: 'Done' }));
       await user.press(screen.getByRole('radio', { name: '2' }));
@@ -866,6 +876,9 @@ describe('RootNavigator', () => {
         {},
         memberships,
         rides,
+        undefined,
+        undefined,
+        fakeLocationRepository(),
       );
 
       await user.press(await screen.findByRole('button', { name: 'Create Ride' }));
@@ -877,7 +890,7 @@ describe('RootNavigator', () => {
       await user.press(await screen.findByRole('tab', { name: 'Home' }));
 
       await fillToReview(user);
-      expect(screen.getByLabelText('Route: Borivali West → NMIMS')).toBeOnTheScreen();
+      expect(screen.getByLabelText('Route: VJTI Campus → Andheri West')).toBeOnTheScreen();
       expect(screen.getByLabelText('Meeting point: Gate 1')).toBeOnTheScreen();
       expect(screen.getByLabelText('Capacity: 2 total · 1 filled · 1 left')).toBeOnTheScreen();
       expect(screen.getByLabelText('Fare split: Equal split · Auto')).toBeOnTheScreen();
@@ -890,8 +903,10 @@ describe('RootNavigator', () => {
       const input = rides.createRide.mock.calls[0]![0];
       expect(input.draft).toMatchObject({
         communityIds: ['a', 'b'],
-        origin: 'Borivali West',
-        destination: 'NMIMS',
+        origin: 'VJTI Campus',
+        originPoint: { lat: 19.022978, lng: 72.856978 },
+        destination: 'Andheri West',
+        destinationPoint: { lat: 19.119674, lng: 72.846351 },
         seats: 2,
         rideType: 'auto',
         splitMethod: 'equal',
@@ -911,9 +926,14 @@ describe('RootNavigator', () => {
       expect(await screen.findByTestId('rides-screen')).toBeOnTheScreen();
     });
 
-    it('pins places on the map, shows them on review and posts the confirmed pin (VROAM-17)', async () => {
+    it('needs both places on the map: says which is missing, keeps the form, and posts the confirmed pins (VROAM-23)', async () => {
       const user = userEvent.setup();
-      const location = fakeLocationRepository();
+      const location = fakeLocationRepository({
+        search: jest.fn(async () => ({
+          ok: true as const,
+          data: [searchPlace('Dadar Station', 19.0176, 72.8562)],
+        })),
+      });
       const rides = fakeRidesRepository({
         getMyRide: jest
           .fn()
@@ -933,47 +953,54 @@ describe('RootNavigator', () => {
       await user.press(await screen.findByRole('checkbox', { name: 'Alpha' }));
       await user.press(screen.getByRole('button', { name: 'Next: Ride details' }));
 
-      const pickPopular = async (field: string, place: string) => {
-        await user.press(await screen.findByLabelText(`Choose ${field} on the map`));
-        expect(await screen.findByTestId('location-picker-screen')).toBeOnTheScreen();
-        fireEvent(screen.getByTestId('location-search'), 'focus');
-        await user.press(await screen.findByTestId(`suggestion-popular:${place}`));
-        await user.press(screen.getByTestId('confirm-location'));
-        expect(await screen.findByTestId('create-ride-details-screen')).toBeOnTheScreen();
-      };
-      await pickPopular('From', 'VJTI Campus');
-      expect(screen.getByLabelText('From').props.value).toBe('VJTI Campus');
-      await pickPopular('To', 'Andheri West');
-      expect(screen.getAllByText('Pinned on map')).toHaveLength(2);
-      // Typing a different name drops that pin; the name alone is still a valid place.
-      await user.type(screen.getByLabelText('To'), ' Station');
-      expect(screen.getAllByText('Pinned on map')).toHaveLength(1);
-      expect(location.search).not.toHaveBeenCalled();
-
+      // From and To are fields that open the map; there is nothing to type into.
+      expect(await screen.findByLabelText('From: not chosen')).toBeOnTheScreen();
+      expect(screen.getByLabelText('To: not chosen')).toBeOnTheScreen();
       await user.press(screen.getByTestId('departure-field'));
       await user.press(await screen.findByRole('button', { name: 'Done' }));
+      await user.type(screen.getByLabelText('Meet Point / Landmark (optional)'), 'Gate 1');
+
+      // Both missing, then one missing: each is named, and the rest of the form stays.
+      await user.press(screen.getByRole('button', { name: 'Next: Review & post' }));
+      expect(screen.getByText('Choose where the ride starts on the map.')).toBeOnTheScreen();
+      expect(screen.getByText('Choose where the ride ends on the map.')).toBeOnTheScreen();
+      await pickPlace(user, /^From:/, 'popular:VJTI Campus');
+      expect(screen.getByLabelText('From: VJTI Campus, exact location set')).toBeOnTheScreen();
+      await user.press(screen.getByRole('button', { name: 'Next: Review & post' }));
+      expect(screen.queryByText('Choose where the ride starts on the map.')).toBeNull();
+      expect(screen.getByText('Choose where the ride ends on the map.')).toBeOnTheScreen();
+      expect(screen.getByLabelText('Meet Point / Landmark (optional)').props.value).toBe('Gate 1');
+      expect(screen.queryByTestId('create-ride-review-screen')).toBeNull();
+
+      // To from a popular place, then changed to a search result (which asks to check the pin).
+      await pickPlace(user, /^To:/, 'popular:Andheri West');
+      await user.press(screen.getByLabelText('To: Andheri West, exact location set'));
+      expect(await screen.findByTestId('location-picker-screen')).toBeOnTheScreen();
+      expect(screen.getByTestId('confirm-location')).toBeEnabled();
+      fireEvent(screen.getByTestId('location-search'), 'focus');
+      await user.type(screen.getByTestId('location-search'), 'Dadar');
+      await user.press(await screen.findByTestId('suggestion-search:Dadar Station'));
+      expect(screen.getByTestId('check-pin')).toHaveTextContent(
+        /Check the pin is on the exact spot/,
+      );
+      await user.press(screen.getByTestId('confirm-location'));
+      expect(
+        await screen.findByLabelText('To: Dadar Station, exact location set'),
+      ).toBeOnTheScreen();
+
       await user.press(screen.getByRole('button', { name: 'Next: Review & post' }));
       expect(await screen.findByTestId('review-map')).toBeOnTheScreen();
       expect(screen.getByText('Start: VJTI Campus')).toBeOnTheScreen();
-      expect(screen.queryByText(/^End:/)).toBeNull();
+      expect(screen.getByText('End: Dadar Station')).toBeOnTheScreen();
 
       await user.press(screen.getByRole('button', { name: 'Post ride' }));
       expect(rides.createRide.mock.calls[0]![0].draft).toMatchObject({
         origin: 'VJTI Campus',
         originPoint: { lat: 19.022978, lng: 72.856978 },
-        destination: 'Andheri West Station',
-        destinationPoint: null,
+        destination: 'Dadar Station',
+        destinationPoint: { lat: 19.0176, lng: 72.8562 },
+        meetingPoint: 'Gate 1',
       });
-    });
-
-    it('keeps ride creation text-only when maps aren’t available', async () => {
-      const user = userEvent.setup();
-      await renderWith({ status: 'signedIn', session }, ready(completedProfile), {}, memberships);
-      await user.press(await screen.findByRole('button', { name: 'Create Ride' }));
-      await user.press(await screen.findByRole('checkbox', { name: 'Alpha' }));
-      await user.press(screen.getByRole('button', { name: 'Next: Ride details' }));
-      expect(await screen.findByLabelText('From')).toBeOnTheScreen();
-      expect(screen.queryByLabelText('Choose From on the map')).toBeNull();
     });
 
     it('attaches missing details to their fields', async () => {
@@ -985,8 +1012,8 @@ describe('RootNavigator', () => {
       await user.press(screen.getByRole('button', { name: 'Next: Ride details' }));
       await user.press(await screen.findByRole('button', { name: 'Next: Review & post' }));
 
-      expect(screen.getByText('Enter where the ride starts.')).toBeOnTheScreen();
-      expect(screen.getByText('Enter where the ride ends.')).toBeOnTheScreen();
+      expect(screen.getByText('Choose where the ride starts on the map.')).toBeOnTheScreen();
+      expect(screen.getByText('Choose where the ride ends on the map.')).toBeOnTheScreen();
       expect(screen.getByText('Choose a departure date and time.')).toBeOnTheScreen();
       expect(screen.getByRole('radio', { name: 'Distance Based' })).toBeDisabled();
       expect(screen.getByText(/Women-only matching is not in the MVP/)).toBeOnTheScreen();
@@ -1013,6 +1040,9 @@ describe('RootNavigator', () => {
         {},
         memberships,
         rides,
+        undefined,
+        undefined,
+        fakeLocationRepository(),
       );
 
       await fillToReview(user);
@@ -1039,6 +1069,9 @@ describe('RootNavigator', () => {
         {},
         memberships,
         rides,
+        undefined,
+        undefined,
+        fakeLocationRepository(),
       );
 
       await fillToReview(user);
@@ -1277,7 +1310,7 @@ describe('RootNavigator', () => {
 
       const openRide = async (
         rides: jest.Mocked<RidesRepository>,
-        location: LocationRepository | null = null,
+        location: LocationRepository | null = fakeLocationRepository(),
       ) => {
         const user = await openFeed(rides, location);
         await user.press(await screen.findByText('Dhruv Shah'));
@@ -1285,52 +1318,93 @@ describe('RootNavigator', () => {
         return user;
       };
 
-      it('requests a seat from the user’s pickup area and shows the pending request', async () => {
+      type User = Awaited<ReturnType<typeof openRide>>;
+      /** Opens one of the requester's place fields, picks a suggestion and confirms it. */
+      const choose = async (user: User, field: RegExp, suggestion: string) => {
+        await user.press(await screen.findByLabelText(field));
+        expect(await screen.findByTestId('location-picker-screen')).toBeOnTheScreen();
+        fireEvent(screen.getByTestId('location-search'), 'focus');
+        await user.press(await screen.findByTestId(`suggestion-${suggestion}`));
+        await user.press(screen.getByTestId('confirm-location'));
+        expect(await screen.findByTestId('ride-detail-screen')).toBeOnTheScreen();
+      };
+      const chooseBoth = async (user: User) => {
+        await choose(user, /^Your pickup:/, 'popular:Andheri West');
+        await choose(user, /^Your drop-off:/, 'popular:VJTI Campus');
+      };
+      const ANDHERI = { lat: 19.119674, lng: 72.846351 };
+      const VJTI = { lat: 19.022978, lng: 72.856978 };
+
+      it('requests a seat from the user’s own places on the map and shows the pending request', async () => {
         const { rides } = joinFake();
         const user = await openRide(rides);
 
         expect(await screen.findByText('1 of 4 filled · 3 left')).toBeOnTheScreen();
         expect(screen.getByLabelText('Your seat: Not reserved')).toBeOnTheScreen();
-        const pickup = screen.getByLabelText('Your pickup area');
-        await user.clear(pickup);
-        await user.type(pickup, 'Kandivali West');
+        // The ride's route is only a hint; the requester's places start empty.
+        expect(screen.getByTestId('route-hint')).toHaveTextContent(
+          /^This ride goes from .+ to .+\./,
+        );
+        expect(screen.getByLabelText('Your pickup: not chosen')).toBeOnTheScreen();
+        expect(screen.getByLabelText('Your drop-off: not chosen')).toBeOnTheScreen();
+        await chooseBoth(user);
         await user.press(screen.getByRole('button', { name: 'Request to join' }));
 
         expect(await screen.findByTestId('join-outcome-pending')).toBeOnTheScreen();
         expect(screen.getByText('Request sent')).toBeOnTheScreen();
-        expect(screen.getByLabelText('Pickup area: Kandivali West')).toBeOnTheScreen();
+        expect(screen.getByLabelText('Pickup area: Andheri West')).toBeOnTheScreen();
         expect(screen.getByLabelText('Seat: Awaiting approval')).toBeOnTheScreen();
         expect(rides.requestToJoin).toHaveBeenCalledWith({
           requestKey: expect.any(String),
           rideId: 'ride-1',
-          origin: 'Kandivali West',
-          destination: 'NMIMS',
-          // Typed-only places: no map pins (VROAM-17).
-          originPoint: null,
-          destinationPoint: null,
+          origin: 'Andheri West',
+          destination: 'VJTI Campus',
+          originPoint: ANDHERI,
+          destinationPoint: VJTI,
           shareNoticeShown: true,
           cabNoticeShown: true,
         });
       });
 
-      it('checks the pickup before sending anything', async () => {
+      it('sends nothing until both places are on the map, and says which is missing', async () => {
         const { rides } = joinFake();
         const user = await openRide(rides);
-        await user.clear(await screen.findByLabelText('Your pickup area'));
+        await user.press(await screen.findByRole('button', { name: 'Request to join' }));
+        expect(await screen.findByText('Choose your pickup on the map.')).toBeOnTheScreen();
+        expect(screen.getByText('Choose your drop-off on the map.')).toBeOnTheScreen();
+        await choose(user, /^Your pickup:/, 'popular:Andheri West');
         await user.press(screen.getByRole('button', { name: 'Request to join' }));
-        expect(await screen.findByText('Enter your pickup area.')).toBeOnTheScreen();
+        expect(screen.queryByText('Choose your pickup on the map.')).toBeNull();
+        expect(screen.getByText('Choose your drop-off on the map.')).toBeOnTheScreen();
+        expect(
+          screen.getByLabelText('Your pickup: Andheri West, exact location set'),
+        ).toBeOnTheScreen();
         expect(rides.requestToJoin).not.toHaveBeenCalled();
       });
 
-      it('sends a pickup pinned on the map, and shows no ride pins to a member who isn’t riding (VROAM-17)', async () => {
+      it('never starts the picker on the ride’s pins, shows the notices, and shows no ride pins to a member who isn’t riding', async () => {
         const { rides } = joinFake();
-        const location = fakeLocationRepository();
+        // Even if exact ride pins were available, a requester's picker must not start on them.
+        const location = fakeLocationRepository({
+          getRideLocations: jest.fn(async () => ({
+            ok: true as const,
+            data: {
+              start: { lat: 19.2289, lng: 72.857208 },
+              end: VJTI,
+              myPickup: null,
+              myDropoff: null,
+            },
+          })),
+        });
         const user = await openRide(rides, location);
         await waitFor(() => expect(location.getRideLocations).toHaveBeenCalledWith('ride-1'));
-        expect(screen.queryByTestId('ride-detail-map')).toBeNull();
 
-        await user.press(screen.getByLabelText('Choose pickup on the map'));
+        await user.press(screen.getByLabelText('Your pickup: not chosen'));
         expect(await screen.findByTestId('location-picker-screen')).toBeOnTheScreen();
+        expect(screen.getByTestId('confirm-location')).toBeDisabled();
+        expect(screen.getByTestId('pin-address')).toHaveTextContent(
+          'Move the map so the pin is on the place, or search above.',
+        );
         fireEvent(screen.getByTestId('location-search'), 'focus');
         // VROAM-18: the picker says who will see a seat request's pickup; VROAM-22: and that
         // the creator may copy it or open it in a cab app.
@@ -1340,7 +1414,6 @@ describe('RootNavigator', () => {
         await user.press(await screen.findByTestId('suggestion-popular:Andheri West'));
         await user.press(screen.getByTestId('confirm-location'));
         expect(await screen.findByTestId('ride-detail-screen')).toBeOnTheScreen();
-        expect(screen.getByLabelText('Your pickup area').props.value).toBe('Andheri West');
         expect(screen.getByTestId('pickup-sharing-notice')).toHaveTextContent(
           /Other riders can see your pickup/,
         );
@@ -1348,18 +1421,38 @@ describe('RootNavigator', () => {
           'The ride creator can see this exact spot, and may copy it or open it in a cab app to book the ride. Other accepted riders see only the place name.',
         );
 
+        await choose(user, /^Your drop-off:/, 'popular:VJTI Campus');
         await user.press(screen.getByRole('button', { name: 'Request to join' }));
         expect(rides.requestToJoin).toHaveBeenCalledWith(
           expect.objectContaining({
             origin: 'Andheri West',
-            originPoint: { lat: 19.119674, lng: 72.846351 },
-            destinationPoint: null,
+            originPoint: ANDHERI,
+            destination: 'VJTI Campus',
+            destinationPoint: VJTI,
             shareNoticeShown: true,
             cabNoticeShown: true,
           }),
         );
         // A member who isn't on the ride never asks for riders' pins.
         expect(location.listRiderLocations).not.toHaveBeenCalled();
+      });
+
+      it('asks for both places again when the database refuses the pins', async () => {
+        const { rides } = joinFake();
+        rides.requestToJoin.mockResolvedValueOnce({
+          ok: false,
+          error: {
+            kind: 'location',
+            message:
+              'A place isn’t pinned on the map. Choose both places on the map, then try again.',
+          },
+        });
+        const user = await openRide(rides);
+        await chooseBoth(user);
+        await user.press(screen.getByRole('button', { name: 'Request to join' }));
+        expect(await screen.findByText('Request not sent')).toBeOnTheScreen();
+        expect(screen.getByLabelText('Your pickup: not chosen')).toBeOnTheScreen();
+        expect(screen.getByLabelText('Your drop-off: not chosen')).toBeOnTheScreen();
       });
 
       it('retries a failed submission with the same request key', async () => {
@@ -1370,6 +1463,7 @@ describe('RootNavigator', () => {
         });
         const user = await openRide(rides);
 
+        await chooseBoth(user);
         await user.press(await screen.findByRole('button', { name: 'Request to join' }));
         expect(await screen.findByText('Request not sent')).toBeOnTheScreen();
         await user.press(screen.getByRole('button', { name: 'Request to join' }));
@@ -1377,6 +1471,24 @@ describe('RootNavigator', () => {
         const keys = rides.requestToJoin.mock.calls.map(([input]) => input.requestKey);
         expect(keys).toHaveLength(2);
         expect(keys[1]).toBe(keys[0]);
+      });
+
+      it('sends one request when Request to join is pressed repeatedly', async () => {
+        const { rides, set } = joinFake();
+        const pending = deferredResult<{
+          ok: true;
+          data: { requestId: string; status: 'pending' };
+        }>();
+        rides.requestToJoin.mockReturnValueOnce(pending.promise);
+        const user = await openRide(rides);
+        await chooseBoth(user);
+        const button = screen.getByRole('button', { name: 'Request to join' });
+        await user.press(button);
+        await user.press(button);
+        expect(rides.requestToJoin).toHaveBeenCalledTimes(1);
+        set(myJoinRequest({ status: 'pending' }));
+        pending.resolve({ ok: true, data: { requestId: 'request-1', status: 'pending' } });
+        expect(await screen.findByTestId('join-outcome-pending')).toBeOnTheScreen();
       });
 
       it('shows the ride-full result when the last seat was taken first', async () => {
@@ -1387,6 +1499,7 @@ describe('RootNavigator', () => {
         });
         const user = await openRide(rides);
 
+        await chooseBoth(user);
         await user.press(await screen.findByRole('button', { name: 'Request to join' }));
         expect(await screen.findByTestId('join-outcome-full')).toBeOnTheScreen();
         expect(screen.getByText('The ride filled up')).toBeOnTheScreen();

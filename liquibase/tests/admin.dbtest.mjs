@@ -13,6 +13,7 @@ import {
   loadChangesets,
   rollbackChangesets,
   sqlStateOf,
+  TEST_PINS,
 } from './harness.mjs';
 
 const changesets = loadChangesets();
@@ -126,7 +127,7 @@ function helpers(getDb) {
       reason,
     ]);
   const createRide = (creator = ids.cara) =>
-    scalar(creator, 'SELECT public.create_ride($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)', [
+    scalar(creator, 'SELECT public.create_ride_with_locations($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)', [
       randomUUID(),
       'Borivali West',
       'NMIMS',
@@ -137,9 +138,10 @@ function helpers(getDb) {
       null,
       null,
       [ids.a],
+      ...TEST_PINS,
     ]);
   const request = (rider, ride) =>
-    call(rider, 'SELECT * FROM public.request_to_join($1, $2, $3, $4)', [randomUUID(), ride, 'Borivali West', 'NMIMS']).then(
+    call(rider, 'SELECT * FROM public.request_to_join_with_locations($1, $2, $3, $4, $5, $6, $7, $8)', [randomUUID(), ride, 'Borivali West', 'NMIMS', ...TEST_PINS]).then(
       (r) => r.rows[0].request_id,
     );
   const respond = (creator, requestId, accept) =>
@@ -519,7 +521,7 @@ describe('changelog 012 behaviour', () => {
       const id = await h.createCommunity(ids.admin, 'Eta', 'open');
       await h.join(ids.cara, id);
       await h.join(ids.alice, id);
-      const ride = await h.scalar(ids.cara, 'SELECT public.create_ride($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)', [
+      const ride = await h.scalar(ids.cara, 'SELECT public.create_ride_with_locations($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)', [
         randomUUID(),
         'Andheri',
         'Eta Gate',
@@ -530,6 +532,7 @@ describe('changelog 012 behaviour', () => {
         null,
         null,
         [id],
+        ...TEST_PINS,
       ]);
       const memberships = await h.ownerScalar('SELECT count(*)::int FROM public.community_members WHERE community_id = $1', [id]);
       const audit = await h.auditCount();

@@ -1,20 +1,20 @@
-# Map locations (VROAM-17, VROAM-18, VROAM-22)
+# Map locations (VROAM-17, VROAM-18, VROAM-22, VROAM-23)
 
-Riders can pin ride places on a map instead of only typing them. This page covers what is stored, who can see it, the address search and its limits, owner and operator steps, privacy drafts and real-device testing.
+Ride places are chosen on a map. Since VROAM-23 every new ride and seat request must have its start and end (or pickup and drop-off) confirmed on the map; a typed name alone is not a place. This page covers what is stored, who can see it, the address search and its limits, owner and operator steps, privacy drafts and real-device testing.
 
-Jira: [VROAM-17](https://coursemhtcet23.atlassian.net/browse/VROAM-17), [VROAM-18](https://coursemhtcet23.atlassian.net/browse/VROAM-18) · Decision log [#21](DECISION_LOG.md), [#22](DECISION_LOG.md) · Changelogs [`016-map-locations.sql`](../liquibase/changelog/016-map-locations.sql), [`017-rider-pins.sql`](../liquibase/changelog/017-rider-pins.sql)
+Jira: [VROAM-17](https://coursemhtcet23.atlassian.net/browse/VROAM-17), [VROAM-18](https://coursemhtcet23.atlassian.net/browse/VROAM-18), [VROAM-23](https://coursemhtcet23.atlassian.net/browse/VROAM-23) · Decision log [#21](DECISION_LOG.md), [#22](DECISION_LOG.md), [#26](DECISION_LOG.md) · Changelogs [`016-map-locations.sql`](../liquibase/changelog/016-map-locations.sql), [`017-rider-pins.sql`](../liquibase/changelog/017-rider-pins.sql), [`020-require-pins.sql`](../liquibase/changelog/020-require-pins.sql)
 
 ## What it does
 
 | Where                               | What the user can do                                                                                            |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Create ride → Ride details: From/To | Type a name as before, or tap **Choose on map**. Typing a different name afterwards drops that pin.             |
-| Ride details: request a seat        | Same for **Your pickup area** and **Your drop-off**. The pre-filled ride route stays text-only unless pinned. |
+| Create ride → Ride details: From/To | Tap the field to open the picker and confirm the place. The field then shows the name, **Exact location set** and **Change** (VROAM-23). There is no text box. |
+| Ride details: request a seat        | The same for **Your pickup** and **Your drop-off**. Both start empty; the ride's route is shown above them only as a hint ("This ride goes from … to …"). |
 | Create ride → Review                | A small map shows the pinned start and end.                                                                     |
 | Ride details                        | A small map shows the pins the database lets this person see (below), with the riders listed under it (VROAM-18). Nothing is drawn without pins. |
 | Ride → Manage join requests         | The creator can open a requester's shared pickup or drop-off on a small map (VROAM-18).                          |
 
-The meeting point stays text. Rides and requests with typed places only (including every ride made before VROAM-17) keep working unchanged.
+The meeting point stays an optional text field. Rides and requests saved before VROAM-23 without pins keep working (see [Exact places required](#exact-places-required-vroam-23)).
 
 There is **no** route line, travel time, live tracking, route matching or nearby-ride search, and pins **never** feed fares: distance-based split stays disabled ([decision log #5](DECISION_LOG.md)).
 
@@ -26,8 +26,10 @@ One full-screen picker is used for all four fields (no Figma frame; it reuses th
 - **Map with a fixed centre pin.** The address is looked up only when the user's own pan or zoom stops (camera moves the app makes itself are ignored).
 - **Use my current location.** The foreground location permission is asked **only when this is tapped**. If permission is denied, location is off, or no fix is found, a message explains how to carry on with search or the map.
 - **Place name.** It is filled from the chosen popular place, search result or pin address, and can always be edited. A name the user typed is kept when they nudge the pin.
-- **Use this place** is enabled only after an explicit choice (or when the picker opened with an earlier choice).
-- **Failure fallback.** If search or the address lookup fails, is offline, or a limit is reached, the user moves the pin and types a name. The app never invents an address or coordinates. If the map itself can't load, search and current location still work.
+- **Use this place** is enabled only after an explicit choice that put the pin somewhere (or when the picker opened with an earlier choice). Text typed in the search box or the name field never enables it, and the map's starting view is never saved as a choice.
+- **Check the pin** (VROAM-23). After an address search result, or after **Use my current location** (with the phone's accuracy, e.g. "off by about 25 m"), the picker asks the user to check the pin is on the exact spot and move the map to adjust it. VROAM's popular places don't show this. Moving the map clears it; the name stays.
+- **Almost the same spot** (VROAM-23). When the other place of the pair is set (From while choosing To, the pickup while choosing the drop-off), the picker and the form warn if the two pins are less than 50 m apart in a straight line. It is only a warning: the user can carry on. This straight-line check is never used for routes, distances or fares.
+- **Failure fallback.** If search or the address lookup fails, is offline, or a limit is reached, the user moves the pin and types a name. The app never invents an address or coordinates. If the map itself can't load, search and current location still work, and **Try again** reloads the map. If the map, search and current location all fail, one message explains it (check the internet connection) with **Try again** for all three.
 - **Credits** under the map: "Powered by Geoapify" (link to geoapify.com) and "OpenFreeMap © OpenMapTiles · © OpenStreetMap contributors" (link to the OSM copyright page). The map's own logo and attribution button are turned off in favour of these text credits.
 - **Screen readers.** The map is hidden from accessibility services. Search, current location, the name field and **Use this place** are a complete path without it.
 
@@ -50,8 +52,9 @@ The provider sits behind a small `GeoProvider` interface in [`supabase/functions
 | `popular_places`                            | name, optional address, lat/lng, optional community, sort order, active flag                  |
 | `geo_usage_user`, `geo_usage_global`        | request counters per window only. **No search text, coordinates or results.**                 |
 
-- Text labels stay required. A coordinate pair must be **complete** (both or neither) and **in range** (latitude −90…90, longitude −180…180). Table checks enforce this, and the new functions reject anything else with error `VRG01`.
-- `create_ride_with_locations` and `request_to_join_with_locations` wrap the existing `create_ride` / `request_to_join` (which are unchanged, so older app versions keep working). Pins are saved only on a ride or request the call itself creates; a retry with the same request key returns the first result unchanged.
+- Text labels stay required. A coordinate pair must be **complete** (both or neither) and **in range** (latitude −90…90, longitude −180…180). Table checks enforce this, and the functions reject anything else with error `VRG01`.
+- Since changelog 020 (VROAM-23) every **new** ride and seat request needs **both** pairs. The columns stay nullable: rows saved earlier may have none, and account deletion clears them.
+- `create_ride_with_locations` and `request_to_join_with_locations` wrap the existing `create_ride` / `request_to_join`. Since changelog 020 the plain functions refuse new rows (no pins); see below. Pins are saved only on a ride or request the call itself creates; a retry with the same request key returns the first result unchanged.
 - An accepted rider's seat takes the coordinates of their accepted request (trigger on `ride_members`). The creator's seat takes the ride's route.
 - Search text and coordinates are **never logged** by the app or the Edge Function, and are not stored except as the pins the user confirms.
 
@@ -82,7 +85,7 @@ How it is read:
   - drop-off: “The ride creator can see this exact spot, and may copy it or open it in a cab app to book the ride. Other accepted riders see only the place name.”
 
   Not shown for a ride's From and To. The app then calls `request_to_join_with_cab_notice` with `p_share_notice_shown = true` and `p_cab_notice_shown = true` (the VROAM-18 app called `request_to_join_with_shared_locations`, which still works); each flag is stored only on the pending request that call creates and copied to the seat on acceptance (a trigger; never taken from an insert).
-- **Older app versions** keep calling `request_to_join_with_locations` / `request_to_join`, which still work; their pins have the flag false, so nobody else sees them. Pins saved before changelog 017 are treated the same way.
+- **Older app versions** call `request_to_join_with_locations` / `request_to_join`. Since changelog 020 these work only with both pins (`request_to_join` never has them, so it is refused); pins they send have the flag false, so nobody else sees them. Pins saved before changelog 017 are treated the same way.
 - **Ride details map.** Start and End are labelled tags; each other person has a number (1, 2…) and the viewer is “You”. A pickup is a round marker with a person icon, a drop-off a square marker with a flag icon, so they differ without colour. Riders at the same pickup share one marker showing both numbers (“1, 2”). The list under the map gives each person's number, name, pickup and drop-off, and “place name only” when there is no shareable pin; each row reads as one sentence to screen readers (the map itself stays hidden from them). Loading, error (with **Try again**) and empty states are shown; nothing is placed from a name.
 - **Requests screen.** A pending card has **View pickup on map** / **View drop-off on map** when that pin is shared; each opens a bottom sheet with one pin. The sheet closes if the pin is no longer shared.
 - **Owner steps.** Take a backup, apply changelog 017 with the Liquibase workflow (`update`; 4 changesets, 055–058, total 58), then build a new preview APK. Nothing was applied or deployed by Claude.
@@ -102,6 +105,39 @@ Helps the ride's creator book the cab in Uber and copy exact places into any cab
 - **What the sheet says.** Start the ride in VROAM too; VROAM doesn't book or pay and can't tell whether a cab was booked; opening Uber shares the chosen places with Uber; copy one place at a time and check the pin in the cab app before booking; use copied locations only to book this ride. Uber is named in plain text, with no logo and no claim of partnership.
 - **Privacy.** Links and copied text carry only places (coordinates and place names): never names, phone numbers, UPI IDs, notes or ride ids. Links and coordinates are never logged. Copying to the clipboard when the creator taps the button is the only time VROAM puts other people's coordinates anywhere on the phone (an exception to the earlier rule, decision log #25); what happens to the clipboard afterwards is up to the phone and the creator.
 - **Checked on an Android phone** (Samsung, Uber app installed, with public places only): the app link with two pins, a pin and a name, names only, and a name with spaces, symbols and Hindi letters all opened Uber with the right pickup and drop-off; pasting `lat, lng` into Uber's pickup, drop-off and stop fields found the spot (Uber then offers the nearest named place). Ola is set aside: its link needs a partner token VROAM doesn't have.
+
+## Exact places required (VROAM-23)
+
+Every new ride and seat request must have both places confirmed on the map (decision log #26). The app checks first; the database refuses anything else, including direct calls.
+
+**In the app**
+
+- From, To, Your pickup and Your drop-off are place fields that open the picker (above). **Next: Review & post** and **Request to join** do nothing until both places are set, and say which one is missing ("Choose where the ride starts on the map.", "Choose your drop-off on the map."). The rest of the form is kept.
+- A requester's fields start empty. The ride's route is a hint only, the picker never starts on the ride's pins, and a pending requester never receives them (the database rules above are unchanged).
+- The app always calls `create_ride_with_locations` and `request_to_join_with_cab_notice` with both pins. If the database still refuses (`VRG01`), the seat request form clears both places and asks for them again.
+
+**In the database** ([`020-require-pins.sql`](../liquibase/changelog/020-require-pins.sql), changesets 069–072)
+
+| Changeset | What it does |
+| --------- | ------------ |
+| 069 | `create_ride_with_locations` refuses a missing or partial pin with `VRG01` ("Please update VROAM: …"), then hands the pins to the ride's insert for this transaction only. |
+| 070 | The same for `request_to_join_with_locations`, which the VROAM-18 and VROAM-22 request functions call. |
+| 071 | A check on inserting into `rides` and `ride_requests` refuses any new row without two complete, in-range pairs (`VRG01`). This closes `create_ride`, `request_to_join` and any other way in, including the operator's own SQL. It runs on insert only, so existing rows can still be updated and account deletion can clear pins. |
+| 072 | Account deletion cancels a pending request and clears its pins in one update. Before, a second update deadlocked with the creator accepting that request at the same moment (found by the real-PostgreSQL race test once every request had pins). |
+
+A refused call is rolled back whole, so nothing is partly saved. A retry with the same request key, or a new request while one is pending, returns the first result before anything is inserted, so it still works (and never adds or changes pins).
+
+**Older app versions** (none of them shows the database's own text, so "Please update VROAM" reaches only logs and the raw error):
+
+| App version | Creating a ride or requesting a seat after 020 |
+| ----------- | ---------------------------------------------- |
+| Before VROAM-17 (no maps) | Always refused. The app shows "Something went wrong. Please try again." Nothing is saved. |
+| VROAM-17 to VROAM-22 | With both places pinned: works as before. With a typed-only place or one pin: refused; the app shows "A map pin was invalid. Choose the place on the map again, or remove the pin." ("remove the pin" no longer helps). Nothing is saved. |
+| VROAM-23 (this build) | Can't send without both pins; a refusal shows "A place isn’t pinned on the map. Choose both places on the map, then try again." |
+
+**Existing data.** Rides, requests and seats saved before 020 without pins still open, can be accepted, started, settled and completed, and show place names only. No coordinates are ever made from a place name. A new request to an old ride still needs the rider's own two pins. On such a ride, **Book a cab** has exact places only for what was pinned.
+
+**Release order.** Give testers the new build first, then apply changelog 020 (see [RELEASE.md](RELEASE.md)). The new build works on a database without 020, because it already sends both pins.
 
 ## Address search limits
 
@@ -125,6 +161,8 @@ When an account is deleted ([ACCOUNT_DELETION.md](ACCOUNT_DELETION.md)), a trigg
 - the user's pickup and drop-off coordinates on every request and seat;
 - the start and end coordinates of the rides they created (deletion is refused while they have an unfinished ride, so these rides are finished; the text labels stay so other riders' history still reads correctly);
 - their search counters.
+
+Since changelog 020, cancelling the user's pending requests clears their pins in the same update (changeset 072), so deletion can't deadlock with the creator accepting one of them.
 
 ## Owner steps (not done by Claude)
 
@@ -179,6 +217,14 @@ VROAM-18 applied this wording (updated for riders' pins) to `site/privacy/index.
 
 Geoapify, OpenFreeMap, Supabase and Google act as service providers; data is encrypted in transit. Since VROAM-18, pins are also shown to other users on the same ride; confirm against Google's current Data safety guidance whether that changes the "Shared" answer. Also remove "No location … are collected" from the RELEASE.md footnote when these answers are submitted.
 
+### Exact places required (VROAM-23): draft changes for review
+
+**Not applied** to `site/privacy/index.html` or [PRIVACY_POLICY.md](PRIVACY_POLICY.md) (`site/` publishes when merged to `main`). Apply with the release that ships changelog 020. In **Locations you choose**, replace the first two sentences:
+
+> ~~When you create a ride or request a seat, you can pin places on a map.~~ → When you create a ride or request a seat, you choose its places on a map; a ride or request can't be sent without them. VROAM saves the place name and the pin's coordinates you confirm.
+
+Nothing else changes: who sees pins, current location, address search and deletion are the same. **Data safety:** no change (location was already collected when the user confirms a place; it is still never collected in the background). Location stays required for using rides, but not the location **permission**: places can always be chosen by search or by moving the map.
+
 ### Booking a cab (VROAM-22): draft changes for review
 
 **Not applied** to `site/privacy/index.html` or [PRIVACY_POLICY.md](PRIVACY_POLICY.md): `site/` publishes when merged to `main`, so the owner applies these with the release that ships changelog 019.
@@ -193,7 +239,7 @@ Add a section right after **Locations you choose** (the existing text stays as i
 
 Not run yet. Use a preview build made after the owner steps above, on one small phone (≈ 5.5″) and one large phone (≈ 6.7″).
 
-1. **Popular place.** Create ride → Ride details → From → **Choose on map** → tap the search box: popular places appear before typing. Pick VJTI Campus → **Use this place** → From shows "VJTI Campus" and "Pinned on map". In Supabase → Edge Functions → geo-search → Invocations, confirm **no** call was made.
+1. **Popular place.** Create ride → Ride details → tap From → tap the search box: popular places appear before typing. Pick VJTI Campus → **Use this place** → From shows "VJTI Campus" and "Exact location set". In Supabase → Edge Functions → geo-search → Invocations, confirm **no** call was made.
 2. **Search.** To → Choose on map → type "Andheri station" slowly and quickly; results appear once after you stop typing; pick one; check that the name and pin are saved. Check search quality for 5–10 local places (the owner skipped the pre-build Geoapify test).
 3. **Map move.** Open the picker, drag the map: the address appears when the map stops; the name updates; type your own name, nudge the map: your name stays.
 4. **Current location.** Tap **Use my current location**: the permission prompt appears only now. Allow once: the map jumps to you. Repeat after denying in Settings: a message appears and search still works. Turn location off: the "turned off" message appears.
@@ -204,6 +250,8 @@ Not run yet. Use a preview build made after the owner steps above, on one small 
 9. **Keyboard and small screens.** With the keyboard open on the name field, **Use this place** stays reachable; nothing overlaps on the small phone.
 10. **TalkBack.** With TalkBack on, the map is skipped; search → pick a result → **Use this place** works end to end.
 11. **Legacy.** Open a ride created before VROAM-17: it shows as before with no map.
+
+(Since VROAM-23 a place can't be typed without the map; see the VROAM-23 steps below.)
 
 ## Riders' pins: real-device test steps
 
@@ -237,7 +285,27 @@ Not run yet on the finished feature (only the Uber link and pasting were checked
 8. **Status.** Lock the ride (all seats filled), then start it: the button stays. Enter the fare (awaiting settlement) or cancel a ride: the button is gone.
 9. **Small screen, large text, TalkBack.** With four riders on the small phone and the largest font size, everything scrolls and nothing is clipped; TalkBack reads each place as “A's pickup: <place>. Exact pin.” and each button with its hint.
 
+## Exact places required: real-device test steps
+
+Not run. On the new build, before and after applying changelog 020, on one small phone (≈ 5.5″) and one large phone (≈ 6.7″). Use public places only.
+
+1. **Each method, all four fields.** From, To, Your pickup and Your drop-off: set one with a popular place, one with a search result, one with **Use my current location** and one by moving the map. Each field shows the name and **Exact location set**. After a search result or current location the picker asks to check the pin.
+2. **Typed text only.** In the picker, type in the search box and in the name field without choosing anything: **Use this place** stays disabled.
+3. **Missing places.** Tap **Next: Review & post** with no places, then with only From: each missing place is named and the departure, seats and meeting point stay filled. The same for **Request to join**.
+4. **Change.** Change To after confirming it: the new name and pin replace the old; review shows the new End. Edit a place's name in the picker after moving the pin: the pin stays where it was.
+5. **Same spot.** Choose almost the same spot for both places: the warning shows in the picker and the form; posting still works.
+6. **Saved pins.** Post a ride and send a request; in the SQL editor, `rides` and `ride_requests` coordinates equal the confirmed pins, start/pickup in `origin_*` and end/drop-off in `destination_*`.
+7. **Failures.** Deny location permission; search for nonsense (no results); airplane mode (search offline, map may fail: **Try again**); all three failing at once shows one message with **Try again**.
+8. **Retry and double taps.** Turn on airplane mode, tap **Post ride**, turn it off, tap again: one ride. Double-tap **Request to join**: one request.
+9. **Book a cab.** On a new ride with two accepted riders on the new build, the creator's **Book a cab** sheet has exact pins for the ride and both riders.
+10. **Older build.** With 020 applied, on a VROAM-22 build: posting with a typed-only place fails with nothing saved; with both pinned it works.
+11. **Old rides.** A ride made before 020 without pins opens, accepts a new request (with the new rider's pins), starts, settles and completes, with names only.
+12. **Keyboard, large text, TalkBack.** With the largest font size, the place fields wrap without clipping; with the keyboard open on the picker's name field, **Use this place** stays reachable; with TalkBack, search → pick a result → **Use this place** sets the field, which reads "From: <name>, exact location set".
+13. **Deletion.** Delete an account that has a pending request: the request is cancelled and its coordinates are NULL.
+
 ## Known limitations
+
+- VROAM-23: exact places are untested on real devices. The 50 m "almost the same spot" distance is a product choice that can be tuned. Older app versions can't show "Please update VROAM"; they show their generic or pin message (table above).
 
 - Booking a cab (VROAM-22) offers Uber only (Android). Ola needs a partner token (`utm_source`) from Ola, so it isn't built; other cab apps and iOS are out of scope. Uber's app link isn't versioned by Uber and could change; the copy buttons work with any cab app. Place names are what riders typed and are sent and copied as they are.
 

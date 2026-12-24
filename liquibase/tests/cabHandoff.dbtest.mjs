@@ -10,6 +10,7 @@ import { after, before, describe, it } from 'node:test';
 import {
   applyChangesets,
   asCaller,
+  asCallerBeforePins,
   createDatabase,
   loadChangesets,
   rollbackChangesets,
@@ -81,8 +82,10 @@ function helpers(db) {
    *   'shared' the VROAM-18 app: the sharing notice only
    *   'pins'   the VROAM-17 app: pins without any notice
    *   'plain'  older apps: place names only
+   * Since changelog 020 every new request needs both pins, so beforePins saves the request as
+   * it could be saved before then (the 'plain' app's requests already in the database).
    */
-  const request = async (rider, ride, { app = 'cab', pickup = PICKUP.alice, dropoff = DROPOFF.alice, share = true, cab = true, key = randomUUID(), origin = 'Kandivali', destination = 'Dadar' } = {}) => {
+  const request = async (rider, ride, { app = 'cab', pickup = PICKUP.alice, dropoff = DROPOFF.alice, share = true, cab = true, key = randomUUID(), origin = 'Kandivali', destination = 'Dadar', beforePins = false } = {}) => {
     const pins = [pickup?.[0] ?? null, pickup?.[1] ?? null, dropoff?.[0] ?? null, dropoff?.[1] ?? null];
     const sql = {
       cab: ['SELECT * FROM public.request_to_join_with_cab_notice($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)', [key, ride, origin, destination, ...pins, share, cab]],
@@ -90,6 +93,7 @@ function helpers(db) {
       pins: ['SELECT * FROM public.request_to_join_with_locations($1, $2, $3, $4, $5, $6, $7, $8)', [key, ride, origin, destination, ...pins]],
       plain: ['SELECT * FROM public.request_to_join($1, $2, $3, $4)', [key, ride, origin, destination]],
     }[app];
+    if (beforePins) return (await asCallerBeforePins(db, rider, (tx) => tx.query(...sql))).rows[0];
     return (await call(rider, ...sql)).rows[0];
   };
   const respond = (requestId, accept) => scalar(ids.cara, 'SELECT public.respond_to_join_request($1, $2)', [requestId, accept]);
@@ -286,9 +290,9 @@ describe('booking a cab (changelog 019)', () => {
       );
     });
 
-    it('counts a request from an app without pins as having no exact pin', async () => {
+    it('counts a request saved before changelog 020 from an app without pins as having no exact pin', async () => {
       const ride = await h.createRide();
-      await h.join(ids.dave, ride, { app: 'plain', origin: 'Andheri', destination: 'Worli' });
+      await h.join(ids.dave, ride, { app: 'plain', origin: 'Andheri', destination: 'Worli', beforePins: true });
       assert.deepEqual((await h.rows(ids.cara, ride)).slice(1).map((r) => [r.pickup, r.dropoff, r.pickupPoint, r.dropoffPoint]), [
         ['Andheri', 'Worli', null, null],
       ]);
@@ -319,10 +323,15 @@ describe('booking a cab (changelog 019)', () => {
       assert.equal((await h.requestFlag(second.request_id)).cab_notice_shown, true);
     });
 
-    it('returns only the pins a rider set: a pickup pin alone, or a drop-off pin alone', async () => {
+    it('returns only the pins a rider set before changelog 020: a pickup pin alone, or a drop-off pin alone', async () => {
       const ride = await h.createRide();
-      await h.join(ids.alice, ride, { pickup: PICKUP.alice, dropoff: null });
-      await h.join(ids.amy, ride, { pickup: null, dropoff: DROPOFF.amy });
+      await h.join(ids.alice, ride, { pickup: PICKUP.alice, dropoff: DROPOFF.alice });
+      await h.join(ids.amy, ride, { pickup: PICKUP.amy, dropoff: DROPOFF.amy });
+      // Before changelog 020 a rider could pin one place only; new requests need both.
+      for (const table of ['ride_requests', 'ride_members']) {
+        await h.owner(`UPDATE public.${table} SET destination_lat = NULL, destination_lng = NULL WHERE ride_id = $1 AND user_id = $2`, [ride, ids.alice]);
+        await h.owner(`UPDATE public.${table} SET origin_lat = NULL, origin_lng = NULL WHERE ride_id = $1 AND user_id = $2`, [ride, ids.amy]);
+      }
       assert.deepEqual(await h.view(ids.cara, ride), {
         ride: [START, END],
         'Alice Iyer': [PICKUP.alice, null],

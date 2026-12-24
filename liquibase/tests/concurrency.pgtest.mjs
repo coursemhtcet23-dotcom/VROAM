@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
-import { loadChangesets, SUPABASE_AUTH_SIGN_IN_TABLES, SUPABASE_STUB } from './harness.mjs';
+import { loadChangesets, SUPABASE_AUTH_SIGN_IN_TABLES, SUPABASE_STUB, TEST_PIN_COLUMNS, TEST_PIN_VALUES } from './harness.mjs';
 
 const exe = (name) => (process.platform === 'win32' ? `${name}.exe` : name);
 
@@ -98,13 +98,13 @@ function rideWithRequests(seats, requesters) {
   const requests = requesters.map(() => randomUUID());
   sql(`
     BEGIN;
-    INSERT INTO public.rides (id, creator_id, origin, destination, departure_time, seats_limit, ride_type, split_method)
-    VALUES ('${ride}', '${ids.cara}', 'Borivali West', 'NMIMS', now() + interval '3 hours', ${seats}, 'cab', 'equal');
+    INSERT INTO public.rides (id, creator_id, origin, destination, departure_time, seats_limit, ride_type, split_method, ${TEST_PIN_COLUMNS})
+    VALUES ('${ride}', '${ids.cara}', 'Borivali West', 'NMIMS', now() + interval '3 hours', ${seats}, 'cab', 'equal', ${TEST_PIN_VALUES});
     INSERT INTO public.ride_communities (ride_id, community_id) VALUES ('${ride}', '${ids.community}');
     ${requesters
       .map(
         (user, i) =>
-          `INSERT INTO public.ride_requests (id, ride_id, user_id, origin, destination) VALUES ('${requests[i]}', '${ride}', '${user}', 'Kandivali West', 'NMIMS');`,
+          `INSERT INTO public.ride_requests (id, ride_id, user_id, origin, destination, ${TEST_PIN_COLUMNS}) VALUES ('${requests[i]}', '${ride}', '${user}', 'Kandivali West', 'NMIMS', ${TEST_PIN_VALUES});`,
       )
       .join('\n')}
     COMMIT;
@@ -229,7 +229,7 @@ describe('real PostgreSQL (disposable cluster)', { skip: binDir ? false : 'Postg
         session(
           asUser(
             riders[5],
-            `SELECT request_id FROM public.request_to_join('${randomUUID()}', '${ride}', 'Malad West', 'NMIMS');`,
+            `SELECT request_id FROM public.request_to_join_with_locations('${randomUUID()}', '${ride}', 'Malad West', 'NMIMS', ${TEST_PIN_VALUES});`,
           ),
         ),
       ),
@@ -358,8 +358,8 @@ describe('real PostgreSQL (disposable cluster)', { skip: binDir ? false : 'Postg
     const ride = randomUUID();
     sql(`
       BEGIN;
-      INSERT INTO public.rides (id, creator_id, origin, destination, departure_time, seats_limit, ride_type, split_method)
-      VALUES ('${ride}', '${ids.cara}', 'Borivali West', 'NMIMS', now() + interval '3 hours', 4, 'cab', 'equal');
+      INSERT INTO public.rides (id, creator_id, origin, destination, departure_time, seats_limit, ride_type, split_method, ${TEST_PIN_COLUMNS})
+      VALUES ('${ride}', '${ids.cara}', 'Borivali West', 'NMIMS', now() + interval '3 hours', 4, 'cab', 'equal', ${TEST_PIN_VALUES});
       INSERT INTO public.ride_communities (ride_id, community_id) VALUES ('${ride}', '${ids.community}');
       ${riderIds
         .map(
@@ -600,7 +600,7 @@ it('staff deciding one membership request at once: one decision, one audit row, 
         session(
           asUser(
             user,
-            `SELECT public.create_ride(gen_random_uuid(), 'Andheri', 'NMIMS', now() + interval '4 hours', 2, 'auto', 'equal', NULL, NULL, ARRAY['${ids.community}']::uuid[]);`,
+            `SELECT public.create_ride_with_locations(gen_random_uuid(), 'Andheri', 'NMIMS', now() + interval '4 hours', 2, 'auto', 'equal', NULL, NULL, ARRAY['${ids.community}']::uuid[], ${TEST_PIN_VALUES});`,
           ),
         ),
         session(asUser(ids.cara, `SELECT public.respond_to_join_request('${requests[0]}', true);`)),
@@ -682,8 +682,8 @@ it('staff deciding one membership request at once: one decision, one audit row, 
     const ride = randomUUID();
     sql(`
       BEGIN;
-      INSERT INTO public.rides (id, creator_id, origin, destination, departure_time, seats_limit, ride_type, split_method)
-      VALUES ('${ride}', '${ids.cara}', 'Borivali West', 'NMIMS', now() + interval '3 hours', 4, 'cab', 'equal');
+      INSERT INTO public.rides (id, creator_id, origin, destination, departure_time, seats_limit, ride_type, split_method, ${TEST_PIN_COLUMNS})
+      VALUES ('${ride}', '${ids.cara}', 'Borivali West', 'NMIMS', now() + interval '3 hours', 4, 'cab', 'equal', ${TEST_PIN_VALUES});
       INSERT INTO public.ride_communities (ride_id, community_id) VALUES ('${ride}', '${ids.community}');
       ${riderIds
         .map(
