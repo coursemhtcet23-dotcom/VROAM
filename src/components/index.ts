@@ -32,7 +32,7 @@ export { EmptyState, ErrorState, StateMessage } from './StateMessage';
 export { StatusPill, type StatusTone } from './StatusPill';
 export { SummaryCard } from './SummaryCard';
 export { TextField } from './TextField';
-export { LocationPinRow } from './LocationPinRow';
+export { PlaceField } from './PlaceField';
 export { LocationsMap, PinGlyph, type MapPin, type MapPinKind } from './LocationsMap';
 export { PinPreviewSheet } from './PinPreviewSheet';
 export { RiderPinList } from './RiderPinList';

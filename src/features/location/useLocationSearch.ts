@@ -26,6 +26,8 @@ export interface LocationSearchState {
   noResults: boolean;
   popularError: LocationError | null;
   retryPopular: () => void;
+  /** Asks again for the latest query (after a failed search). */
+  retrySearch: () => void;
 }
 
 /**
@@ -44,6 +46,7 @@ export function useLocationSearch(
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<LocationError | null>(null);
   const [noResults, setNoResults] = useState(false);
+  const [searchAttempt, setSearchAttempt] = useState(0);
   const latest = useRef(0);
   const nearRef = useRef(near);
   useEffect(() => {
@@ -88,7 +91,7 @@ export function useLocationSearch(
       });
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [repository, trimmed, shouldSearch]);
+  }, [repository, trimmed, shouldSearch, searchAttempt]);
 
   const setQuery = useCallback((text: string) => {
     setQueryState(text);
@@ -109,5 +112,10 @@ export function useLocationSearch(
     noResults,
     popularError,
     retryPopular: () => setPopularAttempt((n) => n + 1),
+    retrySearch: () => {
+      setError(null);
+      setSearching(shouldSearch);
+      setSearchAttempt((n) => n + 1);
+    },
   };
 }

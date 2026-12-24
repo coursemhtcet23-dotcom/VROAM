@@ -36,6 +36,7 @@ import {
 import { resolvePicker } from '../../features/location/pickLocation';
 import {
   formatPoint,
+  isAlmostSameSpot,
   PLACE_NAME_MAX,
   roundPoint,
   SEARCH_MIN_CHARS,
@@ -56,6 +57,16 @@ type AddressState =
 
 /** Where the name came from: a suggestion or the user keep theirs when the pin moves. */
 type NameSource = 'initial' | 'suggestion' | 'pin' | 'user';
+
+/** Asks the user to check a pin that may not be exact (an address match or a location fix). */
+export const CHECK_PIN_SEARCH =
+  'Search results can be a little off. Check the pin is on the exact spot, and move the map to adjust it.';
+export const checkPinLocation = (accuracyMetres: number | null) =>
+  accuracyMetres === null
+    ? 'Your location may be a little off. Check the pin is on the exact spot, and move the map to adjust it.'
+    : `Your location may be off by about ${accuracyMetres} m. Check the pin is on the exact spot, and move the map to adjust it.`;
+export const ALL_FAILED =
+  'The map, address search and your location aren’t working right now. Check your internet connection, then try again.';
 
 function SuggestionRow({ place, onPress }: { place: PlaceSuggestion; onPress: () => void }) {
   return (
@@ -89,7 +100,7 @@ function Picker({
   navigation,
   route,
 }: RootStackScreenProps<'LocationPicker'> & { repository: LocationRepository }) {
-  const { requestId, title, initial, near, sharingNotice } = route.params;
+  const { requestId, title, initial, near, sharingNotice, other } = route.params;
   const startCenter = initial?.point ?? near ?? DEFAULT_MAP_CENTER;
   const camera = useRef<CameraRef>(null);
   const [point, setPoint] = useState<GeoPoint | null>(initial?.point ?? null);
@@ -101,6 +112,10 @@ function Picker({
   const [locating, setLocating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [mapFailed, setMapFailed] = useState(false);
+  /** Remounts the map for "Try again" after it failed to load. */
+  const [mapAttempt, setMapAttempt] = useState(0);
+  const [locationFailed, setLocationFailed] = useState(false);
+  const [checkPin, setCheckPin] = useState<string | null>(null);
   const lookup = useRef(0);
   const search = useLocationSearch(repository, point ?? startCenter);
 
@@ -143,6 +158,8 @@ function Picker({
     setNameError(undefined);
     setAddress(place.address ? { status: 'found', address: place.address } : { status: 'idle' });
     setNotice(null);
+    // VROAM's popular places are pinned by hand; address matches may be approximate.
+    setCheckPin(place.source === 'search' ? CHECK_PIN_SEARCH : null);
     search.setQuery('');
     setSearchFocused(false);
     moveCamera(place.point);
@@ -155,6 +172,7 @@ function Picker({
     const next = roundPoint({ lat, lng });
     setPoint(next);
     setNotice(null);
+    setCheckPin(null); // the user has placed the pin themselves
     const fill = nameSource === 'pin' || nameSource === 'initial' || !name.trim();
     lookUpAddress(next, fill);
   };
@@ -166,8 +184,11 @@ function Picker({
     setLocating(false);
     if (!result.ok) {
       setNotice(currentLocationMessages[result.reason]);
+      setLocationFailed(true);
       return;
     }
+    setLocationFailed(false);
+    setCheckPin(checkPinLocation(result.accuracyMetres));
     setPoint(result.point);
     moveCamera(result.point);
     const fill = nameSource !== 'user' || !name.trim();
@@ -182,6 +203,21 @@ function Picker({
     resolvePicker(requestId, { name: name.trim(), point });
     navigation.goBack();
   };
+
+  const retryMap = () => {
+    setMapFailed(false);
+    setMapAttempt((n) => n + 1);
+  };
+  const searchFailed = search.error !== null || search.popularError !== null;
+  const allFailed = mapFailed && locationFailed && searchFailed;
+  const retryAll = () => {
+    retryMap();
+    setLocationFailed(false);
+    setNotice(null);
+    search.retryPopular();
+    search.retrySearch();
+  };
+  const sameSpot = other && isAlmostSameSpot(point, other.point) ? other.label : null;
 
   const addressLine = (() => {
     switch (address.status) {
@@ -243,6 +279,7 @@ function Picker({
             importantForAccessibility="no-hide-descendants"
           >
             <Map
+              key={mapAttempt}
               testID="location-map"
               style={styles.flex}
               mapStyle={mapStyleUrl()}
@@ -266,13 +303,34 @@ function Picker({
               <Ionicons name="location" size={40} color={colors.destination} style={styles.pin} />
             </View>
           </View>
-          {mapFailed ? (
-            <AppText variant="caption" color="danger" accessibilityLiveRegion="polite">
-              The map couldn’t load. Search for the place, or use your current location.
-            </AppText>
+          {mapFailed && !allFailed ? (
+            <View style={styles.mapFailed}>
+              <AppText
+                variant="caption"
+                color="danger"
+                accessibilityLiveRegion="polite"
+                style={styles.flex}
+              >
+                The map couldn’t load. Search for the place, or use your current location.
+              </AppText>
+              <Button testID="retry-map" variant="tertiary" label="Try again" onPress={retryMap} />
+            </View>
           ) : null}
 
           <View style={styles.panel}>
+            {allFailed ? (
+              <View style={styles.allFailed} testID="all-failed">
+                <AppText variant="caption" color="danger" accessibilityLiveRegion="polite">
+                  {ALL_FAILED}
+                </AppText>
+                <Button
+                  testID="retry-all"
+                  variant="secondary"
+                  label="Try again"
+                  onPress={retryAll}
+                />
+              </View>
+            ) : null}
             <Button
               testID="use-current-location"
               variant="tertiary"
@@ -281,9 +339,29 @@ function Picker({
               onPress={() => void locateMe()}
               leading={<Ionicons name="locate" size={sizes.listIcon} color={colors.primary} />}
             />
-            {notice ? (
+            {notice && !allFailed ? (
               <AppText variant="caption" color="danger" accessibilityLiveRegion="polite">
                 {notice}
+              </AppText>
+            ) : null}
+            {checkPin ? (
+              <AppText
+                variant="caption"
+                color="primary"
+                accessibilityLiveRegion="polite"
+                testID="check-pin"
+              >
+                {checkPin}
+              </AppText>
+            ) : null}
+            {sameSpot ? (
+              <AppText
+                variant="caption"
+                color="primary"
+                accessibilityLiveRegion="polite"
+                testID="same-spot"
+              >
+                This is almost the same spot as {sameSpot}. Check you chose the right places.
               </AppText>
             ) : null}
             {addressLine ? (
@@ -449,4 +527,11 @@ const styles = StyleSheet.create({
     borderTopRightRadius: radius.md,
   },
   credits: { gap: spacing.xxs },
+  mapFailed: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingHorizontal: spacing.gutter,
+  },
+  allFailed: { gap: spacing.md },
 });

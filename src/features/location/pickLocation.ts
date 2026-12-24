@@ -34,6 +34,8 @@ export interface PickOptions {
   near?: GeoPoint | null;
   /** Who will see this pin (VROAM-18), shown in the picker. Seat requests only. */
   sharingNotice?: string;
+  /** The other place of the pair, for the "almost the same spot" warning (VROAM-23). */
+  other?: { label: string; point: GeoPoint } | null;
 }
 
 /** Opens the full-screen location picker and calls `onPicked` with the confirmed place. */
@@ -44,7 +46,7 @@ export function usePickLocation(onPicked: (picked: PickedLocation) => void) {
     callback.current = onPicked;
   });
   return useCallback(
-    ({ title, initial = null, near = null, sharingNotice }: PickOptions) => {
+    ({ title, initial = null, near = null, sharingNotice, other = null }: PickOptions) => {
       const requestId = registerPicker((picked) => {
         if (picked) callback.current(picked);
       });
@@ -54,6 +56,7 @@ export function usePickLocation(onPicked: (picked: PickedLocation) => void) {
         initial,
         near,
         ...(sharingNotice ? { sharingNotice } : {}),
+        ...(other ? { other } : {}),
       });
     },
     [navigation],

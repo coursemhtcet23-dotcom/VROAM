@@ -10,6 +10,7 @@ import { after, before, describe, it } from 'node:test';
 import {
   applyChangesets,
   asCaller,
+  asCallerBeforePins,
   createDatabase,
   loadChangesets,
   rollbackChangesets,
@@ -103,7 +104,7 @@ function helpers(db) {
   const seatOf = async (ride, userId) =>
     (await owner('SELECT id FROM public.ride_members WHERE ride_id = $1 AND user_id = $2 AND status = $3', [ride, userId, 'active']))[0].id;
 
-  return { call, scalar, owner, asRole, createRide, request, respond, join, rows, view, seatOf };
+  return { db, call, scalar, owner, asRole, createRide, request, respond, join, rows, view, seatOf };
 }
 
 describe('changelog 017 round trip', () => {
@@ -385,11 +386,19 @@ describe('riders’ pins (changelog 017)', () => {
   });
 
   describe('partial and shared pins', () => {
-    it('handles riders with both pins, one pin and no pins, and two riders at the same pickup', async () => {
+    it('handles riders with both pins, one pin and no pins (saved before changelog 020), and two riders at the same pickup', async () => {
       const ride = await h.createRide();
-      await h.join(ids.alice, ride, { pickup: PICKUP.alice, dropoff: null });
+      await h.join(ids.alice, ride, { pickup: PICKUP.alice, dropoff: DROPOFF.alice });
+      // Before changelog 020 a rider could pin one place only, or none; new requests need both.
+      for (const table of ['ride_requests', 'ride_members']) {
+        await h.owner(`UPDATE public.${table} SET destination_lat = NULL, destination_lng = NULL WHERE ride_id = $1 AND user_id = $2`, [ride, ids.alice]);
+      }
       await h.join(ids.amy, ride, { pickup: PICKUP.alice, dropoff: DROPOFF.amy });
-      const none = await h.request(ids.bob, ride, { pickup: null, dropoff: null, origin: 'Goregaon', destination: 'Sion' });
+      const none = (
+        await asCallerBeforePins(h.db, ids.bob, (tx) =>
+          tx.query('SELECT * FROM public.request_to_join($1, $2, $3, $4)', [randomUUID(), ride, 'Goregaon', 'Sion']),
+        )
+      ).rows[0];
       assert.deepEqual(await h.view(ids.cara, ride), {
         'Alice Iyer': ['accepted', PICKUP.alice, null],
         'Amy Das': ['accepted', PICKUP.alice, DROPOFF.amy],

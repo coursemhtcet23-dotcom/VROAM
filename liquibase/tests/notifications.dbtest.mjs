@@ -13,6 +13,7 @@ import {
   loadChangesets,
   rollbackChangesets,
   sqlStateOf,
+  TEST_PINS,
 } from './harness.mjs';
 
 const changesets = loadChangesets();
@@ -65,7 +66,7 @@ function helpers(getDb) {
   const scalar = (userId, sql, params) => call(userId, sql, params).then((r) => Object.values(r.rows[0])[0]);
 
   const createRide = (creator = ids.cara, hours = 3) =>
-    scalar(creator, 'SELECT public.create_ride($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)', [
+    scalar(creator, 'SELECT public.create_ride_with_locations($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)', [
       randomUUID(),
       'Borivali West',
       'NMIMS',
@@ -76,10 +77,11 @@ function helpers(getDb) {
       'Outside Gate 1',
       null,
       [ids.a],
+      ...TEST_PINS,
     ]);
   /** Requests with a pickup that only the requester and creator may see. */
   const request = (rider, ride, key = randomUUID()) =>
-    call(rider, 'SELECT * FROM public.request_to_join($1, $2, $3, $4)', [key, ride, 'Kandivali Secret Lane', 'NMIMS']).then(
+    call(rider, 'SELECT * FROM public.request_to_join_with_locations($1, $2, $3, $4, $5, $6, $7, $8)', [key, ride, 'Kandivali Secret Lane', 'NMIMS', ...TEST_PINS]).then(
       (r) => r.rows[0].request_id,
     );
   const respond = (creator, requestId, accept) =>

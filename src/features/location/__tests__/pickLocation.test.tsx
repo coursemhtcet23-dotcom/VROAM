@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
-import { LocationPinRow } from '../../../components';
+import { PlaceField } from '../../../components';
 import { viewFor } from '../../../components/LocationsMap';
 import { registerPicker, resolvePicker, usePickLocation } from '../pickLocation';
 import type { PickedLocation } from '../places';
@@ -16,12 +16,12 @@ const VJTI: PickedLocation = { name: 'VJTI Campus', point: { lat: 19.022978, lng
 function Harness({ onPicked }: { onPicked: (p: PickedLocation) => void }) {
   const pick = usePickLocation(onPicked);
   return (
-    <LocationPinRow
+    <PlaceField
       testID="pin"
       label="From"
-      pinned={false}
-      onPick={() => pick({ title: 'From', near: VJTI.point })}
-      onRemove={jest.fn()}
+      name={null}
+      placeholder="Choose where the ride starts"
+      onPress={() => pick({ title: 'From', near: VJTI.point })}
     />
   );
 }
@@ -42,7 +42,7 @@ describe('pickLocation', () => {
     const onPicked = jest.fn();
     await render(<Harness onPicked={onPicked} />);
     await act(async () => {
-      fireEvent.press(screen.getByLabelText('Choose From on the map'));
+      fireEvent.press(screen.getByLabelText('From: not chosen'));
     });
     expect(mockNavigate).toHaveBeenCalledWith('LocationPicker', {
       requestId: expect.any(String),
@@ -55,7 +55,7 @@ describe('pickLocation', () => {
     expect(onPicked).not.toHaveBeenCalled();
 
     await act(async () => {
-      fireEvent.press(screen.getByLabelText('Choose From on the map'));
+      fireEvent.press(screen.getByLabelText('From: not chosen'));
     });
     const second = (mockNavigate.mock.calls[1]?.[1] as { requestId: string }).requestId;
     expect(second).not.toBe(first);
@@ -63,17 +63,62 @@ describe('pickLocation', () => {
     expect(onPicked).toHaveBeenCalledWith(VJTI);
   });
 
-  it('shows a pinned place with Change and Remove', async () => {
-    const onPick = jest.fn();
-    const onRemove = jest.fn();
-    await render(<LocationPinRow label="To" pinned onPick={onPick} onRemove={onRemove} />);
-    expect(screen.getByText('Pinned on map')).toBeOnTheScreen();
+  it('shows an empty place as not chosen, with no way to type a name', async () => {
+    await render(
+      <PlaceField
+        label="To"
+        name={null}
+        placeholder="Choose where the ride ends"
+        onPress={jest.fn()}
+      />,
+    );
+    expect(screen.getByText('Choose where the ride ends')).toBeOnTheScreen();
+    expect(screen.getByText('Choose on map')).toBeOnTheScreen();
+    expect(screen.queryByText('Exact location set')).toBeNull();
+    // The placeholder is plain text, not a text input: the name comes only from the picker.
+    expect(screen.queryByPlaceholderText('Choose where the ride ends')).toBeNull();
+  });
+
+  it('shows a confirmed place with its name, Exact location set and Change', async () => {
+    const onPress = jest.fn();
+    await render(
+      <PlaceField
+        label="To"
+        name="VJTI Campus"
+        placeholder="Choose where the ride ends"
+        onPress={onPress}
+        error={undefined}
+      />,
+    );
+    expect(screen.getByText('VJTI Campus')).toBeOnTheScreen();
+    expect(screen.getByText('Exact location set')).toBeOnTheScreen();
+    expect(screen.getByText('Change')).toBeOnTheScreen();
     await act(async () => {
-      fireEvent.press(screen.getByLabelText('Change the To pin'));
-      fireEvent.press(screen.getByLabelText('Remove the To pin'));
+      fireEvent.press(screen.getByLabelText('To: VJTI Campus, exact location set'));
     });
-    expect(onPick).toHaveBeenCalled();
-    expect(onRemove).toHaveBeenCalled();
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes the other place of the pair to the picker for the same-spot warning', async () => {
+    function Pair() {
+      const pick = usePickLocation(jest.fn());
+      return (
+        <PlaceField
+          label="To"
+          name={null}
+          placeholder="Choose where the ride ends"
+          onPress={() => pick({ title: 'To', other: { label: 'From', point: VJTI.point } })}
+        />
+      );
+    }
+    await render(<Pair />);
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('To: not chosen'));
+    });
+    expect(mockNavigate).toHaveBeenCalledWith(
+      'LocationPicker',
+      expect.objectContaining({ other: { label: 'From', point: VJTI.point } }),
+    );
   });
 });
 

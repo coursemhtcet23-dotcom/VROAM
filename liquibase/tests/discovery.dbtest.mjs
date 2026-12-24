@@ -11,6 +11,9 @@ import {
   loadChangesets,
   rollbackChangesets,
   sqlStateOf,
+  TEST_PIN_COLUMNS,
+  TEST_PIN_VALUES,
+  TEST_PINS,
 } from './harness.mjs';
 
 const changesets = loadChangesets();
@@ -88,7 +91,7 @@ describe('ride discovery (changelog 006)', () => {
       ...overrides,
     };
     return as(userId, (tx) =>
-      tx.query('SELECT public.create_ride($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) AS id', [
+      tx.query('SELECT public.create_ride_with_locations($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) AS id', [
         randomUUID(),
         a.origin,
         a.destination,
@@ -99,6 +102,7 @@ describe('ride discovery (changelog 006)', () => {
         a.meetingPoint,
         a.notes,
         a.communities,
+        ...TEST_PINS,
       ]),
     ).then((r) => r.rows[0].id);
   };
@@ -284,7 +288,7 @@ describe('ride discovery (changelog 006)', () => {
       assert.equal(Number((await row()).filled_seats), 1);
       assert.equal((await row()).seats_limit, 3);
       await db.query(
-        `INSERT INTO public.ride_requests (ride_id, user_id, origin, destination) VALUES ($1, $2, 'A', 'B')`,
+        `INSERT INTO public.ride_requests (ride_id, user_id, origin, destination, ${TEST_PIN_COLUMNS}) VALUES ($1, $2, 'A', 'B', ${TEST_PIN_VALUES})`,
         [ride, ids.eve],
       );
       assert.equal(Number((await row()).filled_seats), 1);

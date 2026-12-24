@@ -35,9 +35,9 @@ export interface JoinRequestInput {
   /** The requester's own pickup and drop-off labels. */
   origin: string;
   destination: string;
-  /** Map pins confirmed in the picker (VROAM-17); omitted or null for typed-only places. */
-  originPoint?: GeoPoint | null;
-  destinationPoint?: GeoPoint | null;
+  /** Map pins confirmed in the picker; both are required (VROAM-23). */
+  originPoint: GeoPoint;
+  destinationPoint: GeoPoint;
   /**
    * True when the app showed the pin-sharing notice while these pins were set (VROAM-18).
    * Pins sent without it are never shown to anyone else.
@@ -55,18 +55,29 @@ export const REQUEST_LABEL_MAX = 120;
 
 export type JoinLabelErrors = Partial<Record<'origin' | 'destination', string>>;
 
-/** Client-side check for instant feedback; the database enforces the same rule. */
-export function validateJoinLabels(origin: string, destination: string): JoinLabelErrors {
+export const PICKUP_PIN_MISSING = 'Choose your pickup on the map.';
+export const DROPOFF_PIN_MISSING = 'Choose your drop-off on the map.';
+
+/**
+ * Client-side check for instant feedback; the database enforces the same rules. Both places
+ * must be confirmed on the map (VROAM-23): a name alone is not enough.
+ */
+export function validateJoinPlaces(
+  origin: string,
+  destination: string,
+  originPoint: GeoPoint | null,
+  destinationPoint: GeoPoint | null,
+): JoinLabelErrors {
   const errors: JoinLabelErrors = {};
   const from = origin.trim();
   const to = destination.trim();
-  if (!from) errors.origin = 'Enter your pickup area.';
+  if (!originPoint || !from) errors.origin = PICKUP_PIN_MISSING;
   else if (from.length > REQUEST_LABEL_MAX)
     errors.origin = `Use ${REQUEST_LABEL_MAX} characters or fewer.`;
-  if (!to) errors.destination = 'Enter where you’re going.';
+  if (!destinationPoint || !to) errors.destination = DROPOFF_PIN_MISSING;
   else if (to.length > REQUEST_LABEL_MAX)
     errors.destination = `Use ${REQUEST_LABEL_MAX} characters or fewer.`;
-  if (from && to && from.toLowerCase() === to.toLowerCase()) {
+  else if (from && from.toLowerCase() === to.toLowerCase()) {
     errors.destination = 'Your drop-off must be different from your pickup.';
   }
   return errors;

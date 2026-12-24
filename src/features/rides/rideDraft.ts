@@ -18,7 +18,10 @@ export interface RideDraft {
   audienceNames: readonly string[];
   origin: string;
   destination: string;
-  /** Map pins confirmed in the picker (VROAM-17); null for a typed-only place. */
+  /**
+   * Map pins confirmed in the picker; null until the place is chosen on the map. Both are
+   * required to post (VROAM-23); `origin`/`destination` are the names kept with them.
+   */
   originPoint: GeoPoint | null;
   destinationPoint: GeoPoint | null;
   departure: Date | null;
@@ -57,17 +60,23 @@ export type DetailsField =
 
 export type DetailsErrors = Partial<Record<DetailsField, string>>;
 
-/** Client-side mirror of create_ride's checks, for field-level feedback. */
+export const ORIGIN_PIN_MISSING = 'Choose where the ride starts on the map.';
+export const DESTINATION_PIN_MISSING = 'Choose where the ride ends on the map.';
+
+/**
+ * Client-side mirror of create_ride_with_locations' checks, for field-level feedback. Both
+ * places must be confirmed on the map (VROAM-23); the database refuses a ride without them.
+ */
 export function validateDetails(draft: RideDraft, now: Date = new Date()): DetailsErrors {
   const errors: DetailsErrors = {};
   const origin = draft.origin.trim();
   const destination = draft.destination.trim();
 
-  if (!origin) errors.origin = 'Enter where the ride starts.';
+  if (!draft.originPoint || !origin) errors.origin = ORIGIN_PIN_MISSING;
   else if (origin.length > ROUTE_LABEL_MAX)
     errors.origin = `Keep this under ${ROUTE_LABEL_MAX} characters.`;
 
-  if (!destination) errors.destination = 'Enter where the ride ends.';
+  if (!draft.destinationPoint || !destination) errors.destination = DESTINATION_PIN_MISSING;
   else if (destination.length > ROUTE_LABEL_MAX)
     errors.destination = `Keep this under ${ROUTE_LABEL_MAX} characters.`;
   else if (origin && origin.toLowerCase() === destination.toLowerCase())

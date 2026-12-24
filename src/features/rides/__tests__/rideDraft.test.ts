@@ -1,6 +1,8 @@
 import {
+  DESTINATION_PIN_MISSING,
   emptyDraft,
   hasErrors,
+  ORIGIN_PIN_MISSING,
   validateAudience,
   validateDetails,
   type RideDraft,
@@ -12,6 +14,9 @@ const valid = (overrides: Partial<RideDraft> = {}): RideDraft => ({
   communityIds: ['c1'],
   origin: 'Borivali West',
   destination: 'NMIMS (Via Park)',
+  // Made-up points: both places are confirmed on the map (VROAM-23).
+  originPoint: { lat: 19.2289, lng: 72.857208 },
+  destinationPoint: { lat: 19.022978, lng: 72.856978 },
   departure: new Date('2026-12-21T06:00:00Z'),
   ...overrides,
 });
@@ -33,6 +38,23 @@ describe('validateDetails', () => {
     );
     expect(Object.keys(errors).sort()).toEqual(
       ['departure', 'destination', 'meetingPoint', 'origin'].sort(),
+    );
+  });
+
+  it('needs both places confirmed on the map, and says which one is missing', () => {
+    expect(validateDetails(valid({ originPoint: null }), now)).toEqual({
+      origin: ORIGIN_PIN_MISSING,
+    });
+    expect(validateDetails(valid({ destinationPoint: null }), now)).toEqual({
+      destination: DESTINATION_PIN_MISSING,
+    });
+    expect(validateDetails(valid({ originPoint: null, destinationPoint: null }), now)).toEqual({
+      origin: ORIGIN_PIN_MISSING,
+      destination: DESTINATION_PIN_MISSING,
+    });
+    // A typed name without a pin is not a place.
+    expect(validateDetails(valid({ origin: 'Borivali West', originPoint: null }), now).origin).toBe(
+      ORIGIN_PIN_MISSING,
     );
   });
 

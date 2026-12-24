@@ -124,6 +124,11 @@ export type RootStackParamList = {
     near: GeoPoint | null;
     /** Who will see this pin (VROAM-18); seat requests only, never a ride's From/To. */
     sharingNotice?: string;
+    /**
+     * The other place of the pair (VROAM-23), e.g. the pickup while choosing the drop-off, so
+     * the picker can warn when both pins are on almost the same spot. Never someone else's pin.
+     */
+    other?: { label: string; point: GeoPoint };
   };
   ComingSoon: { feature: ComingSoonFeature };
   /**

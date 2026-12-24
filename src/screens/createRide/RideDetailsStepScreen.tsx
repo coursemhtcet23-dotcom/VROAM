@@ -7,13 +7,13 @@ import {
   Button,
   ChoiceChip,
   ChoiceChipGroup,
-  LocationPinRow,
   PickerField,
+  PlaceField,
   Screen,
   TextField,
 } from '../../components';
 import { usePickLocation } from '../../features/location/pickLocation';
-import { useLocationRepository } from '../../features/location/LocationProvider';
+import { isAlmostSameSpot } from '../../features/location/places';
 import { formatDeparture } from '../../features/rides/departureTime';
 import {
   hasErrors,
@@ -21,7 +21,6 @@ import {
   MEETING_POINT_MAX,
   MIN_SEATS,
   NOTES_MAX,
-  ROUTE_LABEL_MAX,
   validateDetails,
   type DetailsErrors,
   type RideType,
@@ -44,10 +43,11 @@ function FieldError({ message }: { message?: string }) {
 }
 
 /**
- * Step 2 (Figma 2:38): route labels, departure, total people (creator included), ride type,
- * split method, meeting point and an optional note. From and To can also be pinned on a map
- * (VROAM-17); typing a different name drops the pin. Pins never feed distances or fares.
- * Distance-based split and Women Only are not offered (unapproved product decisions).
+ * Step 2 (Figma 2:38): From and To, departure, total people (creator included), ride type,
+ * split method, meeting point and an optional note. From and To must be confirmed on the map
+ * (VROAM-23): the fields open the location picker, and Next says which one is still missing.
+ * Pins never feed distances or fares. Distance-based split and Women Only are not offered
+ * (unapproved product decisions).
  */
 export function RideDetailsStepScreen({ navigation }: CreateRideScreenProps<'Details'>) {
   const { draft, update } = useCreateRide();
@@ -65,7 +65,6 @@ export function RideDetailsStepScreen({ navigation }: CreateRideScreenProps<'Det
     }
   };
 
-  const maps = useLocationRepository() !== null;
   const pickOrigin = usePickLocation(({ name, point }) =>
     change({ origin: name, originPoint: point }, 'origin', 'destination'),
   );
@@ -85,58 +84,47 @@ export function RideDetailsStepScreen({ navigation }: CreateRideScreenProps<'Det
       header={<AppBar title="Step 2 of 3 · Ride details" onBack={navigation.goBack} />}
       footer={<Button label="Next: Review & post" onPress={next} />}
     >
-      <TextField
+      <PlaceField
+        testID="origin-field"
         label="From"
-        placeholder="e.g. Borivali West"
-        value={draft.origin}
-        onChangeText={(origin) => change({ origin, originPoint: null }, 'origin', 'destination')}
+        name={draft.originPoint ? draft.origin : null}
+        placeholder="Choose where the ride starts"
         error={errors.origin}
-        maxLength={ROUTE_LABEL_MAX}
-        autoCapitalize="words"
-        returnKeyType="next"
-      />
-      {maps ? (
-        <LocationPinRow
-          testID="origin-pin"
-          label="From"
-          pinned={draft.originPoint !== null}
-          onPick={() =>
-            pickOrigin({
-              title: 'From',
-              initial: draft.originPoint ? { name: draft.origin, point: draft.originPoint } : null,
-              near: draft.destinationPoint,
-            })
-          }
-          onRemove={() => update({ originPoint: null })}
-        />
-      ) : null}
-      <TextField
-        label="To"
-        placeholder="e.g. NMIMS (Via Park)"
-        value={draft.destination}
-        onChangeText={(destination) =>
-          change({ destination, destinationPoint: null }, 'destination')
+        onPress={() =>
+          pickOrigin({
+            title: 'From',
+            initial: draft.originPoint ? { name: draft.origin, point: draft.originPoint } : null,
+            near: draft.destinationPoint,
+            other: draft.destinationPoint ? { label: 'To', point: draft.destinationPoint } : null,
+          })
         }
-        error={errors.destination}
-        maxLength={ROUTE_LABEL_MAX}
-        autoCapitalize="words"
       />
-      {maps ? (
-        <LocationPinRow
-          testID="destination-pin"
-          label="To"
-          pinned={draft.destinationPoint !== null}
-          onPick={() =>
-            pickDestination({
-              title: 'To',
-              initial: draft.destinationPoint
-                ? { name: draft.destination, point: draft.destinationPoint }
-                : null,
-              near: draft.originPoint,
-            })
-          }
-          onRemove={() => update({ destinationPoint: null })}
-        />
+      <PlaceField
+        testID="destination-field"
+        label="To"
+        name={draft.destinationPoint ? draft.destination : null}
+        placeholder="Choose where the ride ends"
+        error={errors.destination}
+        onPress={() =>
+          pickDestination({
+            title: 'To',
+            initial: draft.destinationPoint
+              ? { name: draft.destination, point: draft.destinationPoint }
+              : null,
+            near: draft.originPoint,
+            other: draft.originPoint ? { label: 'From', point: draft.originPoint } : null,
+          })
+        }
+      />
+      {isAlmostSameSpot(draft.originPoint, draft.destinationPoint) ? (
+        <AppText
+          variant="micro"
+          color="primary"
+          testID="same-spot-warning"
+          accessibilityLiveRegion="polite"
+        >
+          From and To are almost the same spot. Check you chose the right places.
+        </AppText>
       ) : null}
 
       <PickerField

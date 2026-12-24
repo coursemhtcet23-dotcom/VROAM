@@ -19,6 +19,9 @@ const draft = {
   audienceNames: ['Alpha', 'Beta'],
   origin: 'Borivali West',
   destination: 'NMIMS',
+  // Made-up points, confirmed on the map (VROAM-23).
+  originPoint: { lat: 19.2289, lng: 72.857208 },
+  destinationPoint: { lat: 19.022978, lng: 72.856978 },
   departure: new Date('2026-12-22T02:15:00.000Z'),
   meetingPoint: 'Gate 1',
 };
@@ -68,7 +71,7 @@ describe('createRidesRepository', () => {
 
     expect(result).toEqual({ ok: true, data: 'r1' });
     const [fn, args] = rpc.mock.calls[0] as [string, Record<string, unknown>];
-    expect(fn).toBe('create_ride');
+    expect(fn).toBe('create_ride_with_locations');
     expect(args).toEqual({
       p_client_request_id: 'key-1',
       p_origin: 'Borivali West',
@@ -80,56 +83,60 @@ describe('createRidesRepository', () => {
       p_meeting_point: 'Gate 1',
       p_notes: '',
       p_community_ids: ['c1', 'c2'],
+      p_origin_lat: 19.2289,
+      p_origin_lng: 72.857208,
+      p_destination_lat: 19.022978,
+      p_destination_lng: 72.856978,
     });
     expect(Object.keys(args).some((k) => /creator|gender/.test(k))).toBe(false);
   });
 
-  it('sends confirmed map pins through create_ride_with_locations (VROAM-17)', async () => {
-    const rpc = jest.fn().mockResolvedValue({ data: 'r1', error: null });
-    await createRidesRepository(clientWith(rpc)).createRide({
-      requestKey: 'key-1',
-      draft: { ...draft, originPoint: { lat: 19.2289, lng: 72.857208 } },
-    });
-    const [fn, args] = rpc.mock.calls[0] as [string, Record<string, unknown>];
-    expect(fn).toBe('create_ride_with_locations');
-    expect(args).toMatchObject({
-      p_origin: 'Borivali West',
-      p_origin_lat: 19.2289,
-      p_origin_lng: 72.857208,
-      p_destination_lat: null,
-      p_destination_lng: null,
-    });
+  it('never posts a ride without both pins, and never calls the text-only function (VROAM-23)', async () => {
+    const rpc = jest.fn();
+    const repository = createRidesRepository(clientWith(rpc));
+    for (const missing of [
+      { originPoint: null },
+      { destinationPoint: null },
+      { originPoint: null, destinationPoint: null },
+    ]) {
+      const result = await repository.createRide({
+        requestKey: 'k',
+        draft: { ...draft, ...missing },
+      });
+      expect(result).toMatchObject({ ok: false, error: { kind: 'location' } });
+    }
+    expect(rpc).not.toHaveBeenCalled();
   });
 
-  it('sends a seat request’s pins and the notice flags only when the user pinned one, and maps a bad pin', async () => {
+  it('sends a seat request’s pins and the notice flags, always through the pinned function, and maps a refused pin', async () => {
     const rpc = jest
       .fn()
       .mockResolvedValueOnce({ data: [{ request_id: 'q1', status: 'pending' }], error: null })
-      .mockResolvedValueOnce({ data: [{ request_id: 'q2', status: 'pending' }], error: null })
-      .mockResolvedValueOnce({ data: null, error: { code: 'VRG01', message: '' } });
+      .mockResolvedValueOnce({
+        data: null,
+        error: { code: 'VRG01', message: 'Please update VROAM' },
+      });
     const repository = createRidesRepository(clientWith(rpc));
-    const base = { requestKey: 'k', rideId: 'r1', origin: 'Kandivali', destination: 'VJTI' };
-    await repository.requestToJoin(base);
-    await repository.requestToJoin({
-      ...base,
+    const base = {
+      requestKey: 'k',
+      rideId: 'r1',
+      origin: 'Kandivali',
+      destination: 'VJTI',
+      originPoint: { lat: 19.2041, lng: 72.8514 },
       destinationPoint: { lat: 19.022978, lng: 72.856978 },
-      shareNoticeShown: true,
-      cabNoticeShown: true,
-    });
-    const bad = await repository.requestToJoin({ ...base, originPoint: { lat: 19, lng: 72 } });
+    };
+    await repository.requestToJoin({ ...base, shareNoticeShown: true, cabNoticeShown: true });
+    const bad = await repository.requestToJoin(base);
 
-    expect(rpc.mock.calls[0]?.[0]).toBe('request_to_join');
-    expect(Object.keys(rpc.mock.calls[0]?.[1] as object)).not.toContain('p_origin_lat');
-    expect(Object.keys(rpc.mock.calls[0]?.[1] as object)).not.toContain('p_cab_notice_shown');
-    expect(rpc.mock.calls[1]).toEqual([
+    expect(rpc.mock.calls[0]).toEqual([
       'request_to_join_with_cab_notice',
       {
         p_client_request_id: 'k',
         p_ride_id: 'r1',
         p_origin: 'Kandivali',
         p_destination: 'VJTI',
-        p_origin_lat: null,
-        p_origin_lng: null,
+        p_origin_lat: 19.2041,
+        p_origin_lng: 72.8514,
         p_destination_lat: 19.022978,
         p_destination_lng: 72.856978,
         p_share_notice_shown: true,
@@ -137,11 +144,13 @@ describe('createRidesRepository', () => {
       },
     ]);
     // Without the notices (no caller leaves them out today) both flags are sent as false.
-    expect(rpc.mock.calls[2]?.[1]).toMatchObject({
-      p_share_notice_shown: false,
-      p_cab_notice_shown: false,
-    });
+    expect(rpc.mock.calls[1]).toEqual([
+      'request_to_join_with_cab_notice',
+      expect.objectContaining({ p_share_notice_shown: false, p_cab_notice_shown: false }),
+    ]);
+    expect(rpc.mock.calls.some(([fn]) => fn === 'request_to_join')).toBe(false);
     expect(bad).toMatchObject({ ok: false, error: { kind: 'location' } });
+    if (!bad.ok) expect(bad.error.message).not.toMatch(/update/i);
   });
 
   it('maps a rejected audience', async () => {

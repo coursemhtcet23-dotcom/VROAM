@@ -8,8 +8,8 @@ import {
   Button,
   ErrorState,
   InfoPanel,
-  LocationPinRow,
   LocationsMap,
+  PlaceField,
   RideDetailSkeleton,
   RiderPinList,
   RiderPinsSkeleton,
@@ -17,13 +17,11 @@ import {
   SkeletonArea,
   StatusPill,
   SummaryCard,
-  TextField,
   type StatusTone,
 } from '../../components';
-import { useLocationRepository } from '../../features/location/LocationProvider';
 import type { RideLocations } from '../../features/location/locationRepository';
 import { usePickLocation } from '../../features/location/pickLocation';
-import type { GeoPoint } from '../../features/location/places';
+import { isAlmostSameSpot, type GeoPoint } from '../../features/location/places';
 import {
   DROPOFF_SHARING_NOTICE,
   PICKUP_SHARING_NOTICE,
@@ -36,11 +34,7 @@ import {
 } from '../../features/location/useRiderLocations';
 import { isFareEntered } from '../../features/rides/fares';
 import { formatDeparture } from '../../features/rides/departureTime';
-import {
-  REQUEST_LABEL_MAX,
-  validateJoinLabels,
-  type JoinLabelErrors,
-} from '../../features/rides/joinRequests';
+import { validateJoinPlaces, type JoinLabelErrors } from '../../features/rides/joinRequests';
 import { seatState, type SeatState } from '../../features/rides/rideLifecycle';
 import { newRequestKey } from '../../features/rides/requestKey';
 import type { RideAvailability, RideDetail, RideError } from '../../features/rides/ridesRepository';
@@ -94,8 +88,9 @@ const seatOutcomes: readonly SeatState[] = ['accepted', 'removed', 'rideCancelle
  * returns the ride to its creator, accepted riders and active members of an audience
  * community. A member of an open ride with seats left can request to join from their own
  * pickup area; the request's outcome is read back from the database (JoinRequest screen).
- * Pickup and drop-off can be pinned on a map (VROAM-17); a small map shows the pins the
- * database lets this viewer see.
+ * The requester's own pickup and drop-off must be confirmed on the map (VROAM-23); the ride's
+ * route is only a hint and its exact pins are never handed to a requester. A small map shows
+ * the pins the database lets this viewer see.
  */
 export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'RideDetail'>) {
   const repository = useRidesRepository();
@@ -105,7 +100,6 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
   const [destination, setDestination] = useState<string | null>(null);
   const [pickupPoint, setPickupPoint] = useState<GeoPoint | null>(null);
   const [dropOffPoint, setDropOffPoint] = useState<GeoPoint | null>(null);
-  const maps = useLocationRepository() !== null;
   const [fieldErrors, setFieldErrors] = useState<JoinLabelErrors>({});
   const [submitError, setSubmitError] = useState<RideError | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -128,9 +122,9 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
     state.request.ok &&
     state.membership.ok &&
     canAskFrom.includes(seat);
-  // The pickup and drop-off start as the ride's own route until the user edits them.
-  const pickup = origin ?? ride?.origin ?? '';
-  const dropOff = destination ?? ride?.destination ?? '';
+  // The requester's own places, empty until confirmed on the map; the ride's route is a hint.
+  const pickup = origin ?? '';
+  const dropOff = destination ?? '';
   // Re-read pins whenever the ride, its seats or the viewer's place on it changes.
   const pinKey = `${ride?.viewerRole ?? ''}:${seat}:${ride?.status ?? ''}:${ride?.filledSeats ?? ''}`;
   const locations = useRideLocations(ride ? ride.id : null, pinKey);
@@ -153,9 +147,9 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
 
   const submit = async () => {
     if (!ride || inFlight.current) return;
-    const errors = validateJoinLabels(pickup, dropOff);
+    const errors = validateJoinPlaces(pickup, dropOff, pickupPoint, dropOffPoint);
     setFieldErrors(errors);
-    if (Object.keys(errors).length > 0) return;
+    if (Object.keys(errors).length > 0 || !pickupPoint || !dropOffPoint) return;
     inFlight.current = true;
     setSubmitting(true);
     setSubmitError(null);
@@ -188,6 +182,9 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
       return;
     }
     if (result.error.kind === 'location') {
+      // The database refused the pins: ask for both places again.
+      setOrigin(null);
+      setDestination(null);
       setPickupPoint(null);
       setDropOffPoint(null);
     }
@@ -288,70 +285,56 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
           />
           {canRequest ? (
             <View style={styles.form}>
-              <TextField
-                label="Your pickup area"
-                value={pickup}
-                onChangeText={(text) => {
-                  setOrigin(text);
-                  setPickupPoint(null);
-                  setFieldErrors((prev) => ({ ...prev, origin: undefined }));
-                }}
+              <AppText variant="micro" color="secondary" testID="route-hint">
+                {`This ride goes from ${state.ride.data.origin} to ${state.ride.data.destination}. Choose your own pickup and drop-off on the map.`}
+              </AppText>
+              <PlaceField
+                testID="pickup-field"
+                label="Your pickup"
+                name={pickupPoint ? pickup : null}
+                placeholder="Choose your pickup"
                 error={fieldErrors.origin}
-                maxLength={REQUEST_LABEL_MAX}
-                autoCapitalize="words"
+                onPress={() =>
+                  pickPickup({
+                    title: 'Your pickup',
+                    initial: pickupPoint ? { name: pickup, point: pickupPoint } : null,
+                    near: dropOffPoint,
+                    sharingNotice: PICKUP_SHARING_NOTICE,
+                    other: dropOffPoint ? { label: 'your drop-off', point: dropOffPoint } : null,
+                  })
+                }
               />
-              {maps ? (
-                <LocationPinRow
-                  testID="pickup-pin"
-                  label="pickup"
-                  pinned={pickupPoint !== null}
-                  onPick={() =>
-                    pickPickup({
-                      title: 'Your pickup',
-                      initial: pickupPoint ? { name: pickup, point: pickupPoint } : null,
-                      near: dropOffPoint,
-                      sharingNotice: PICKUP_SHARING_NOTICE,
-                    })
-                  }
-                  onRemove={() => setPickupPoint(null)}
-                />
-              ) : null}
-              {maps ? (
-                <AppText variant="micro" color="secondary" testID="pickup-sharing-notice">
-                  {PICKUP_SHARING_NOTICE}
-                </AppText>
-              ) : null}
-              <TextField
+              <AppText variant="micro" color="secondary" testID="pickup-sharing-notice">
+                {PICKUP_SHARING_NOTICE}
+              </AppText>
+              <PlaceField
+                testID="dropoff-field"
                 label="Your drop-off"
-                value={dropOff}
-                onChangeText={(text) => {
-                  setDestination(text);
-                  setDropOffPoint(null);
-                  setFieldErrors((prev) => ({ ...prev, destination: undefined }));
-                }}
+                name={dropOffPoint ? dropOff : null}
+                placeholder="Choose your drop-off"
                 error={fieldErrors.destination}
-                maxLength={REQUEST_LABEL_MAX}
-                autoCapitalize="words"
+                onPress={() =>
+                  pickDropOff({
+                    title: 'Your drop-off',
+                    initial: dropOffPoint ? { name: dropOff, point: dropOffPoint } : null,
+                    near: pickupPoint,
+                    sharingNotice: DROPOFF_SHARING_NOTICE,
+                    other: pickupPoint ? { label: 'your pickup', point: pickupPoint } : null,
+                  })
+                }
               />
-              {maps ? (
-                <LocationPinRow
-                  testID="dropoff-pin"
-                  label="drop-off"
-                  pinned={dropOffPoint !== null}
-                  onPick={() =>
-                    pickDropOff({
-                      title: 'Your drop-off',
-                      initial: dropOffPoint ? { name: dropOff, point: dropOffPoint } : null,
-                      near: pickupPoint,
-                      sharingNotice: DROPOFF_SHARING_NOTICE,
-                    })
-                  }
-                  onRemove={() => setDropOffPoint(null)}
-                />
-              ) : null}
-              {maps ? (
-                <AppText variant="micro" color="secondary" testID="dropoff-sharing-notice">
-                  {DROPOFF_SHARING_NOTICE}
+              <AppText variant="micro" color="secondary" testID="dropoff-sharing-notice">
+                {DROPOFF_SHARING_NOTICE}
+              </AppText>
+              {isAlmostSameSpot(pickupPoint, dropOffPoint) ? (
+                <AppText
+                  variant="micro"
+                  color="primary"
+                  testID="same-spot-warning"
+                  accessibilityLiveRegion="polite"
+                >
+                  Your pickup and drop-off are almost the same spot. Check you chose the right
+                  places.
                 </AppText>
               ) : null}
             </View>

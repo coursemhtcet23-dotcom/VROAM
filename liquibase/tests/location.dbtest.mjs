@@ -1,5 +1,5 @@
-// Changelog 016 (VROAM-17): map locations. Coordinates are optional complete pairs next to the
-// text labels; exact ride coordinates reach only the creator and current accepted riders, a
+// Changelog 016 (VROAM-17): map locations. Coordinates are complete pairs next to the text
+// labels (required for new rides and requests since changelog 020; older rows may have none); exact ride coordinates reach only the creator and current accepted riders, a
 // requester's pickup and drop-off only that requester and the creator; popular places are
 // read-only; the geo-search limits; account deletion clears coordinates; and the
 // apply/rollback/re-apply round trip. Run with `npm run test:db` (no Docker; see harness.mjs).
@@ -10,6 +10,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import {
   applyChangesets,
   asCaller,
+  asCallerBeforePins,
   createDatabase,
   loadChangesets,
   rollbackChangesets,
@@ -84,10 +85,11 @@ function helpers(db) {
       'SELECT public.create_ride_with_locations($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)',
       [key, 'Borivali East', 'VJTI Campus', hoursFromNow(3), 4, 'cab', 'equal', 'Gate 1', null, [ids.a], start?.[0] ?? null, start?.[1] ?? null, end?.[0] ?? null, end?.[1] ?? null],
     );
+  // A text-only ride saved before changelog 020 made pins required.
   const createTextRide = (creator) =>
-    scalar(creator, 'SELECT public.create_ride($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)', [
+    asCallerBeforePins(db, creator, (tx) => tx.query('SELECT public.create_ride($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)', [
       randomUUID(), 'Borivali West', 'NMIMS', hoursFromNow(3), 4, 'cab', 'equal', null, null, [ids.a],
-    ]);
+    ])).then((r) => r.rows[0].create_ride);
   const request = async (rider, ride, pickup, { key = randomUUID(), origin = 'Kandivali', destination = 'VJTI Campus' } = {}) =>
     (
       await call(rider, 'SELECT * FROM public.request_to_join_with_locations($1, $2, $3, $4, $5, $6, $7, $8)', [
@@ -100,7 +102,7 @@ function helpers(db) {
     (await call(userId, 'SELECT * FROM public.get_ride_locations($1)', [ride])).rows[0];
   const point = (row, prefix) => (row[`${prefix}_lat`] === null ? null : [Number(row[`${prefix}_lat`]), Number(row[`${prefix}_lng`])]);
 
-  return { call, scalar, owner, ownerExec, asService, asRole, createRide, createTextRide, request, respond, locations, point };
+  return { db, call, scalar, owner, ownerExec, asService, asRole, createRide, createTextRide, request, respond, locations, point };
 }
 
 describe('changelog 016 round trip', () => {
@@ -207,19 +209,19 @@ describe('map locations (changelog 016)', () => {
       assert.deepEqual([h.point(m, 'origin'), h.point(m, 'destination')], [START, END]);
     });
 
-    it('keeps text-only rides and requests working, with or without the new functions', async () => {
+    it('keeps text-only rides and requests saved before changelog 020 working', async () => {
       const legacy = await h.createTextRide(ids.cara);
-      const noPins = await h.createRide(ids.cara, { start: null, end: null });
-      const halfPins = await h.createRide(ids.cara, { start: START, end: null });
-      const rows = await h.owner('SELECT id, origin_lat, destination_lat FROM public.rides WHERE id = ANY ($1)', [[legacy, noPins, halfPins]]);
-      const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
-      assert.equal(byId[legacy].origin_lat, null);
-      assert.equal(byId[noPins].origin_lat, null);
-      assert.equal(Number(byId[halfPins].origin_lat), START[0]);
-      assert.equal(byId[halfPins].destination_lat, null, 'one end may be text-only');
+      const [row] = await h.owner('SELECT origin_lat, destination_lat FROM public.rides WHERE id = $1', [legacy]);
+      assert.equal(row.origin_lat, null);
+      assert.equal(row.destination_lat, null);
+      // Since changelog 020 a new ride needs both ends pinned (more cases in requirePins.dbtest.mjs).
+      assert.equal(await sqlStateOf(h.createRide(ids.cara, { start: null, end: null })), 'VRG01');
+      assert.equal(await sqlStateOf(h.createRide(ids.cara, { start: START, end: null })), 'VRG01');
 
       const legacyRequest = (
-        await h.call(ids.alice, 'SELECT * FROM public.request_to_join($1, $2, $3, $4)', [randomUUID(), legacy, 'Kandivali', 'NMIMS'])
+        await asCallerBeforePins(h.db, ids.alice, (tx) =>
+          tx.query('SELECT * FROM public.request_to_join($1, $2, $3, $4)', [randomUUID(), legacy, 'Kandivali', 'NMIMS']),
+        )
       ).rows[0];
       assert.equal(await h.respond(legacyRequest.request_id, true), 'accepted');
       const [member] = await h.owner('SELECT * FROM public.ride_members WHERE ride_id = $1 AND user_id = $2', [legacy, ids.alice]);

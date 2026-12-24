@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 
-import { applyChangesets, asCaller, createDatabase, loadChangesets, sqlStateOf } from './harness.mjs';
+import { applyChangesets, asCaller, createDatabase, loadChangesets, sqlStateOf, TEST_PINS } from './harness.mjs';
 
 const ids = {
   admin: '00000000-0000-4000-8000-0000000000a1',
@@ -97,7 +97,7 @@ describe('end-to-end MVP journey through the client functions', () => {
     }
     // Pending membership grants no ride visibility.
     assert.equal(
-      await sqlStateOf(call(ids.cara, 'SELECT public.create_ride($1, $2, $3, $4, 4, $5, $6, NULL, NULL, $7)', [
+      await sqlStateOf(call(ids.cara, 'SELECT public.create_ride_with_locations($1, $2, $3, $4, 4, $5, $6, NULL, NULL, $7, $8, $9, $10, $11)', [
         randomUUID(),
         'Borivali West',
         'NMIMS',
@@ -105,6 +105,7 @@ describe('end-to-end MVP journey through the client functions', () => {
         'cab',
         'equal',
         [community],
+        ...TEST_PINS,
       ])),
       'VRR04',
     );
@@ -126,8 +127,8 @@ describe('end-to-end MVP journey through the client functions', () => {
 
   it('4. the creator posts a ride the community can discover, and outsiders cannot', async () => {
     const clientRequestId = randomUUID();
-    const args = [clientRequestId, 'Borivali West', 'NMIMS', hoursFromNow(3), 'cab', 'equal', [community]];
-    const sql = `SELECT public.create_ride($1, $2, $3, $4, 4, $5, $6, 'Outside Gate 1', NULL, $7)`;
+    const args = [clientRequestId, 'Borivali West', 'NMIMS', hoursFromNow(3), 'cab', 'equal', [community], ...TEST_PINS];
+    const sql = `SELECT public.create_ride_with_locations($1, $2, $3, $4, 4, $5, $6, 'Outside Gate 1', NULL, $7, $8, $9, $10, $11)`;
     ride = await scalar(ids.cara, sql, args);
     assert.equal(await scalar(ids.cara, sql, args), ride, 'a retried post returns the same ride');
 
@@ -146,7 +147,7 @@ describe('end-to-end MVP journey through the client functions', () => {
 
   it('5. riders request seats; the creator accepts two and declines one', async () => {
     const request = async (id) =>
-      one(id, 'SELECT * FROM public.request_to_join($1, $2, $3, $4)', [randomUUID(), ride, 'Kandivali', 'NMIMS']);
+      one(id, 'SELECT * FROM public.request_to_join_with_locations($1, $2, $3, $4, $5, $6, $7, $8)', [randomUUID(), ride, 'Kandivali', 'NMIMS', ...TEST_PINS]);
     const alice = await request(ids.alice);
     const bob = await request(ids.bob);
     const dev = await request(ids.dev);
@@ -287,10 +288,11 @@ describe('end-to-end MVP journey through the client functions', () => {
       'suspended',
     );
     assert.equal(
-      await sqlStateOf(call(ids.bob, `SELECT public.create_ride($1, 'Andheri', 'NMIMS', $2, 2, 'auto', 'equal', NULL, NULL, $3)`, [
+      await sqlStateOf(call(ids.bob, `SELECT public.create_ride_with_locations($1, 'Andheri', 'NMIMS', $2, 2, 'auto', 'equal', NULL, NULL, $3, $4, $5, $6, $7)`, [
         randomUUID(),
         hoursFromNow(4),
         [community],
+        ...TEST_PINS,
       ])),
       'VRU01',
     );
