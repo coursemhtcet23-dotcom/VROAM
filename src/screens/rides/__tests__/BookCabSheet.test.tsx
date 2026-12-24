@@ -1,0 +1,318 @@
+import { act, render, screen, userEvent, waitFor, within } from '@testing-library/react-native';
+import * as Clipboard from 'expo-clipboard';
+import { AccessibilityInfo, Linking } from 'react-native';
+
+import { cabLocations, fakeLocationRepository } from '../../../../jest/locationFixtures';
+import { rideDetail } from '../../../../jest/rideFixtures';
+import { LocationRepositoryProvider } from '../../../features/location/LocationProvider';
+import type { LocationRepository } from '../../../features/location/locationRepository';
+import type { RideDetail, RideStatus } from '../../../features/rides/ridesRepository';
+import { BookCabEntry, canBookCab } from '../BookCabSheet';
+
+const setString = jest.mocked(Clipboard.setStringAsync);
+const creatorRide = (overrides: Partial<RideDetail> = {}) =>
+  rideDetail({
+    id: 'ride-1',
+    isCreator: true,
+    viewerRole: 'creator',
+    joinable: false,
+    ...overrides,
+  });
+
+async function renderEntry(
+  repository: LocationRepository | null,
+  ride: RideDetail = creatorRide(),
+) {
+  const user = userEvent.setup();
+  const view = await render(
+    <LocationRepositoryProvider repository={repository}>
+      <BookCabEntry ride={ride} />
+    </LocationRepositoryProvider>,
+  );
+  return { user, ...view };
+}
+
+async function openSheet(repository: LocationRepository) {
+  const result = await renderEntry(repository);
+  await result.user.press(screen.getByRole('button', { name: 'Book a cab' }));
+  return result;
+}
+
+const ready = (data = cabLocations()) =>
+  fakeLocationRepository({ getCabLocations: jest.fn().mockResolvedValue({ ok: true, data }) });
+
+beforeEach(() => {
+  setString.mockClear();
+  setString.mockResolvedValue(true);
+});
+afterEach(() => jest.restoreAllMocks());
+
+describe('who sees "Book a cab"', () => {
+  it('shows it to the creator while the ride is open, locked or in progress', () => {
+    const statuses: RideStatus[] = [
+      'open',
+      'locked',
+      'in_progress',
+      'awaiting_settlement',
+      'completed',
+      'cancelled',
+    ];
+    expect(statuses.filter((status) => canBookCab({ viewerRole: 'creator', status }))).toEqual([
+      'open',
+      'locked',
+      'in_progress',
+    ]);
+    for (const viewerRole of ['rider', 'community'] as const) {
+      expect(statuses.some((status) => canBookCab({ viewerRole, status }))).toBe(false);
+    }
+  });
+
+  it.each([
+    ['an accepted rider', rideDetail({ viewerRole: 'rider' })],
+    ['a community member', rideDetail({ viewerRole: 'community' })],
+    ['the creator while settling up', creatorRide({ status: 'awaiting_settlement' })],
+    ['the creator after cancelling', creatorRide({ status: 'cancelled' })],
+  ])('hides it from %s', async (_who, ride) => {
+    const repository = ready();
+    await renderEntry(repository, ride);
+    expect(screen.queryByTestId('book-cab-button')).toBeNull();
+    expect(repository.getCabLocations).not.toHaveBeenCalled();
+  });
+
+  it('hides it without maps', async () => {
+    await renderEntry(null);
+    expect(screen.queryByTestId('book-cab-button')).toBeNull();
+  });
+
+  it('shows it to the creator of an open ride', async () => {
+    await renderEntry(ready());
+    expect(screen.getByRole('button', { name: 'Book a cab' })).toBeOnTheScreen();
+  });
+});
+
+describe('the sheet', () => {
+  it('reminds the creator to start the ride in VROAM and explains what is shared', async () => {
+    await openSheet(ready());
+    expect(await screen.findByTestId('book-cab-open')).toBeOnTheScreen();
+    expect(screen.getByTestId('book-cab-reminder')).toHaveProp(
+      'accessibilityLabel',
+      expect.stringContaining('start the ride here as usual'),
+    );
+    expect(screen.getByText(/Opening Uber shares these places with\s+Uber/)).toBeOnTheScreen();
+    expect(
+      screen.getByText(
+        /Check the pin there before\s+booking. Use copied locations only to book this ride./,
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText(/partner|official/i)).toBeNull();
+  });
+
+  it('shows loading, then an offline error with Try again, then the places', async () => {
+    let resolve: (value: Awaited<ReturnType<LocationRepository['getCabLocations']>>) => void = () =>
+      undefined;
+    const repository = fakeLocationRepository({
+      getCabLocations: jest
+        .fn()
+        .mockResolvedValueOnce({ ok: false, error: { kind: 'offline', message: 'Offline' } })
+        .mockReturnValueOnce(new Promise((r) => (resolve = r))),
+    });
+    const { user } = await openSheet(repository);
+    expect(await screen.findByText('No internet')).toBeOnTheScreen();
+    expect(
+      screen.getByText('You seem to be offline. Connect to the internet and try again.'),
+    ).toBeOnTheScreen();
+
+    await user.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByLabelText('Loading places…')).toBeOnTheScreen();
+    await act(async () => resolve({ ok: true, data: cabLocations() }));
+    expect(await screen.findByTestId('book-cab-copy')).toBeOnTheScreen();
+  });
+
+  it('says it is not available when the database returns nothing', async () => {
+    await openSheet(fakeLocationRepository());
+    expect(await screen.findByTestId('book-cab-unavailable')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Open in Uber' })).toBeNull();
+  });
+
+  it('reads the places again each time it opens, so a rider who left is gone', async () => {
+    const both = cabLocations();
+    const repository = fakeLocationRepository({
+      getCabLocations: jest
+        .fn()
+        .mockResolvedValueOnce({ ok: true, data: both })
+        .mockResolvedValueOnce({ ok: true, data: { ...both, riders: both.riders.slice(0, 1) } }),
+    });
+    const { user } = await openSheet(repository);
+    expect(await screen.findByTestId('book-cab-rider-seat-amy')).toBeOnTheScreen();
+
+    // The backdrop (also Android back) closes the sheet.
+    await user.press(screen.getByLabelText('Close', { includeHiddenElements: true }));
+    expect(screen.queryByTestId('book-cab-copy')).toBeNull();
+    await user.press(screen.getByRole('button', { name: 'Book a cab' }));
+    await waitFor(() => expect(repository.getCabLocations).toHaveBeenCalledTimes(2));
+    expect(await screen.findByTestId('book-cab-rider-seat-alice')).toBeOnTheScreen();
+    expect(screen.queryByTestId('book-cab-rider-seat-amy')).toBeNull();
+    expect(screen.queryByText('Amy Das')).toBeNull();
+  });
+});
+
+describe('Open in Uber', () => {
+  it('opens the ride’s start and end by default', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const { user } = await openSheet(ready());
+    await user.press(await screen.findByRole('button', { name: 'Open in Uber' }));
+    const link = decodeURIComponent(String(open.mock.lastCall?.[0]));
+    expect(link).toContain('pickup[latitude]=19.228900');
+    expect(link).toContain('pickup[nickname]=Borivali East');
+    expect(link).toContain('dropoff[latitude]=19.022978');
+    expect(link).toContain('dropoff[nickname]=VJTI Campus');
+    expect(screen.queryByTestId('book-cab-open-failed')).toBeNull();
+  });
+
+  it('lets the creator pick an accepted rider’s pin, and offers only riders whose pins can be shared', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const { user } = await openSheet(ready());
+    await screen.findByTestId('book-cab-open');
+    // Amy's pins were set before the new notice, so she isn't offered.
+    expect(screen.getAllByRole('radio').map((r) => r.props.accessibilityLabel)).toEqual([
+      'Ride start: Borivali East',
+      'Alice Iyer’s pickup: Kandivali',
+      'Ride end: VJTI Campus',
+      'Alice Iyer’s drop-off: Dadar',
+    ]);
+    expect(screen.getByRole('radio', { name: 'Ride start: Borivali East' })).toBeSelected();
+    await user.press(screen.getByRole('radio', { name: 'Alice Iyer’s pickup: Kandivali' }));
+    expect(screen.getByRole('radio', { name: 'Alice Iyer’s pickup: Kandivali' })).toBeSelected();
+    await user.press(screen.getByRole('button', { name: 'Open in Uber' }));
+    const link = decodeURIComponent(String(open.mock.lastCall?.[0]));
+    expect(link).toContain('pickup[latitude]=19.204100');
+    expect(link).toContain('pickup[nickname]=Kandivali');
+    expect(link).toContain('dropoff[nickname]=VJTI Campus');
+    expect(link).not.toMatch(/Alice|Amy|ride-1|seat-/);
+  });
+
+  it('asks the creator to check a place Uber looks up by name', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const { user } = await openSheet(
+      ready(cabLocations({ end: { name: 'VJTI Campus', point: null } })),
+    );
+    expect(await screen.findByTestId('book-cab-by-name')).toHaveTextContent(
+      /“VJTI Campus” has no exact pin, so Uber will look it up by name/,
+    );
+    await user.press(screen.getByRole('button', { name: 'Open in Uber' }));
+    const link = decodeURIComponent(String(open.mock.lastCall?.[0]));
+    expect(link).not.toContain('dropoff[latitude]');
+    expect(link).toContain('dropoff[formatted_address]=VJTI Campus');
+  });
+
+  it('explains when Uber isn’t installed or doesn’t open, and stays in VROAM', async () => {
+    jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('No app'));
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    const { user } = await openSheet(ready());
+    await user.press(await screen.findByRole('button', { name: 'Open in Uber' }));
+    expect(await screen.findByTestId('book-cab-open-failed')).toHaveProp(
+      'accessibilityLabel',
+      expect.stringContaining('Uber may not be installed on this phone'),
+    );
+    expect(announce).toHaveBeenCalledWith('Couldn’t open Uber');
+    expect(screen.getByTestId('book-cab-copy')).toBeOnTheScreen();
+  });
+});
+
+describe('Copy exact locations', () => {
+  it('lists the ride and every accepted rider with pickup and drop-off names', async () => {
+    await openSheet(ready());
+    const alice = await screen.findByTestId('book-cab-rider-seat-alice');
+    expect(within(alice).getByText('Kandivali')).toBeOnTheScreen();
+    expect(within(alice).getByText('Dadar')).toBeOnTheScreen();
+    const amy = screen.getByTestId('book-cab-rider-seat-amy');
+    expect(within(amy).getAllByText('No exact pin')).toHaveLength(2);
+    expect(within(amy).queryByRole('button', { name: 'Copy exact location' })).toBeNull();
+    expect(within(amy).getAllByRole('button', { name: 'Copy place name' })).toHaveLength(2);
+  });
+
+  it('copies one exact location, marked sensitive, and says and announces what was copied', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    const { user } = await openSheet(ready());
+    const alice = await screen.findByTestId('book-cab-rider-seat-alice');
+    const [pickupExact, dropoffExact] = within(alice).getAllByRole('button', {
+      name: 'Copy exact location',
+    });
+
+    await user.press(pickupExact!);
+    expect(setString).toHaveBeenLastCalledWith('19.204100, 72.851400', {
+      android: { isSensitive: true },
+    });
+    expect(await within(alice).findByText('Alice Iyer’s pickup copied')).toBeOnTheScreen();
+    expect(announce).toHaveBeenLastCalledWith('Alice Iyer’s pickup copied');
+
+    await user.press(dropoffExact!);
+    expect(setString).toHaveBeenLastCalledWith('19.017600, 72.856200', {
+      android: { isSensitive: true },
+    });
+    expect(await within(alice).findByText('Alice Iyer’s drop-off copied')).toBeOnTheScreen();
+  });
+
+  it('copies only the place name, with nothing else', async () => {
+    const { user } = await openSheet(ready());
+    const amy = await screen.findByTestId('book-cab-rider-seat-amy');
+    await user.press(within(amy).getAllByRole('button', { name: 'Copy place name' })[1]!);
+    expect(setString).toHaveBeenLastCalledWith('Matunga', undefined);
+    expect(await within(amy).findByText('Amy Das’s drop-off name copied')).toBeOnTheScreen();
+  });
+
+  it('copies the ride’s own start', async () => {
+    const { user } = await openSheet(ready());
+    await screen.findByTestId('book-cab-copy');
+    await user.press(screen.getAllByRole('button', { name: 'Copy exact location' })[0]!);
+    expect(setString).toHaveBeenLastCalledWith('19.228900, 72.857208', {
+      android: { isSensitive: true },
+    });
+    expect(await screen.findByText('Ride start copied')).toBeOnTheScreen();
+  });
+
+  it('never copies a name, ride id or seat id with a location', async () => {
+    const { user } = await openSheet(ready());
+    await screen.findByTestId('book-cab-copy');
+    for (const button of [
+      ...screen.getAllByRole('button', { name: 'Copy exact location' }),
+      ...screen.getAllByRole('button', { name: 'Copy place name' }),
+    ]) {
+      await user.press(button);
+    }
+    const copied = setString.mock.calls.map(([text]) => text);
+    expect(copied).toHaveLength(10);
+    for (const text of copied) expect(text).not.toMatch(/Alice|Amy|ride-1|seat-|\n/);
+  });
+
+  it('says when copying failed', async () => {
+    setString.mockResolvedValueOnce(false);
+    const { user } = await openSheet(ready());
+    await screen.findByTestId('book-cab-copy');
+    await user.press(screen.getAllByRole('button', { name: 'Copy place name' })[0]!);
+    expect(await screen.findByText('Couldn’t copy. Try again.')).toBeOnTheScreen();
+  });
+
+  it('says when no rider has been accepted yet', async () => {
+    await openSheet(ready(cabLocations({ riders: [] })));
+    expect(await screen.findByTestId('book-cab-no-riders')).toHaveTextContent(
+      'No accepted riders yet.',
+    );
+  });
+
+  it('lists four riders, each with labelled places for screen readers', async () => {
+    const base = cabLocations().riders[0]!;
+    const riders = ['Riya', 'Sam', 'Tara', 'Uma'].map((name, i) => ({
+      ...base,
+      entryId: `seat-${i}`,
+      name,
+    }));
+    await openSheet(ready(cabLocations({ riders })));
+    for (const name of ['Riya', 'Sam', 'Tara', 'Uma']) {
+      expect(
+        await screen.findByLabelText(`${name}’s pickup: Kandivali. Exact pin.`),
+      ).toBeOnTheScreen();
+    }
+    expect(screen.getAllByRole('button', { name: 'Copy exact location' })).toHaveLength(10);
+  });
+});

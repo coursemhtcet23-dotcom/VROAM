@@ -1,12 +1,16 @@
 import type { MapPin } from '../../components/LocationsMap';
 import type { RideLocations, RiderLocation } from './locationRepository';
 
-/** Shown in the seat-request form and picker when setting a pickup (VROAM-18). */
+/**
+ * Shown in the seat-request form and picker when setting a pickup (VROAM-18; the cab
+ * sentence since VROAM-22). Requests sent with it record share_notice_shown and
+ * cab_notice_shown. Changing what it promises needs a new flag, not a new wording.
+ */
 export const PICKUP_SHARING_NOTICE =
-  'The ride creator can see this. Other riders can see your pickup once you’re accepted.';
-/** Shown in the seat-request form and picker when setting a drop-off (VROAM-18). */
+  'The ride creator can see this, and may copy it or open it in a cab app to book the ride. Other riders can see your pickup once you’re accepted.';
+/** Shown in the seat-request form and picker when setting a drop-off (as above). */
 export const DROPOFF_SHARING_NOTICE =
-  'The ride creator can see this exact spot. Other accepted riders see only the place name.';
+  'The ride creator can see this exact spot, and may copy it or open it in a cab app to book the ride. Other accepted riders see only the place name.';
 
 /** One person in the list under the ride map. */
 export interface RiderPinRow {

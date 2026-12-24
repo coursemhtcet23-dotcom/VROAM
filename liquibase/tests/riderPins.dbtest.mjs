@@ -243,7 +243,8 @@ describe('riders’ pins (changelog 017)', () => {
           WHERE n.nspname = 'public' AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
             AND pg_get_function_result(p.oid) ~ '[ (_](lat|lng) ' ORDER BY 1`)
       ).map((r) => r.proname);
-      assert.deepEqual(withCoordinates, ['get_ride_locations', 'list_popular_places', 'list_ride_rider_locations']);
+      // get_ride_cab_locations (changelog 019) is for the ride's creator only; see cabHandoff.dbtest.mjs.
+      assert.deepEqual(withCoordinates, ['get_ride_cab_locations', 'get_ride_locations', 'list_popular_places', 'list_ride_rider_locations']);
     });
   });
 

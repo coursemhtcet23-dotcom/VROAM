@@ -1,4 +1,4 @@
-# Map locations (VROAM-17, VROAM-18)
+# Map locations (VROAM-17, VROAM-18, VROAM-22)
 
 Riders can pin ride places on a map instead of only typing them. This page covers what is stored, who can see it, the address search and its limits, owner and operator steps, privacy drafts and real-device testing.
 
@@ -72,21 +72,36 @@ How it is read:
 
 - `get_ride_locations` (VROAM-17, unchanged): the ride's start and end for the creator and active riders, plus the caller's own pickup and drop-off.
 - `list_ride_rider_locations` (VROAM-18): the people the caller may see, with names, place names and only the coordinates in the table above. The creator is never listed (their seat uses the ride's route).
+- `get_ride_cab_locations` (VROAM-22): for the creator only, for booking a cab. It returns nothing the creator can't already see through the two functions above, and fewer coordinates: only accepted riders (no pending requesters), and only pins set with the newer notice (`cab_notice_shown`). See [Booking a cab](#booking-a-cab-vroam-22).
 - **Direct table reads:** `ride_requests` is readable only by column, without the four coordinates and the flag (changeset 056; row policies unchanged), so a creator can no longer read old, withdrawn or declined requesters' pins from the table. `ride_members` (own row) and `rides` (creator only) expose nothing beyond the reader's own data. Feeds, `get_ride`, `list_ride_members` and `list_ride_requests` return labels only.
 
 ## Riders' pins (VROAM-18)
 
-- **Sharing notice.** In a seat request, each pin row and the picker show who will see it:
-  - pickup: “The ride creator can see this. Other riders can see your pickup once you’re accepted.”
-  - drop-off: “The ride creator can see this exact spot. Other accepted riders see only the place name.”
+- **Sharing notice.** In a seat request, each pin row and the picker show who will see it. Since VROAM-22 the wording also says the creator may copy the pin or open it in a cab app:
+  - pickup: “The ride creator can see this, and may copy it or open it in a cab app to book the ride. Other riders can see your pickup once you’re accepted.”
+  - drop-off: “The ride creator can see this exact spot, and may copy it or open it in a cab app to book the ride. Other accepted riders see only the place name.”
 
-  Not shown for a ride's From and To. The app then calls `request_to_join_with_shared_locations` with `p_share_notice_shown = true`; the flag is stored only on the pending request that call creates and copied to the seat on acceptance (a trigger; never taken from an insert).
+  Not shown for a ride's From and To. The app then calls `request_to_join_with_cab_notice` with `p_share_notice_shown = true` and `p_cab_notice_shown = true` (the VROAM-18 app called `request_to_join_with_shared_locations`, which still works); each flag is stored only on the pending request that call creates and copied to the seat on acceptance (a trigger; never taken from an insert).
 - **Older app versions** keep calling `request_to_join_with_locations` / `request_to_join`, which still work; their pins have the flag false, so nobody else sees them. Pins saved before changelog 017 are treated the same way.
 - **Ride details map.** Start and End are labelled tags; each other person has a number (1, 2…) and the viewer is “You”. A pickup is a round marker with a person icon, a drop-off a square marker with a flag icon, so they differ without colour. Riders at the same pickup share one marker showing both numbers (“1, 2”). The list under the map gives each person's number, name, pickup and drop-off, and “place name only” when there is no shareable pin; each row reads as one sentence to screen readers (the map itself stays hidden from them). Loading, error (with **Try again**) and empty states are shown; nothing is placed from a name.
 - **Requests screen.** A pending card has **View pickup on map** / **View drop-off on map** when that pin is shared; each opens a bottom sheet with one pin. The sheet closes if the pin is no longer shared.
 - **Owner steps.** Take a backup, apply changelog 017 with the Liquibase workflow (`update`; 4 changesets, 055–058, total 58), then build a new preview APK. Nothing was applied or deployed by Claude.
 - **Refreshing.** The list is re-read when the screen gains focus, the app returns to the foreground, the ride's status, seats or the viewer's seat change, and every 60 seconds while the ride is open, locked or in progress. A failed or changed read drops the previous riders; other people's coordinates are kept in memory only, never stored on the phone.
 - Pins never appear in push notifications, and there are still no route lines, distances, travel times, pickup order, live location or fare use of pins.
+
+## Booking a cab (VROAM-22)
+
+Helps the ride's creator book the cab in Uber and copy exact places into any cab app (decision log #25). VROAM doesn't book or pay for the cab, shows no fares or drivers, and never learns whether a cab was booked: the ride is still started in VROAM as before.
+
+- **Where.** A **Book a cab** button on Ride details and in the ride lobby, for the creator only, while the ride is `open`, `locked` or `in_progress`, and only when maps are set up. It opens a bottom sheet. The database checks the same rules again (`get_ride_cab_locations` returns no rows to anyone else or in another status).
+- **Fresh every time.** The sheet reads the places each time it opens, with loading, error (offline, or **Try again**) and “not available” states. A rider who left or was removed is gone the next time it opens. Nothing is kept after it closes.
+- **What it lists.** The ride's start and end, then every accepted rider (in joining order) with their pickup and drop-off place names. Pending requesters are never listed.
+- **Which pins are exact.** The ride's own start and end when the ride has them. A rider's pin only when it was set with the newer notice (above), i.e. both `share_notice_shown` and `cab_notice_shown`. Pins set before this change, or sent by an older app, still show on the creator's map (VROAM-18) but say **No exact pin** here: only their place name can be copied, and they are never sent to a cab app.
+- **Open in Uber.** One pickup and one drop-off; by default the ride's start and end. The creator can change the pickup to an accepted rider's exact pickup pin and the drop-off to an accepted rider's exact drop-off pin. The link is Uber's documented app link, `uber://?action=setPickup&pickup[latitude]=…&pickup[longitude]=…&pickup[nickname]=<place name>&dropoff[…]` (keys URL-encoded, coordinates to 6 decimals). A place without a pin is sent as its name only (`nickname` and `formatted_address`), never with a guessed point, and the sheet asks the creator to check it in Uber. If Uber isn't installed or doesn't open, the sheet says so and the creator stays in VROAM. An optional public `EXPO_PUBLIC_UBER_CLIENT_ID` is added to the link when set; no server token or client secret is used. The cab app sits behind a small `CabProvider` interface ([`src/features/cab/cabProvider.ts`](../src/features/cab/cabProvider.ts)); only Uber is implemented.
+- **Copy exact locations.** Each place has **Copy exact location** (only when it has an exact pin) and **Copy place name**. One place per copy, with nothing else in the copied text: `19.018139, 72.844519` (latitude, comma, space, longitude, 6 decimals) or the place name. Exact locations are marked sensitive on Android (`expo-clipboard`'s `isSensitive`), so the clipboard preview hides them. The sheet shows and announces what was copied (“Alice’s pickup copied”, “Ride start copied”, “Alice’s drop-off name copied”) or that copying failed.
+- **What the sheet says.** Start the ride in VROAM too; VROAM doesn't book or pay and can't tell whether a cab was booked; opening Uber shares the chosen places with Uber; copy one place at a time and check the pin in the cab app before booking; use copied locations only to book this ride. Uber is named in plain text, with no logo and no claim of partnership.
+- **Privacy.** Links and copied text carry only places (coordinates and place names): never names, phone numbers, UPI IDs, notes or ride ids. Links and coordinates are never logged. Copying to the clipboard when the creator taps the button is the only time VROAM puts other people's coordinates anywhere on the phone (an exception to the earlier rule, decision log #25); what happens to the clipboard afterwards is up to the phone and the creator.
+- **Checked on an Android phone** (Samsung, Uber app installed, with public places only): the app link with two pins, a pin and a name, names only, and a name with spaces, symbols and Hindi letters all opened Uber with the right pickup and drop-off; pasting `lat, lng` into Uber's pickup, drop-off and stop fields found the spot (Uber then offers the nearest named place). Ola is set aside: its link needs a partner token VROAM doesn't have.
 
 ## Address search limits
 
@@ -164,6 +179,16 @@ VROAM-18 applied this wording (updated for riders' pins) to `site/privacy/index.
 
 Geoapify, OpenFreeMap, Supabase and Google act as service providers; data is encrypted in transit. Since VROAM-18, pins are also shown to other users on the same ride; confirm against Google's current Data safety guidance whether that changes the "Shared" answer. Also remove "No location … are collected" from the RELEASE.md footnote when these answers are submitted.
 
+### Booking a cab (VROAM-22): draft changes for review
+
+**Not applied** to `site/privacy/index.html` or [PRIVACY_POLICY.md](PRIVACY_POLICY.md): `site/` publishes when merged to `main`, so the owner applies these with the release that ships changelog 019.
+
+Add a section right after **Locations you choose** (the existing text stays as it is):
+
+> **Booking the cab.** To book the cab for a ride, its creator can open Uber from VROAM with one pickup and one drop-off, or copy one place at a time to paste into any cab app. If you're an accepted rider and set your pins after the app said so, these can include your exact pickup or drop-off. Opening Uber sends the chosen places (coordinates and place names, never your name or contact details) to Uber, which handles them under its own privacy policy. A copied place stays on the creator's phone clipboard until it is replaced; VROAM asks creators to use it only to book that ride. VROAM doesn't book or pay for the cab and doesn't learn whether one was booked. Pins set before this was explained in the app are never copied or sent to a cab app; only their place names can be copied.
+
+**Data safety** (Play Console): no new data type is collected. For **Location → Precise location** (and Approximate), check against Google's current guidance whether a user-initiated hand-off to Uber chosen by the creator counts as **Shared**; Google's definition excludes transfers the user initiates where they reasonably expect the data to be shared, which is the intended reading here, but the owner decides the answer.
+
 ## Real-device test steps
 
 Not run yet. Use a preview build made after the owner steps above, on one small phone (≈ 5.5″) and one large phone (≈ 6.7″).
@@ -198,7 +223,23 @@ Not run yet. Four Android phones (or accounts on separate phones) in one communi
 12. **Offline.** Turn on airplane mode on Ride details: “Riders’ pins didn’t load” appears and the list clears; **Try again** restores it once back online.
 13. **Deletion.** After a ride ends, delete A's account: A's pins are gone everywhere (`SELECT origin_lat FROM ride_requests WHERE user_id = …` in the SQL editor returns NULL).
 
+## Booking a cab: real-device test steps
+
+Not run yet on the finished feature (only the Uber link and pasting were checked by hand, above). On a build with changelog 019 applied, with **Creator C**, **Rider A** (new build), **Rider B** (VROAM-18 build, or a pin set before 019), **Requester R**, on one small phone (≈ 5.5″) and one large phone; Uber installed on C's phone. Use public places, not anyone's home.
+
+1. **Notice.** As A, open C's ride and tap **Choose pickup on the map**: the pickup notice mentions copying and cab apps, in the picker and under the pin row; the same for drop-off.
+2. **Who sees the button.** A pins pickup and drop-off and requests; C accepts. B requests with pins from the older build (or use a request from before 019); C accepts. R requests and stays pending. Only C sees **Book a cab**, on Ride details and in the lobby; A, B, R and another member don't.
+3. **The list.** As C, open the sheet: Ride (start, end), A (pickup and drop-off with **Copy exact location**), B (**No exact pin** on both, **Copy place name** only). R is not listed. B's pins still show on C's ride map.
+4. **Copy.** Tap A's pickup **Copy exact location**: “A's pickup copied” shows, and TalkBack announces it. Paste in Uber's pickup: the same spot as A's pin on the VROAM map. Repeat for A's drop-off (paste into drop-off) and for B's place name. Android's clipboard preview hides the copied coordinates.
+5. **Open in Uber.** Default: Uber opens with the ride's start and end. Choose A's pickup and A's drop-off: Uber opens with A's spots. With a ride created without pins (or before maps), Uber opens with the names and the sheet asks to check them.
+6. **No Uber / no internet.** Uninstall or disable Uber: **Open in Uber** shows “Couldn't open Uber” and stays in VROAM. Turn on airplane mode and reopen the sheet: “No internet” with **Try again**, which works once back online.
+7. **Leave and remove.** A leaves (or C removes A); reopen the sheet: A is gone.
+8. **Status.** Lock the ride (all seats filled), then start it: the button stays. Enter the fare (awaiting settlement) or cancel a ride: the button is gone.
+9. **Small screen, large text, TalkBack.** With four riders on the small phone and the largest font size, everything scrolls and nothing is clipped; TalkBack reads each place as “A's pickup: <place>. Exact pin.” and each button with its hint.
+
 ## Known limitations
+
+- Booking a cab (VROAM-22) offers Uber only (Android). Ola needs a partner token (`utm_source`) from Ola, so it isn't built; other cab apps and iOS are out of scope. Uber's app link isn't versioned by Uber and could change; the copy buttons work with any cab app. Place names are what riders typed and are sent and copied as they are.
 
 - Untested on real devices so far; MapLibre's compatibility with Expo SDK 58 / React Native 0.88 meets the documented requirements (RN ≥ 0.80, New Architecture), but the EAS build is the real proof.
 - VROAM-18 riders' pins are untested on real devices so far (steps below).

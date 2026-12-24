@@ -1309,6 +1309,7 @@ describe('RootNavigator', () => {
           originPoint: null,
           destinationPoint: null,
           shareNoticeShown: true,
+          cabNoticeShown: true,
         });
       });
 
@@ -1331,9 +1332,10 @@ describe('RootNavigator', () => {
         await user.press(screen.getByLabelText('Choose pickup on the map'));
         expect(await screen.findByTestId('location-picker-screen')).toBeOnTheScreen();
         fireEvent(screen.getByTestId('location-search'), 'focus');
-        // VROAM-18: the picker says who will see a seat request's pickup.
+        // VROAM-18: the picker says who will see a seat request's pickup; VROAM-22: and that
+        // the creator may copy it or open it in a cab app.
         expect(screen.getByTestId('sharing-notice')).toHaveTextContent(
-          'The ride creator can see this. Other riders can see your pickup once you’re accepted.',
+          'The ride creator can see this, and may copy it or open it in a cab app to book the ride. Other riders can see your pickup once you’re accepted.',
         );
         await user.press(await screen.findByTestId('suggestion-popular:Andheri West'));
         await user.press(screen.getByTestId('confirm-location'));
@@ -1343,7 +1345,7 @@ describe('RootNavigator', () => {
           /Other riders can see your pickup/,
         );
         expect(screen.getByTestId('dropoff-sharing-notice')).toHaveTextContent(
-          'The ride creator can see this exact spot. Other accepted riders see only the place name.',
+          'The ride creator can see this exact spot, and may copy it or open it in a cab app to book the ride. Other accepted riders see only the place name.',
         );
 
         await user.press(screen.getByRole('button', { name: 'Request to join' }));
@@ -1353,6 +1355,7 @@ describe('RootNavigator', () => {
             originPoint: { lat: 19.119674, lng: 72.846351 },
             destinationPoint: null,
             shareNoticeShown: true,
+            cabNoticeShown: true,
           }),
         );
         // A member who isn't on the ride never asks for riders' pins.

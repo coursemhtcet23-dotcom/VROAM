@@ -101,7 +101,7 @@ describe('createRidesRepository', () => {
     });
   });
 
-  it('sends a seat request’s pins and the sharing-notice flag only when the user pinned one, and maps a bad pin', async () => {
+  it('sends a seat request’s pins and the notice flags only when the user pinned one, and maps a bad pin', async () => {
     const rpc = jest
       .fn()
       .mockResolvedValueOnce({ data: [{ request_id: 'q1', status: 'pending' }], error: null })
@@ -114,13 +114,15 @@ describe('createRidesRepository', () => {
       ...base,
       destinationPoint: { lat: 19.022978, lng: 72.856978 },
       shareNoticeShown: true,
+      cabNoticeShown: true,
     });
     const bad = await repository.requestToJoin({ ...base, originPoint: { lat: 19, lng: 72 } });
 
     expect(rpc.mock.calls[0]?.[0]).toBe('request_to_join');
     expect(Object.keys(rpc.mock.calls[0]?.[1] as object)).not.toContain('p_origin_lat');
+    expect(Object.keys(rpc.mock.calls[0]?.[1] as object)).not.toContain('p_cab_notice_shown');
     expect(rpc.mock.calls[1]).toEqual([
-      'request_to_join_with_shared_locations',
+      'request_to_join_with_cab_notice',
       {
         p_client_request_id: 'k',
         p_ride_id: 'r1',
@@ -131,10 +133,14 @@ describe('createRidesRepository', () => {
         p_destination_lat: 19.022978,
         p_destination_lng: 72.856978,
         p_share_notice_shown: true,
+        p_cab_notice_shown: true,
       },
     ]);
-    // Without the notice (no caller sets it false today) the flag is sent as false.
-    expect(rpc.mock.calls[2]?.[1]).toMatchObject({ p_share_notice_shown: false });
+    // Without the notices (no caller leaves them out today) both flags are sent as false.
+    expect(rpc.mock.calls[2]?.[1]).toMatchObject({
+      p_share_notice_shown: false,
+      p_cab_notice_shown: false,
+    });
     expect(bad).toMatchObject({ ok: false, error: { kind: 'location' } });
   });
 

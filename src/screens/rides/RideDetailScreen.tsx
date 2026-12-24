@@ -55,6 +55,7 @@ import {
 import { useRidesRepository } from '../../features/rides/RidesProvider';
 import { useRideAndRequest } from '../../features/rides/useRideAndRequest';
 import { backToRides } from '../../navigation/rideNavigation';
+import { BookCabEntry } from './BookCabSheet';
 import { RideChatLink } from './RideChatLink';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { spacing } from '../../theme';
@@ -165,8 +166,10 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
       destination: dropOff.trim(),
       originPoint: pickupPoint,
       destinationPoint: dropOffPoint,
-      // The form and the picker show the sharing notices next to every pin.
+      // The form and the picker show the sharing notices next to every pin, including that
+      // the creator may copy the pins or open them in a cab app (VROAM-22).
       shareNoticeShown: true,
+      cabNoticeShown: true,
     });
     inFlight.current = false;
     setSubmitting(false);
@@ -270,6 +273,7 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
               refreshKey={pinKey}
             />
           ) : null}
+          <BookCabEntry ride={state.ride.data} />
           <SummaryCard
             title="Ride details"
             testID="ride-detail-summary"
