@@ -6,6 +6,7 @@ import {
 
 import {
   createLocationRepository,
+  parseCabLocations,
   parseRideLocations,
   toFunctionError,
 } from '../locationRepository';
@@ -157,6 +158,109 @@ describe('createLocationRepository', () => {
     expect(await createLocationRepository(clientWith(rpc)).listPopularPlaces()).toMatchObject({
       ok: false,
       error: { kind: 'sessionExpired' },
+    });
+  });
+
+  describe('getCabLocations (VROAM-22)', () => {
+    const rideRow = {
+      place_kind: 'ride',
+      entry_id: 'r1',
+      display_name: null,
+      pickup: 'Borivali East',
+      dropoff: 'VJTI Campus',
+      pickup_lat: 19.2289,
+      pickup_lng: 72.857208,
+      dropoff_lat: 19.022978,
+      dropoff_lng: 72.856978,
+    };
+    const riderRow = {
+      place_kind: 'rider',
+      entry_id: 's1',
+      display_name: 'Amy Das',
+      pickup: 'Malad',
+      dropoff: 'Matunga',
+      pickup_lat: 19.1868,
+      pickup_lng: 72.8486,
+      dropoff_lat: null,
+      dropoff_lng: null,
+    };
+
+    it('reads the ride’s places and accepted riders with only the points the database shares', async () => {
+      const rpc = jest.fn().mockResolvedValue({ data: [rideRow, riderRow], error: null });
+      const result = await createLocationRepository(clientWith(rpc)).getCabLocations('r1');
+      expect(rpc).toHaveBeenCalledWith('get_ride_cab_locations', { p_ride_id: 'r1' });
+      expect(result).toEqual({
+        ok: true,
+        data: {
+          start: { name: 'Borivali East', point: { lat: 19.2289, lng: 72.857208 } },
+          end: { name: 'VJTI Campus', point: { lat: 19.022978, lng: 72.856978 } },
+          riders: [
+            {
+              entryId: 's1',
+              name: 'Amy Das',
+              pickup: { name: 'Malad', point: { lat: 19.1868, lng: 72.8486 } },
+              dropoff: { name: 'Matunga', point: null },
+            },
+          ],
+        },
+      });
+    });
+
+    it('keeps a ride without pins by name only', () => {
+      expect(
+        parseCabLocations([
+          { ...rideRow, pickup_lat: null, pickup_lng: null, dropoff_lat: null, dropoff_lng: null },
+        ]),
+      ).toEqual({
+        start: { name: 'Borivali East', point: null },
+        end: { name: 'VJTI Campus', point: null },
+        riders: [],
+      });
+    });
+
+    it('returns null when the database returns no rows (not the creator, or the ride’s status)', async () => {
+      const rpc = jest.fn().mockResolvedValue({ data: [], error: null });
+      expect(await createLocationRepository(clientWith(rpc)).getCabLocations('r1')).toEqual({
+        ok: true,
+        data: null,
+      });
+    });
+
+    it('rejects rows in the wrong shape or order instead of guessing', async () => {
+      for (const data of [
+        null,
+        [riderRow],
+        [riderRow, rideRow],
+        [rideRow, { ...riderRow, display_name: null }],
+        [rideRow, { ...riderRow, place_kind: 'pending' }],
+      ]) {
+        const rpc = jest.fn().mockResolvedValue({ data, error: null });
+        expect(await createLocationRepository(clientWith(rpc)).getCabLocations('r1')).toMatchObject(
+          { ok: false, error: { kind: 'unknown' } },
+        );
+      }
+    });
+
+    it('maps offline and signed-out errors', async () => {
+      const offline = jest.fn().mockResolvedValue({
+        data: null,
+        error: { code: '', message: 'TypeError: Network request failed' },
+      });
+      expect(
+        await createLocationRepository(clientWith(offline)).getCabLocations('r1'),
+      ).toMatchObject({
+        ok: false,
+        error: { kind: 'offline' },
+      });
+      const signedOut = jest
+        .fn()
+        .mockResolvedValue({ data: null, error: { code: '28000', message: '' } });
+      expect(
+        await createLocationRepository(clientWith(signedOut)).getCabLocations('r1'),
+      ).toMatchObject({
+        ok: false,
+        error: { kind: 'sessionExpired' },
+      });
     });
   });
 });

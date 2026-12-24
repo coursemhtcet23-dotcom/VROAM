@@ -21,6 +21,7 @@ import { useRideLobby } from '../../features/rides/useRideLobby';
 import { backToRideDetails } from '../../navigation/rideNavigation';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { colors, radius, sizes, spacing } from '../../theme';
+import { BookCabEntry } from './BookCabSheet';
 import { RideChatLink } from './RideChatLink';
 
 /** What the lobby says once start, leave, remove and cancel are no longer possible. */
@@ -156,6 +157,7 @@ export function RideLobbyScreen({ navigation, route }: RootStackScreenProps<'Rid
             route={routeLine(ride.origin, ride.destination)}
             refreshKey={`${ride.status}:${ride.filledSeats}`}
           />
+          <BookCabEntry ride={ride} />
           <Divider />
           <Capacity ride={ride} />
           {note ? (

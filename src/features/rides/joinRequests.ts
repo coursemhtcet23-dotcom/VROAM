@@ -43,6 +43,11 @@ export interface JoinRequestInput {
    * Pins sent without it are never shown to anyone else.
    */
   shareNoticeShown?: boolean;
+  /**
+   * True when that notice also said the ride creator may copy the pins or open them in a cab
+   * app to book the ride (VROAM-22). Pins sent without it are never copied or sent to a cab app.
+   */
+  cabNoticeShown?: boolean;
 }
 
 /** Matches request_to_join: labels are trimmed, 1-120 characters and different. */

@@ -66,6 +66,32 @@ export interface RiderLocation {
   dropoffPoint: GeoPoint | null;
 }
 
+/** A place name, with its exact point only when the creator may copy it or send it to a cab app. */
+export interface CabPlace {
+  name: string;
+  point: GeoPoint | null;
+}
+
+/** One accepted rider in the "Book a cab" sheet (never a pending requester). */
+export interface CabRider {
+  /** The rider's seat id. */
+  entryId: string;
+  name: string;
+  pickup: CabPlace;
+  dropoff: CabPlace;
+}
+
+/**
+ * What the ride's creator may use to book a cab (get_ride_cab_locations, VROAM-22): the
+ * ride's start and end, and accepted riders with points only for pins set with the notice
+ * that says the creator may copy them or open them in a cab app.
+ */
+export interface CabLocations {
+  start: CabPlace;
+  end: CabPlace;
+  riders: CabRider[];
+}
+
 export interface LocationRepository {
   /** VROAM's own popular places the caller may see (no address provider call). */
   listPopularPlaces(): Promise<LocationResult<PlaceSuggestion[]>>;
@@ -75,6 +101,11 @@ export interface LocationRepository {
   reverse(point: GeoPoint): Promise<LocationResult<PinAddress | null>>;
   getRideLocations(rideId: string): Promise<LocationResult<RideLocations>>;
   listRiderLocations(rideId: string): Promise<LocationResult<RiderLocation[]>>;
+  /**
+   * Places for booking a cab. Null when the caller isn't the ride's creator or the ride isn't
+   * open, locked or in progress (the database returns no rows).
+   */
+  getCabLocations(rideId: string): Promise<LocationResult<CabLocations | null>>;
 }
 
 function fromPostgrest(error: Pick<PostgrestError, 'code' | 'message'>) {
@@ -170,6 +201,46 @@ export function parseRiderLocation(row: unknown): RiderLocation | null {
   };
 }
 
+/**
+ * Exported for tests. get_ride_cab_locations rows: the ride first, then riders. Null for no
+ * rows (not the creator, or the ride's status), 'invalid' when the rows aren't the expected shape.
+ */
+export function parseCabLocations(rows: unknown): CabLocations | null | 'invalid' {
+  if (!Array.isArray(rows)) return 'invalid';
+  if (rows.length === 0) return null;
+  const places = rows.map((row: unknown) => {
+    if (typeof row !== 'object' || row === null) return null;
+    const r = row as Record<string, unknown>;
+    if (
+      (r.place_kind !== 'ride' && r.place_kind !== 'rider') ||
+      typeof r.entry_id !== 'string' ||
+      typeof r.pickup !== 'string' ||
+      typeof r.dropoff !== 'string' ||
+      (r.place_kind === 'rider' && typeof r.display_name !== 'string')
+    ) {
+      return null;
+    }
+    return {
+      kind: r.place_kind,
+      entryId: r.entry_id,
+      name: typeof r.display_name === 'string' ? r.display_name : '',
+      pickup: { name: r.pickup, point: pointFrom(r.pickup_lat, r.pickup_lng) },
+      dropoff: { name: r.dropoff, point: pointFrom(r.dropoff_lat, r.dropoff_lng) },
+    };
+  });
+  const [ride, ...riders] = places;
+  if (!ride || ride.kind !== 'ride' || riders.some((r) => r === null || r.kind !== 'rider')) {
+    return 'invalid';
+  }
+  return {
+    start: ride.pickup,
+    end: ride.dropoff,
+    riders: riders.flatMap((r) =>
+      r ? [{ entryId: r.entryId, name: r.name, pickup: r.pickup, dropoff: r.dropoff }] : [],
+    ),
+  };
+}
+
 export function createLocationRepository(client: SupabaseClient): LocationRepository {
   return {
     async listPopularPlaces() {
@@ -219,6 +290,13 @@ export function createLocationRepository(client: SupabaseClient): LocationReposi
       return rows.every((r): r is RiderLocation => r !== null)
         ? { ok: true, data: rows }
         : fail('unknown');
+    },
+
+    async getCabLocations(rideId) {
+      const { data, error } = await client.rpc('get_ride_cab_locations', { p_ride_id: rideId });
+      if (error) return fromPostgrest(error);
+      const parsed = parseCabLocations(data);
+      return parsed === 'invalid' ? fail('unknown') : { ok: true, data: parsed };
     },
   };
 }
