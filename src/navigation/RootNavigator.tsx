@@ -30,6 +30,7 @@ import { DeleteAccountScreen } from '../screens/main/DeleteAccountScreen';
 import { PushNotificationsScreen } from '../screens/main/PushNotificationsScreen';
 import { UpiIdScreen } from '../screens/main/UpiIdScreen';
 import { PaymentReviewScreen } from '../screens/rides/PaymentReviewScreen';
+import { PaymentQrScreen } from '../screens/rides/PaymentQrScreen';
 import { RidePaymentScreen } from '../screens/rides/RidePaymentScreen';
 import { SettlementScreen } from '../screens/rides/SettlementScreen';
 import { RideChatScreen } from '../screens/rides/RideChatScreen';
@@ -130,6 +131,7 @@ export function RootNavigator() {
           <Root.Screen name="RidePayment" component={RidePaymentScreen} />
           <Root.Screen name="PayShare" component={PayShareScreen} />
           <Root.Screen name="Settlement" component={SettlementScreen} />
+          <Root.Screen name="PaymentQr" component={PaymentQrScreen} />
           <Root.Screen name="PaymentReview" component={PaymentReviewScreen} />
           <Root.Screen name="LeaveRide" component={LeaveRideScreen} />
           <Root.Screen name="RemoveRider" component={RemoveRiderScreen} />

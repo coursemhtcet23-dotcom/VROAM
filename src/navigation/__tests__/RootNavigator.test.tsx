@@ -39,6 +39,7 @@ import {
   paymentHistoryItem,
   rideDetail,
   rideRequest,
+  paymentQr,
   settlement,
   settlementPayment,
 } from '../../../jest/rideFixtures';
@@ -2295,8 +2296,9 @@ describe('RootNavigator', () => {
 
       afterEach(() => jest.restoreAllMocks());
 
-      it('hands off to a UPI app with the exact amount, writes nothing on return, and records only the rider’s report', async () => {
-        const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+      it('offers the creator’s payment QR and copy-and-pay, never opens a UPI payment link, and records only the rider’s report', async () => {
+        const openURL = jest.spyOn(Linking, 'openURL');
+        openURL.mockClear();
         const rides = riderFake();
         const user = await openMyPayment(rides);
 
@@ -2310,23 +2312,19 @@ describe('RootNavigator', () => {
         expect(await screen.findByText('Test User · Ride payment')).toBeOnTheScreen();
         expect(screen.getByTestId('pay-amount')).toHaveTextContent('₹268.05');
         expect(screen.getByText('Your share, payable to Dhruv Shah')).toBeOnTheScreen();
-        expect(rides.startUpiPayment).not.toHaveBeenCalled();
 
-        await user.press(screen.getByRole('button', { name: 'Open UPI app to pay ₹268.05' }));
-        expect(rides.startUpiPayment).toHaveBeenCalledWith('ride-1');
-        expect(openURL).toHaveBeenCalledWith(
-          'upi://pay?pa=dhruv.test%40oksbi&pn=Dhruv%20Shah&am=268.05&cu=INR&tn=VROAM%20ride%20to%20NMIMS',
+        // The two UPI ways, in order: scan the creator's QR, then copy the UPI ID and pay.
+        expect(screen.getByText('Scan Dhruv Shah’s payment QR')).toBeOnTheScreen();
+        expect(screen.getByTestId('scan-qr-steps')).toHaveTextContent(
+          /Open your UPI app and tap Scan..*Scan the QR on Dhruv Shah’s phone..*Check that it shows Dhruv Shah and ₹268.05, then pay..*Come back here and tap “Report paid”./,
         );
-        expect(await screen.findByTestId('upi-did-you-pay')).toBeOnTheScreen();
-        expect(
-          screen.getByText(/If your UPI app declined the payment or showed a limit message/),
-        ).toBeOnTheScreen();
-        // Returning from the UPI app changes nothing by itself, and the payee's UPI ID isn't
-        // shown until the rider asks to copy it.
-        expect(rides.reportPayment).not.toHaveBeenCalled();
-        expect(rides.confirmPayment).not.toHaveBeenCalled();
-        expect(screen.queryByText(/dhruv\.test@oksbi/)).toBeNull();
-        expect(rides.startUpiPayment).toHaveBeenCalledTimes(1);
+        expect(screen.getByText('Or copy the UPI ID and pay')).toBeOnTheScreen();
+        expect(screen.queryByRole('button', { name: /Open UPI app to pay/ })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Open UPI app again' })).toBeNull();
+        // Nothing about the payee is loaded, and no UPI app is opened, until the rider asks.
+        expect(rides.startUpiPayment).not.toHaveBeenCalled();
+        expect(screen.queryByText(/oksbi/)).toBeNull();
+        expect(openURL).not.toHaveBeenCalled();
 
         await user.press(screen.getByRole('button', { name: 'Report paid' }));
         expect(await screen.findByText('Have you paid ₹268.05 to Dhruv Shah?')).toBeOnTheScreen();
@@ -2334,22 +2332,11 @@ describe('RootNavigator', () => {
         await user.press(screen.getByRole('button', { name: 'Yes, I’ve paid' }));
         expect(rides.reportPayment).toHaveBeenCalledTimes(1);
         expect(rides.reportPayment).toHaveBeenCalledWith('ride-1', 'upi');
+        expect(rides.confirmPayment).not.toHaveBeenCalled();
+        expect(openURL).not.toHaveBeenCalled();
         expect(await screen.findByText('₹268.05 reported paid')).toBeOnTheScreen();
         expect(screen.getByText(/It counts once Dhruv Shah confirms/)).toBeOnTheScreen();
         expect(screen.queryByRole('button', { name: 'View payment options' })).toBeNull();
-      });
-
-      it('explains when no UPI app is installed and reports nothing', async () => {
-        jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('No activity found'));
-        const rides = riderFake();
-        const user = await openMyPayment(rides);
-        await user.press(await screen.findByRole('button', { name: 'View payment options' }));
-        await user.press(
-          await screen.findByRole('button', { name: 'Open UPI app to pay ₹268.05' }),
-        );
-        expect(await screen.findByText('No UPI app found')).toBeOnTheScreen();
-        expect(screen.queryByTestId('upi-did-you-pay')).toBeNull();
-        expect(rides.reportPayment).not.toHaveBeenCalled();
       });
 
       it('falls back to cash when the creator has no usable UPI ID', async () => {
@@ -2363,6 +2350,7 @@ describe('RootNavigator', () => {
         expect(screen.getByRole('radio', { name: 'UPI' })).toBeDisabled();
         expect(screen.getByText('Pay cash to Dhruv Shah')).toBeOnTheScreen();
         expect(screen.queryByTestId('manual-upi')).toBeNull();
+        expect(screen.queryByTestId('scan-qr-payment')).toBeNull();
         await user.press(screen.getByRole('button', { name: 'Report cash payment' }));
         expect(await screen.findByText('Have you paid ₹268.05 to Dhruv Shah?')).toBeOnTheScreen();
         await user.press(screen.getByRole('button', { name: 'Yes, I’ve paid' }));
@@ -2433,7 +2421,7 @@ describe('RootNavigator', () => {
           // Nothing about the payee is loaded when the screen opens.
           expect(rides.startUpiPayment).not.toHaveBeenCalled();
           expect(screen.queryByText(/oksbi/)).toBeNull();
-          expect(screen.getByText('Or pay from inside your UPI app')).toBeOnTheScreen();
+          expect(screen.getByText('Or copy the UPI ID and pay')).toBeOnTheScreen();
           expect(screen.getByTestId('manual-upi-amount')).toHaveTextContent(
             /Type this amount.*₹268\.05.*to Dhruv Shah/,
           );
@@ -2456,7 +2444,9 @@ describe('RootNavigator', () => {
             /UPI ID copied.*dhruv\.test@oksbi/,
           );
           expect(screen.getAllByText(/dhruv\.test@oksbi/)).toHaveLength(1);
-          expect(screen.getByTestId('upi-did-you-pay')).toBeOnTheScreen();
+          expect(screen.getByTestId('upi-did-you-pay')).toHaveTextContent(
+            /If ₹268\.05 went through to Dhruv Shah, tap “Report paid”/,
+          );
           expect(screen.queryByTestId('manual-upi-apps')).toBeNull();
           // Copying or opening an app never reports or confirms the payment.
           expect(rides.reportPayment).not.toHaveBeenCalled();
@@ -2619,6 +2609,7 @@ describe('RootNavigator', () => {
           expect(await screen.findByText('UPI isn’t available')).toBeOnTheScreen();
           expect(screen.getByText('Pay cash to Dhruv Shah')).toBeOnTheScreen();
           expect(screen.queryByTestId('manual-upi')).toBeNull();
+          expect(screen.queryByTestId('scan-qr-payment')).toBeNull();
           expect(copied()).not.toHaveBeenCalled();
           expect(openHome()).not.toHaveBeenCalled();
           expect(rides.reportPayment).not.toHaveBeenCalled();
@@ -2655,6 +2646,7 @@ describe('RootNavigator', () => {
             reported,
             mahir({ paymentId: 'payment-2', status: 'confirmed', method: 'cash' }),
           ],
+          overrides: Partial<jest.Mocked<RidesRepository>> = {},
         ) => {
           let rows = payments;
           let rideStatus: 'awaiting_settlement' | 'completed' = 'awaiting_settlement';
@@ -2684,6 +2676,7 @@ describe('RootNavigator', () => {
               rideStatus = 'completed';
               return { ok: true, data: 'completed' };
             }),
+            ...overrides,
           });
         };
 
@@ -2721,6 +2714,8 @@ describe('RootNavigator', () => {
             'Reported paid, waiting for you₹268.05',
           );
           expect(screen.getByRole('button', { name: 'End Ride' })).toBeDisabled();
+          // Nobody still has to pay (one reported, one confirmed), so there's no QR to show.
+          expect(screen.queryByRole('button', { name: 'Show payment QR' })).toBeNull();
 
           await user.press(screen.getByLabelText('Akanksha Iyer, ₹268.05, Reported paid'));
           expect(await screen.findByText('₹268.05 reported paid')).toBeOnTheScreen();
@@ -2754,6 +2749,109 @@ describe('RootNavigator', () => {
           expect(rides.completeRide).toHaveBeenCalledWith('ride-1');
           expect(await screen.findByTestId('settlement-completed')).toBeOnTheScreen();
           expect(screen.queryByRole('button', { name: 'End Ride' })).toBeNull();
+        });
+
+        describe('payment QR (VROAM-20)', () => {
+          const qrRows = [
+            paymentQr({ riderName: 'Akanksha Iyer' }),
+            paymentQr({ fareShareId: 'share-2', riderName: 'Mahir Mehta', amount: '179.90' }),
+          ];
+          const unpaid = [settlementPayment(), mahir()];
+
+          it('shows a QR for each rider who still has to pay, without the UPI ID as text or any payment change', async () => {
+            const rides = creatorFake(unpaid, {
+              getPaymentQr: jest.fn().mockResolvedValue({ ok: true, data: qrRows }),
+            });
+            const user = await openSettlement(rides);
+            expect(
+              await screen.findByText('Riders scan it with their UPI app to pay you.'),
+            ).toBeOnTheScreen();
+            expect(rides.getPaymentQr).not.toHaveBeenCalled();
+
+            await user.press(screen.getByRole('button', { name: 'Show payment QR' }));
+            expect(await screen.findByTestId('payment-qr-screen')).toBeOnTheScreen();
+            expect(rides.getPaymentQr).toHaveBeenCalledWith('ride-1');
+            expect(await screen.findByRole('radio', { name: 'Akanksha Iyer' })).toBeSelected();
+            expect(screen.getByText('Akanksha Iyer pays you')).toBeOnTheScreen();
+            expect(screen.getByTestId('payment-qr-amount')).toHaveTextContent('₹268.05');
+            expect(
+              screen.getByLabelText('Payment QR code for Akanksha Iyer, ₹268.05'),
+            ).toBeOnTheScreen();
+            expect(
+              screen.getByText(
+                '2. They scan this code. Their app fills in your UPI ID and ₹268.05.',
+              ),
+            ).toBeOnTheScreen();
+            // The UPI ID is drawn only inside the QR, never as text.
+            expect(screen.queryByText(/oksbi/)).toBeNull();
+
+            await user.press(screen.getByRole('radio', { name: 'Mahir Mehta' }));
+            expect(
+              await screen.findByLabelText('Payment QR code for Mahir Mehta, ₹179.90'),
+            ).toBeOnTheScreen();
+            expect(screen.getByTestId('payment-qr-amount')).toHaveTextContent('₹179.90');
+
+            // Showing a QR never starts, reports or confirms a payment.
+            expect(rides.startUpiPayment).not.toHaveBeenCalled();
+            expect(rides.reportPayment).not.toHaveBeenCalled();
+            expect(rides.confirmPayment).not.toHaveBeenCalled();
+          });
+
+          it('shows one rider’s QR without a chooser', async () => {
+            const rides = creatorFake([settlementPayment()], {
+              getPaymentQr: jest.fn().mockResolvedValue({ ok: true, data: [qrRows[0]!] }),
+            });
+            const user = await openSettlement(rides);
+            await user.press(await screen.findByRole('button', { name: 'Show payment QR' }));
+            expect(
+              await screen.findByLabelText('Payment QR code for Akanksha Iyer, ₹268.05'),
+            ).toBeOnTheScreen();
+            expect(screen.queryByRole('radio')).toBeNull();
+          });
+
+          it('says so when nobody needs to pay any more', async () => {
+            const rides = creatorFake(unpaid, {
+              getPaymentQr: jest.fn().mockResolvedValue({ ok: true, data: [] }),
+            });
+            const user = await openSettlement(rides);
+            await user.press(await screen.findByRole('button', { name: 'Show payment QR' }));
+            expect(await screen.findByTestId('payment-qr-none')).toBeOnTheScreen();
+            expect(screen.queryByTestId('payment-qr-code')).toBeNull();
+          });
+
+          it('asks a creator without a UPI ID to add one, and links to it', async () => {
+            const rides = creatorFake(unpaid, {
+              getPaymentQr: jest.fn().mockResolvedValue({
+                ok: false,
+                error: { kind: 'upiUnavailable', message: 'You have no usable UPI ID.' },
+              }),
+            });
+            const user = await openSettlement(rides);
+            await user.press(await screen.findByRole('button', { name: 'Show payment QR' }));
+            expect(
+              await screen.findByText('Add your UPI ID to show a payment QR'),
+            ).toBeOnTheScreen();
+            expect(screen.queryByTestId('payment-qr-code')).toBeNull();
+            await user.press(screen.getByRole('button', { name: 'Add UPI ID' }));
+            expect(await screen.findByTestId('upi-id-screen')).toBeOnTheScreen();
+          });
+
+          it('offers a retry when the QR doesn’t load', async () => {
+            const getPaymentQr = jest
+              .fn()
+              .mockResolvedValueOnce({
+                ok: false,
+                error: { kind: 'offline', message: 'You seem to be offline.' },
+              })
+              .mockResolvedValue({ ok: true, data: qrRows });
+            const user = await openSettlement(creatorFake(unpaid, { getPaymentQr }));
+            await user.press(await screen.findByRole('button', { name: 'Show payment QR' }));
+            expect(await screen.findByText('Payment QR didn’t load')).toBeOnTheScreen();
+            await user.press(screen.getByRole('button', { name: 'Try again' }));
+            expect(
+              await screen.findByLabelText('Payment QR code for Akanksha Iyer, ₹268.05'),
+            ).toBeOnTheScreen();
+          });
         });
 
         it('marks a payment not received without counting it as collected', async () => {

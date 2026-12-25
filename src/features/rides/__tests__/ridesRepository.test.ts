@@ -562,6 +562,56 @@ describe('settlement', () => {
     });
     expect(rpc).toHaveBeenCalledWith('get_settlement', { p_ride_id: 'r1' });
   });
+
+  describe('getPaymentQr', () => {
+    const qrRow = (overrides: Record<string, unknown> = {}) => ({
+      fare_share_id: 's1',
+      rider_name: 'Asha Rao',
+      payee_upi_id: 'dhruv.test@oksbi',
+      payee_name: 'Dhruv Shah',
+      amount: '268.05',
+      note: 'VROAM ride share',
+      ...overrides,
+    });
+
+    it('reads every rider’s QR row for the ride', async () => {
+      const rpc = ok([
+        qrRow(),
+        qrRow({ fare_share_id: 's2', rider_name: 'Kabir', amount: '10.00' }),
+      ]);
+      const result = await repo(rpc).getPaymentQr('r1');
+      expect(result).toMatchObject({
+        ok: true,
+        data: [
+          { fareShareId: 's1', riderName: 'Asha Rao', amount: '268.05' },
+          { fareShareId: 's2', riderName: 'Kabir', amount: '10.00' },
+        ],
+      });
+      expect(rpc).toHaveBeenCalledWith('get_payment_qr', { p_ride_id: 'r1' });
+    });
+
+    it('reads no rows as nobody to pay', async () => {
+      expect(await repo(ok([])).getPaymentQr('r1')).toEqual({ ok: true, data: [] });
+    });
+
+    it('never shows a QR when any row is malformed', async () => {
+      const rpc = ok([qrRow(), qrRow({ payee_upi_id: 'not a upi id' })]);
+      expect(await repo(rpc).getPaymentQr('r1')).toMatchObject({
+        ok: false,
+        error: { kind: 'unknown' },
+      });
+      expect(await repo(ok(null)).getPaymentQr('r1')).toMatchObject({ ok: false });
+    });
+
+    it.each([
+      ['VRP03', 'upiUnavailable'],
+      ['VRP02', 'notSettling'],
+      ['VRR10', 'notFound'],
+    ])('maps %s to %s', async (code, kind) => {
+      const rpc = jest.fn().mockResolvedValue({ data: null, error: { code, message: '' } });
+      expect(await repo(rpc).getPaymentQr('r1')).toMatchObject({ ok: false, error: { kind } });
+    });
+  });
 });
 
 describe('notifications and history', () => {

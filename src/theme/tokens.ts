@@ -36,6 +36,10 @@ export const colors = {
   splashGradientStops: [0, 0.53, 1] as const,
 
   overlay: 'rgba(22, 20, 41, 0.45)',
+
+  /** Payment QR: pure black on white, whatever the theme, so every scanner reads it. */
+  qrDark: '#000000',
+  qrLight: '#FFFFFF',
 } as const;
 
 export const spacing = {

@@ -81,6 +81,7 @@ const CLIENT_FUNCTIONS = [
   'get_my_payment',
   'get_my_ride',
   'get_my_ride_membership',
+  'get_payment_qr',
   'get_ride',
   'get_ride_cab_locations',
   'get_ride_chat_summary',

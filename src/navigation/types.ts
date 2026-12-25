@@ -97,10 +97,12 @@ export type RootStackParamList = {
   FareSplit: { rideId: string; farePaise?: number };
   /** A rider's own payment status (layout from 14:77). */
   RidePayment: { rideId: string };
-  /** Pay the creator by UPI handoff (2:62) or cash (2:66), then report it. */
+  /** Pay the creator by UPI (scan their QR, or copy and pay) or cash (2:66), then report it. */
   PayShare: { rideId: string };
   /** The creator's settlement dashboard (2:70; all confirmed 2:74). */
   Settlement: { rideId: string };
+  /** The creator's payment QR for each rider who still has to pay (VROAM-20). */
+  PaymentQr: { rideId: string };
   /** The creator reviews one rider's payment: confirm or mark not received (layout 14:81). */
   PaymentReview: { rideId: string; fareShareId: string };
   /** The signed-in user's notification inbox, from the Home bell (2:26). */
