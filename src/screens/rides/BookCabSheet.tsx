@@ -21,6 +21,8 @@ import type { CabLocations, CabPlace } from '../../features/location/locationRep
 import type { RideDetail, RideStatus } from '../../features/rides/ridesRepository';
 import { colors, radius, sizes, spacing } from '../../theme';
 
+import { CabStopsSection } from './CabStopsSection';
+
 /** How long "copied" stays on screen. */
 const COPIED_MS = 3000;
 
@@ -65,8 +67,8 @@ export interface BookCabSheetProps {
 
 /**
  * "Book a cab" (VROAM-22), for the ride's creator while the ride is open, locked or in
- * progress. Opens Uber with one pickup and one drop-off, or copies one place at a time for
- * any cab app. VROAM doesn't book or pay and never learns whether a cab was booked, so the
+ * progress. Opens Uber with a pickup and stops in the creator's order, or with one pickup and
+ * one drop-off, or copies one place at a time for any cab app. VROAM doesn't book or pay and never learns whether a cab was booked, so the
  * ride is still started in VROAM. The places are read afresh each time the sheet opens.
  */
 export function BookCabSheet({ rideId, visible, onClose }: BookCabSheetProps) {
@@ -187,9 +189,11 @@ function CabReady({ locations }: { locations: CabLocations }) {
 
   return (
     <>
+      <CabStopsSection locations={locations} provider={PROVIDER} />
+
       <View style={styles.section} testID="book-cab-open">
         <AppText variant="section" accessibilityRole="header">
-          Open in {PROVIDER.name}
+          Or open with one pickup and one drop-off
         </AppText>
         <AppText variant="subtitle" color="secondary">
           Choose one pickup and one drop-off. Opening {PROVIDER.name} shares these places with{' '}
