@@ -27,10 +27,12 @@ export interface ManualUpiPaymentProps {
 }
 
 /**
- * "Pay from inside your UPI app" (VROAM-20): for when a UPI app, such as Google Pay, declines
- * a payment opened from VROAM. One tap copies the creator's UPI ID and opens a UPI app at its
- * home screen (the only one installed, or the one the rider picks); the rider pastes the ID,
- * types the amount shown here, pays, and reports it. Opening the app sends it nothing.
+ * "Copy the UPI ID and pay" (VROAM-20): for when the rider can't scan the creator's payment
+ * QR, for example because they're no longer together. One tap copies the creator's UPI ID and
+ * opens a UPI app at its home screen (the only one installed, or the one the rider picks); the
+ * rider pastes the ID, types the amount shown here, pays, and reports it. Opening the app
+ * sends it nothing: VROAM never opens a UPI app with a payment link, because some apps, like
+ * Google Pay, decline payments opened that way.
  */
 export function ManualUpiPayment({
   creatorName,
@@ -47,13 +49,12 @@ export function ManualUpiPayment({
   const amount = formatExactRupees(amountPaise);
 
   return (
-    <View style={styles.card} testID="manual-upi">
+    <View style={upiCardStyle.card} testID="manual-upi">
       <AppText variant="section" accessibilityRole="header">
-        Or pay from inside your UPI app
+        Or copy the UPI ID and pay
       </AppText>
       <AppText variant="subtitle" color="secondary">
-        Some UPI apps, like Google Pay, decline payments opened from VROAM. Copy the UPI ID and pay{' '}
-        {creatorName} from inside the app instead.
+        If you can’t scan the QR, copy {creatorName}’s UPI ID and pay from inside your UPI app.
       </AppText>
 
       <View style={styles.amount} accessible testID="manual-upi-amount">
@@ -89,7 +90,7 @@ export function ManualUpiPayment({
         </View>
       ) : null}
 
-      <View style={styles.steps} testID="manual-upi-steps">
+      <View style={upiCardStyle.steps} testID="manual-upi-steps">
         {[
           'Tap “Copy UPI ID and open UPI app”.',
           'In the UPI app, choose to pay a UPI ID.',
@@ -127,7 +128,7 @@ export function ManualUpiPayment({
   );
 }
 
-const styles = StyleSheet.create({
+export const upiCardStyle = StyleSheet.create({
   card: {
     backgroundColor: colors.surfaceMuted,
     borderColor: colors.border,
@@ -136,7 +137,10 @@ const styles = StyleSheet.create({
     padding: spacing.xl,
     gap: spacing.lg,
   },
+  steps: { gap: spacing.xs },
+});
+
+const styles = StyleSheet.create({
   amount: { gap: spacing.xs, alignItems: 'center' },
   result: { gap: spacing.xs },
-  steps: { gap: spacing.xs },
 });

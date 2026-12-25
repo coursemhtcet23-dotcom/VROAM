@@ -29,10 +29,12 @@ import type { StoredRideType } from './rideSummary';
 import {
   isPaymentStatus,
   parseMyPayment,
+  parsePaymentQr,
   parseSettlement,
   parseUpiHandoff,
   type MyPayment,
   type PaymentMethod,
+  type PaymentQr,
   type PaymentStatus,
   type Settlement,
   type UpiHandoff,
@@ -225,7 +227,7 @@ const messages: Record<RideErrorKind, string> = {
   notPayer: 'You don’t owe a share on this ride.',
   notSettling: 'This ride isn’t being settled right now, so payments can’t change.',
   upiUnavailable:
-    'The creator hasn’t added a valid UPI ID, so a UPI app can’t be opened for this payment. Pay in cash instead.',
+    'The creator hasn’t added a valid UPI ID, so you can’t pay them by UPI. Pay in cash instead.',
   paymentMethod: 'Choose UPI or cash.',
   paymentChange: 'This payment has moved on since you opened it. Check its status and try again.',
   paymentsOutstanding: 'Confirm every rider’s payment before ending the ride.',
@@ -540,8 +542,8 @@ export interface RidesRepository {
   /** The caller's own share and payment as a rider; null when they owe nothing (yet). */
   getMyPayment(rideId: string): Promise<RideResult<MyPayment | null>>;
   /**
-   * Rider: the creator's UPI ID, name and exact amount for an external UPI app, recording a
-   * pending UPI payment. The only call that returns a UPI ID; it confirms nothing.
+   * Rider: the creator's UPI ID, name and exact amount for copy-and-pay, recording a pending
+   * UPI payment. The only call that gives a rider the creator's UPI ID; it confirms nothing.
    */
   startUpiPayment(rideId: string): Promise<RideResult<UpiHandoff>>;
   /** Rider: reports having paid. Not proof of payment; the creator confirms. */
@@ -554,6 +556,11 @@ export interface RidesRepository {
   disputePayment(paymentId: string): Promise<RideResult<PaymentStatus>>;
   /** Creator only: per-rider payment status and reconciled totals. */
   getSettlement(rideId: string): Promise<RideResult<Settlement>>;
+  /**
+   * Creator only, while the ride is awaiting settlement: their own UPI ID and each unpaid
+   * rider's exact amount, for a payment QR on the creator's screen. Changes no payment.
+   */
+  getPaymentQr(rideId: string): Promise<RideResult<PaymentQr[]>>;
   /** Creator only: ends the ride once every rider payment is creator-confirmed. */
   completeRide(rideId: string): Promise<RideResult<'completed'>>;
   /** The caller's own notifications, newest first. */
@@ -803,7 +810,7 @@ export function createRidesRepository(client: SupabaseClient): RidesRepository {
       const { data, error } = await client.rpc('start_upi_payment', { p_ride_id: rideId });
       if (error) return fail(error);
       const handoff = Array.isArray(data) && data.length === 1 ? parseUpiHandoff(data[0]) : null;
-      // A missing or malformed payee never becomes a UPI link.
+      // A missing or malformed payee is never copied.
       return handoff
         ? { ok: true, data: handoff }
         : { ok: false, error: toRideError({ code: 'VRP03', message: '' }) };
@@ -841,6 +848,20 @@ export function createRidesRepository(client: SupabaseClient): RidesRepository {
       if (error) return fail(error);
       const settlement = parseSettlement(data);
       return settlement ? { ok: true, data: settlement } : unexpected();
+    },
+
+    async getPaymentQr(rideId) {
+      const { data, error } = await client.rpc('get_payment_qr', { p_ride_id: rideId });
+      if (error) return fail(error);
+      if (!Array.isArray(data)) return unexpected();
+      const rows: PaymentQr[] = [];
+      for (const row of data) {
+        const qr = parsePaymentQr(row);
+        // A malformed payee or amount never becomes a QR.
+        if (!qr) return unexpected();
+        rows.push(qr);
+      }
+      return { ok: true, data: rows };
     },
 
     async completeRide(rideId) {

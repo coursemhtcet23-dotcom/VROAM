@@ -28,26 +28,27 @@ import {
 import {
   copyUpiId,
   listUpiApps,
-  openUpiApp,
   openUpiAppHome,
   type UpiApp,
 } from '../../features/rides/upiHandoff';
 import { useMyPayment } from '../../features/rides/useSettlement';
 import { ManualUpiPayment, type UpiCopyState } from './ManualUpiPayment';
+import { ScanQrPayment } from './ScanQrPayment';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { spacing } from '../../theme';
 
 type Notice = { title: string; message: string };
 
 /**
- * Pay your share (Figma 2:62 UPI, 2:66 cash). UPI opens an external UPI app with the creator
- * as payee and the exact amount, for the payer to check and approve there. Neither opening
- * nor returning from that app changes the payment: the rider reports it, and only the
- * creator can confirm it. Because some UPI apps decline payments opened by another app, the
- * rider can also copy the creator's UPI ID in one tap, which opens a UPI app at its home
- * screen, and pay from inside it (VROAM-20). The UPI ID is fetched through start_upi_payment
- * only when the rider opens a UPI app or taps that button, is kept in screen memory, and is
- * never stored or logged.
+ * Pay your share (Figma 2:62 UPI, 2:66 cash). UPI has two ways, both started by the rider
+ * inside their own UPI app (VROAM-20), because some UPI apps, like Google Pay, decline
+ * payments opened from another app with a `upi://pay` link, so VROAM no longer does that:
+ *   1. scan the creator's payment QR, shown on the creator's phone (PaymentQrScreen);
+ *   2. copy the creator's UPI ID in one tap, which opens a UPI app at its home screen, and
+ *      pay from inside it.
+ * Nothing the rider does in a UPI app changes the payment: the rider reports it, and only the
+ * creator can confirm it. The UPI ID is fetched through start_upi_payment only when the rider
+ * taps the copy button, is kept in screen memory, and is never stored or logged.
  */
 export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayShare'>) {
   const repository = useRidesRepository();
@@ -56,7 +57,7 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
   const { state: profileState } = useOnboarding();
   const [chosen, setChosen] = useState<PaymentMethod | null>(null);
   const [handedOff, setHandedOff] = useState(false);
-  const [busy, setBusy] = useState<'upi' | 'copy' | 'report' | null>(null);
+  const [busy, setBusy] = useState<'copy' | 'report' | null>(null);
   const [upiId, setUpiId] = useState<string | null>(null);
   const [copyState, setCopyState] = useState<UpiCopyState>(null);
   const [appChoices, setAppChoices] = useState<UpiApp[] | null>(null);
@@ -75,7 +76,7 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
   const name =
     profileState.status === 'ready' ? (profileState.snapshot.profile?.displayName ?? null) : null;
 
-  const run = async (kind: 'upi' | 'copy' | 'report', action: () => Promise<void>) => {
+  const run = async (kind: 'copy' | 'report', action: () => Promise<void>) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(kind);
@@ -87,8 +88,8 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
   };
 
   /**
-   * Asks the database for the UPI handoff (payee, amount). Like opening a UPI app, this marks
-   * the payment pending ("Not paid") at most; it never reports or confirms it.
+   * Asks the database for the creator's UPI ID (start_upi_payment). This marks the payment
+   * pending ("Not paid") at most; it never reports or confirms it.
    */
   const startUpi = async () => {
     const handoff = await repository.startUpiPayment(rideId);
@@ -116,9 +117,9 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
   };
 
   /**
-   * One tap: fetch the UPI ID (start_upi_payment, as for opening a UPI app), copy it, then
-   * open the only UPI app installed or ask which one. If copying fails, nothing is opened and
-   * the UPI ID is shown to type instead.
+   * One tap: fetch the UPI ID (start_upi_payment), copy it, then open the only UPI app
+   * installed or ask which one. If copying fails, nothing is opened and the UPI ID is shown to
+   * type instead.
    */
   const copyAndOpen = () =>
     run('copy', async () => {
@@ -139,21 +140,6 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
       }
       if (apps.length === 1) openApp(only);
       else setAppChoices(apps);
-    });
-
-  const openUpi = () =>
-    run('upi', async () => {
-      const handoff = await startUpi();
-      if (!handoff) return;
-      const opened = await openUpiApp(handoff);
-      if (opened === 'unavailable') {
-        setNotice({
-          title: 'No UPI app found',
-          message: 'Install a UPI app to pay by UPI, or pay in cash instead.',
-        });
-        return;
-      }
-      setHandedOff(true);
     });
 
   const report = () =>
@@ -192,42 +178,13 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
         onPress={askToReport}
       />
     ) : (
-      <View style={styles.actions}>
-        {handedOff ? (
-          <>
-            <Button
-              label="Report paid"
-              loading={busy === 'report'}
-              disabled={busy !== null}
-              onPress={askToReport}
-            />
-            <Button
-              label="Open UPI app again"
-              variant="secondary"
-              loading={busy === 'upi'}
-              disabled={busy !== null}
-              onPress={() => void openUpi()}
-            />
-          </>
-        ) : (
-          <>
-            <Button
-              label={`Open UPI app to pay ${formatExactRupees(payment.amountPaise)}`}
-              loading={busy === 'upi'}
-              disabled={busy !== null}
-              onPress={() => void openUpi()}
-            />
-            <Button
-              label="Report paid"
-              variant="secondary"
-              loading={busy === 'report'}
-              disabled={busy !== null}
-              accessibilityHint="Use this if you already paid by UPI"
-              onPress={askToReport}
-            />
-          </>
-        )}
-      </View>
+      <Button
+        label="Report paid"
+        loading={busy === 'report'}
+        disabled={busy !== null}
+        accessibilityHint={`Use this after you paid ${payment.creatorName} by UPI`}
+        onPress={askToReport}
+      />
     );
 
   return (
@@ -296,6 +253,12 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
                 handedOff={handedOff}
                 onSelect={selectMethod}
               />
+              {method === 'upi' && payment.payeeUpiAvailable ? (
+                <ScanQrPayment
+                  creatorName={payment.creatorName}
+                  amountPaise={payment.amountPaise}
+                />
+              ) : null}
               {method === 'upi' && payment.payeeUpiAvailable ? (
                 <ManualUpiPayment
                   creatorName={payment.creatorName}
@@ -385,17 +348,13 @@ function PayOptions({
         <InfoPanel
           testID="upi-did-you-pay"
           title="Did you finish paying?"
-          message={`VROAM can’t see your UPI app. If ${amount} went through to ${creator}, report it so they can confirm. If your UPI app declined the payment or showed a limit message, tap “Copy UPI ID and open UPI app” below and pay from inside the app. Or pay in cash.`}
+          message={`VROAM can’t see your UPI app. If ${amount} went through to ${creator}, tap “Report paid” so they can confirm. If it didn’t, scan ${creator}’s payment QR, try again, or pay in cash.`}
         />
       ) : (
         <View style={styles.copy} testID="pay-upi">
           <AppText variant="subtitle" color="secondary" align="center">
-            Your UPI app shows the payee and amount before you pay. Check that it’s {creator} and{' '}
-            {amount}.
-          </AppText>
-          <AppText variant="subtitle" color="secondary" align="center">
-            Not confirmed yet · Report the payment after you pay. Returning from the UPI app doesn’t
-            confirm the transfer.
+            Pay {amount} to {creator} from your UPI app, then tap “Report paid”. VROAM can’t see UPI
+            payments, so {creator} confirms when they receive it.
           </AppText>
         </View>
       )}
@@ -406,5 +365,4 @@ function PayOptions({
 const styles = StyleSheet.create({
   amount: { gap: spacing.md },
   copy: { gap: spacing.lg },
-  actions: { gap: spacing.md },
 });

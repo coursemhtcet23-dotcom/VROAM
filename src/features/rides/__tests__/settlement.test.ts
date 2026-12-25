@@ -1,14 +1,12 @@
-import { Linking } from 'react-native';
-
 import {
   needsPayment,
   parseMyPayment,
+  parsePaymentQr,
   parseSettlement,
   parseUpiHandoff,
   paymentStatusCopy,
   upiPaymentUrl,
 } from '../settlement';
-import { openUpiApp } from '../upiHandoff';
 
 const myPaymentRow = (overrides: Record<string, unknown> = {}) => ({
   fare_share_id: 'share-1',
@@ -33,6 +31,16 @@ const handoffRow = (overrides: Record<string, unknown> = {}) => ({
   payee_name: 'Dhruv Shah',
   amount: '268.05',
   note: 'VROAM ride to NMIMS',
+  ...overrides,
+});
+
+const qrRow = (overrides: Record<string, unknown> = {}) => ({
+  fare_share_id: 'share-1',
+  rider_name: 'Asha Rao',
+  payee_upi_id: 'dhruv.test@oksbi',
+  payee_name: 'Dhruv Shah',
+  amount: '268.05',
+  note: 'VROAM ride share',
   ...overrides,
 });
 
@@ -124,12 +132,14 @@ describe('parseMyPayment', () => {
 });
 
 describe('UPI handoff', () => {
-  it('builds the standard upi://pay link with every value encoded', () => {
-    const handoff = parseUpiHandoff(handoffRow({ note: 'VROAM ride to Vile Parle & Co' }));
-    expect(handoff).not.toBeNull();
-    expect(upiPaymentUrl(handoff!)).toBe(
-      'upi://pay?pa=dhruv.test%40oksbi&pn=Dhruv%20Shah&am=268.05&cu=INR&tn=VROAM%20ride%20to%20Vile%20Parle%20%26%20Co',
-    );
+  it('reads the creator’s UPI ID, name, exact amount and note', () => {
+    expect(parseUpiHandoff(handoffRow())).toEqual({
+      paymentId: 'p1',
+      payeeUpiId: 'dhruv.test@oksbi',
+      payeeName: 'Dhruv Shah',
+      amount: '268.05',
+      note: 'VROAM ride to NMIMS',
+    });
   });
 
   it.each([
@@ -140,18 +150,44 @@ describe('UPI handoff', () => {
     ['a zero amount', { amount: '0.00' }],
     ['a negative amount', { amount: '-268.05' }],
     ['a missing payment id', { payment_id: null }],
-  ])('never turns %s into a link', (_label, overrides) => {
+  ])('never accepts %s', (_label, overrides) => {
     expect(parseUpiHandoff(handoffRow(overrides))).toBeNull();
   });
+});
 
-  it('reports an opened app without writing anything, and no app as unavailable', async () => {
-    const handoff = parseUpiHandoff(handoffRow())!;
-    const open = jest.spyOn(Linking, 'openURL').mockResolvedValueOnce(undefined);
-    await expect(openUpiApp(handoff)).resolves.toBe('opened');
-    expect(open).toHaveBeenCalledWith(upiPaymentUrl(handoff));
-    open.mockRejectedValueOnce(new Error('No activity found'));
-    await expect(openUpiApp(handoff)).resolves.toBe('unavailable');
-    open.mockRestore();
+describe('payment QR', () => {
+  it('reads one rider’s QR row', () => {
+    expect(parsePaymentQr(qrRow())).toEqual({
+      fareShareId: 'share-1',
+      riderName: 'Asha Rao',
+      payeeUpiId: 'dhruv.test@oksbi',
+      payeeName: 'Dhruv Shah',
+      amount: '268.05',
+      note: 'VROAM ride share',
+    });
+  });
+
+  it('builds the standard upi://pay text, encoding every value but the UPI ID’s @', () => {
+    expect(
+      upiPaymentUrl(parsePaymentQr(qrRow({ payee_name: 'Dhruv & Co', note: 'VROAM ride share' }))!),
+    ).toBe(
+      'upi://pay?pa=dhruv.test@oksbi&pn=Dhruv%20%26%20Co&am=268.05&cu=INR&tn=VROAM%20ride%20share',
+    );
+    // A name can't add parameters or hide the payee.
+    expect(upiPaymentUrl(parsePaymentQr(qrRow({ payee_name: 'X&pa=evil@ybl' }))!)).toBe(
+      'upi://pay?pa=dhruv.test@oksbi&pn=X%26pa%3Devil@ybl&am=268.05&cu=INR&tn=VROAM%20ride%20share',
+    );
+  });
+
+  it.each([
+    ['a malformed payee', { payee_upi_id: 'dhruv@@oksbi' }],
+    ['a payee without a handle', { payee_upi_id: 'dhruv' }],
+    ['an amount that is not exact paise', { amount: '268.5' }],
+    ['a zero amount', { amount: '0.00' }],
+    ['a missing rider name', { rider_name: null }],
+    ['a missing share id', { fare_share_id: 7 }],
+  ])('never turns %s into a QR', (_label, overrides) => {
+    expect(parsePaymentQr(qrRow(overrides))).toBeNull();
   });
 });
 

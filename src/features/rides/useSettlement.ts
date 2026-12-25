@@ -3,7 +3,7 @@ import { useCallback, useRef, useState } from 'react';
 
 import type { RideResult } from './ridesRepository';
 import { useRidesRepository } from './RidesProvider';
-import type { MyPayment, Settlement } from './settlement';
+import type { MyPayment, PaymentQr, Settlement } from './settlement';
 
 export type LoadState<T> = { status: 'loading' } | { status: 'ready'; result: RideResult<T> };
 
@@ -45,4 +45,11 @@ export function useSettlement(rideId: string) {
   const repository = useRidesRepository();
   const load = useCallback(() => repository.getSettlement(rideId), [repository, rideId]);
   return useFocusedResult<Settlement>(load);
+}
+
+/** The creator's payment QR rows: their own UPI ID and each unpaid rider's amount. */
+export function usePaymentQr(rideId: string) {
+  const repository = useRidesRepository();
+  const load = useCallback(() => repository.getPaymentQr(rideId), [repository, rideId]);
+  return useFocusedResult<PaymentQr[]>(load);
 }

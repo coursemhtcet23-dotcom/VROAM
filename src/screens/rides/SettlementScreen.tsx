@@ -19,6 +19,7 @@ import type { RideError } from '../../features/rides/ridesRepository';
 import { rideReference } from '../../features/rides/rideSummary';
 import { useRidesRepository } from '../../features/rides/RidesProvider';
 import {
+  needsPayment,
   paymentStatusCopy,
   type Settlement,
   type SettlementPayment,
@@ -31,7 +32,8 @@ import { colors, sizes, spacing } from '../../theme';
  * The creator's payment status (Figma 2:70; all confirmed 2:74). Every total comes from the
  * database and is checked against the rows before it is shown. Only payments the creator
  * confirmed count as collected. The ride can be ended only once every rider's payment is
- * confirmed (interim rule, DECISION_LOG #3/#14).
+ * confirmed (interim rule, DECISION_LOG #3/#14). While riders still have to pay, the creator
+ * can show a payment QR for them to scan (VROAM-20).
  */
 export function SettlementScreen({ navigation, route }: RootStackScreenProps<'Settlement'>) {
   const repository = useRidesRepository();
@@ -130,6 +132,7 @@ export function SettlementScreen({ navigation, route }: RootStackScreenProps<'Se
           onOpen={(payment) =>
             navigation.navigate('PaymentReview', { rideId, fareShareId: payment.fareShareId })
           }
+          onShowQr={() => navigation.navigate('PaymentQr', { rideId })}
         />
       )}
       {endError ? (
@@ -142,13 +145,32 @@ export function SettlementScreen({ navigation, route }: RootStackScreenProps<'Se
 function Dashboard({
   settlement,
   onOpen,
+  onShowQr,
 }: {
   settlement: Settlement;
   onOpen: (payment: SettlementPayment) => void;
+  onShowQr: () => void;
 }) {
   const reported = settlement.payments.filter((p) => p.status === 'payer_reported');
+  const someoneToPay =
+    settlement.rideStatus === 'awaiting_settlement' &&
+    settlement.payments.some((p) => needsPayment(p.status));
   return (
     <>
+      {someoneToPay ? (
+        <View style={styles.qrPrompt}>
+          <Button
+            label="Show payment QR"
+            variant="secondary"
+            accessibilityHint="Shows a UPI QR with each rider’s amount for them to scan"
+            onPress={onShowQr}
+            testID="settlement-show-qr"
+          />
+          <AppText variant="caption" color="secondary" align="center">
+            Riders scan it with their UPI app to pay you.
+          </AppText>
+        </View>
+      ) : null}
       {settlement.rideStatus === 'completed' ? (
         <InfoPanel
           tone="success"
@@ -302,4 +324,5 @@ const styles = StyleSheet.create({
   progressMain: { flex: 1, gap: spacing.xs },
   progressSide: { gap: spacing.xs },
   breakdown: { gap: spacing.sm },
+  qrPrompt: { gap: spacing.sm },
 });

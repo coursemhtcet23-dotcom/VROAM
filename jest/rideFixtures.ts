@@ -6,6 +6,7 @@ import type { AppNotification } from '../src/features/rides/notifications';
 import type { HistoryRide, PaymentHistoryItem } from '../src/features/rides/rideHistory';
 import type {
   MyPayment,
+  PaymentQr,
   Settlement,
   SettlementPayment,
   UpiHandoff,
@@ -76,6 +77,7 @@ export const fakeRidesRepository = (
   confirmPayment: jest.fn().mockResolvedValue({ ok: true, data: 'confirmed' }),
   disputePayment: jest.fn().mockResolvedValue({ ok: true, data: 'disputed' }),
   getSettlement: jest.fn().mockResolvedValue({ ok: true, data: settlement() }),
+  getPaymentQr: jest.fn().mockResolvedValue({ ok: true, data: [paymentQr()] }),
   completeRide: jest.fn().mockResolvedValue({ ok: true, data: 'completed' }),
   listNotifications: jest
     .fn()
@@ -228,6 +230,16 @@ export const upiHandoff = (overrides: Partial<UpiHandoff> = {}): UpiHandoff => (
   payeeName: 'Dhruv Shah',
   amount: '268.05',
   note: 'VROAM ride to NMIMS',
+  ...overrides,
+});
+
+export const paymentQr = (overrides: Partial<PaymentQr> = {}): PaymentQr => ({
+  fareShareId: 'share-1',
+  riderName: 'Asha Rao',
+  payeeUpiId: 'dhruv.test@oksbi',
+  payeeName: 'Dhruv Shah',
+  amount: '268.05',
+  note: 'VROAM ride share',
   ...overrides,
 });
 

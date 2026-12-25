@@ -4,7 +4,7 @@ import type { RideStatus } from './ridesRepository';
 /**
  * Settlement (Task 09, changelog 010). VROAM holds no money: a rider pays the creator
  * directly by UPI or cash and reports it; only the creator can confirm receipt or dispute.
- * Opening or returning from a UPI app never changes a payment by itself. Amounts are integer
+ * Scanning the creator's payment QR or opening a UPI app never changes a payment by itself. Amounts are integer
  * paise straight from the database; settlement screens show them exactly.
  */
 
@@ -54,14 +54,27 @@ export interface MyPayment {
   rideStatus: RideStatus;
 }
 
-/** What an external UPI app needs; returned only to the payer, only for the handoff. */
-export interface UpiHandoff {
-  paymentId: string;
+/** What a UPI app needs to pay someone: payee, exact amount and a note. */
+export interface UpiPaymentRequest {
   payeeUpiId: string;
   payeeName: string;
   /** Exact amount with two decimals, e.g. "268.05". */
   amount: string;
   note: string;
+}
+
+/** The creator's UPI ID for the rider's copy-and-pay; returned only to the payer. */
+export interface UpiHandoff extends UpiPaymentRequest {
+  paymentId: string;
+}
+
+/**
+ * One rider's payment QR (get_payment_qr): the creator's own UPI ID and that rider's exact
+ * amount. Returned only to the creator, for a QR shown on the creator's own screen.
+ */
+export interface PaymentQr extends UpiPaymentRequest {
+  fareShareId: string;
+  riderName: string;
 }
 
 export interface SettlementPayment {
@@ -156,12 +169,9 @@ export function parseMyPayment(row: unknown): MyPayment | null {
 const UPI_SHAPE = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z0-9.-]+$/;
 const AMOUNT_SHAPE = /^\d{1,8}\.\d{2}$/;
 
-/** Validates a start_upi_payment row; a malformed payee or amount never becomes a handoff. */
-export function parseUpiHandoff(row: unknown): UpiHandoff | null {
-  const r = asRecord(row);
+/** Reads payee, amount and note; a malformed payee or amount is refused. */
+function parseUpiPaymentRequest(r: Record<string, unknown>): UpiPaymentRequest | null {
   if (
-    !r ||
-    typeof r.payment_id !== 'string' ||
     typeof r.payee_upi_id !== 'string' ||
     !UPI_SHAPE.test(r.payee_upi_id) ||
     typeof r.payee_name !== 'string' ||
@@ -172,29 +182,41 @@ export function parseUpiHandoff(row: unknown): UpiHandoff | null {
   ) {
     return null;
   }
-  return {
-    paymentId: r.payment_id,
-    payeeUpiId: r.payee_upi_id,
-    payeeName: r.payee_name,
-    amount: r.amount,
-    note: r.note,
-  };
+  return { payeeUpiId: r.payee_upi_id, payeeName: r.payee_name, amount: r.amount, note: r.note };
+}
+
+/** Validates a start_upi_payment row; a malformed payee or amount is never copied. */
+export function parseUpiHandoff(row: unknown): UpiHandoff | null {
+  const r = asRecord(row);
+  if (!r || typeof r.payment_id !== 'string') return null;
+  const request = parseUpiPaymentRequest(r);
+  return request ? { paymentId: r.payment_id, ...request } : null;
+}
+
+/** Validates one get_payment_qr row; a malformed payee or amount never becomes a QR. */
+export function parsePaymentQr(row: unknown): PaymentQr | null {
+  const r = asRecord(row);
+  if (!r || typeof r.fare_share_id !== 'string' || typeof r.rider_name !== 'string') return null;
+  const request = parseUpiPaymentRequest(r);
+  return request ? { fareShareId: r.fare_share_id, riderName: r.rider_name, ...request } : null;
 }
 
 /**
- * The standard UPI deep link (`upi://pay`) for an external UPI app: payee address, payee name,
- * exact amount in INR and a note. The app shows the payee and amount for the payer to
- * confirm. Never log this URL; it carries the payee's private UPI ID.
+ * The standard UPI payment text (`upi://pay`) shown as the creator's payment QR: payee
+ * address, payee name, exact amount in INR and a note. The rider's UPI app reads it when they
+ * scan, and shows the payee and amount before they pay. Values are percent-encoded, except
+ * the `@` of the UPI ID, which a URL query allows and UPI QR codes write as is.
+ * Never log this text; it carries the creator's private UPI ID.
  */
-export function upiPaymentUrl(handoff: UpiHandoff): string {
+export function upiPaymentUrl(request: UpiPaymentRequest): string {
   const params = [
-    ['pa', handoff.payeeUpiId],
-    ['pn', handoff.payeeName],
-    ['am', handoff.amount],
+    ['pa', request.payeeUpiId],
+    ['pn', request.payeeName],
+    ['am', request.amount],
     ['cu', 'INR'],
-    ['tn', handoff.note],
+    ['tn', request.note],
   ]
-    .map(([key, value]) => `${key}=${encodeURIComponent(value ?? '')}`)
+    .map(([key, value]) => `${key}=${encodeURIComponent(value ?? '').replace(/%40/g, '@')}`)
     .join('&');
   return `upi://pay?${params}`;
 }
