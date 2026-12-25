@@ -74,6 +74,13 @@ import { PushContextProvider, type PushContextValue } from '../../features/push/
 import { linkingConfig } from '../linkingConfig';
 import { RootNavigator } from '../RootNavigator';
 import { SKELETON_DELAY_MS } from '../../components';
+import { listUpiApps, openUpiAppHome } from '../../../modules/upi-apps';
+
+// The native module that lists installed UPI apps and opens one (VROAM-20).
+jest.mock('../../../modules/upi-apps', () => ({
+  listUpiApps: jest.fn(() => []),
+  openUpiAppHome: jest.fn(() => true),
+}));
 
 jest.mock('expo-web-browser', () => ({
   openBrowserAsync: jest.fn().mockResolvedValue({ type: 'opened' }),
@@ -2314,12 +2321,11 @@ describe('RootNavigator', () => {
         expect(
           screen.getByText(/If your UPI app declined the payment or showed a limit message/),
         ).toBeOnTheScreen();
-        // Returning from the UPI app changes nothing by itself. The payee ID from that handoff
-        // is shown once, in the manual payment section, so the rider can pay it by hand.
+        // Returning from the UPI app changes nothing by itself, and the payee's UPI ID isn't
+        // shown until the rider asks to copy it.
         expect(rides.reportPayment).not.toHaveBeenCalled();
         expect(rides.confirmPayment).not.toHaveBeenCalled();
-        expect(screen.getAllByText(/dhruv\.test@oksbi/)).toHaveLength(1);
-        expect(screen.getByTestId('manual-upi-id')).toHaveTextContent('dhruv.test@oksbi');
+        expect(screen.queryByText(/dhruv\.test@oksbi/)).toBeNull();
         expect(rides.startUpiPayment).toHaveBeenCalledTimes(1);
 
         await user.press(screen.getByRole('button', { name: 'Report paid' }));
@@ -2402,8 +2408,22 @@ describe('RootNavigator', () => {
           copied().mockResolvedValue(true);
         });
 
-        it('shows the UPI ID only when asked, copies it and the exact amount, and reports nothing', async () => {
-          const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+        const apps = () => jest.mocked(listUpiApps);
+        const openHome = () => jest.mocked(openUpiAppHome);
+        const GPAY = { packageName: 'com.google.android.apps.nbu.paisa.user', label: 'Google Pay' };
+        const BHIM = { packageName: 'in.org.npci.upiapp', label: 'BHIM' };
+        const copyOpen = () => screen.getByRole('button', { name: 'Copy UPI ID and open UPI app' });
+
+        beforeEach(() => {
+          apps().mockReset();
+          apps().mockReturnValue([GPAY]);
+          openHome().mockReset();
+          openHome().mockReturnValue(true);
+        });
+
+        it('copies the UPI ID in one tap and opens the only UPI app, sending it nothing and reporting nothing', async () => {
+          const openURL = jest.spyOn(Linking, 'openURL');
+          openURL.mockClear();
           const announce = jest
             .spyOn(AccessibilityInfo, 'announceForAccessibility')
             .mockImplementation(() => undefined);
@@ -2412,31 +2432,121 @@ describe('RootNavigator', () => {
 
           // Nothing about the payee is loaded when the screen opens.
           expect(rides.startUpiPayment).not.toHaveBeenCalled();
-          expect(screen.queryByTestId('manual-upi-id')).toBeNull();
           expect(screen.queryByText(/oksbi/)).toBeNull();
-          expect(screen.getByText('Or pay from any UPI app')).toBeOnTheScreen();
-          expect(screen.getByTestId('manual-upi-amount')).toHaveTextContent('₹268.05');
-          expect(
-            screen.getByText('4. Check that the name is Dhruv Shah and the amount is ₹268.05.'),
-          ).toBeOnTheScreen();
+          expect(screen.getByText('Or pay from inside your UPI app')).toBeOnTheScreen();
+          expect(screen.getByTestId('manual-upi-amount')).toHaveTextContent(
+            /Type this amount.*₹268\.05.*to Dhruv Shah/,
+          );
+          expect(screen.getByText('4. Type ₹268.05.')).toBeOnTheScreen();
+          expect(screen.queryByRole('button', { name: 'Copy amount' })).toBeNull();
+          expect(screen.queryByRole('button', { name: 'Show UPI ID' })).toBeNull();
 
-          await user.press(screen.getByRole('button', { name: 'Copy amount' }));
-          expect(copied()).toHaveBeenLastCalledWith('268.05');
-          expect(await screen.findByTestId('manual-upi-copied')).toHaveTextContent('Copied');
-          expect(announce).toHaveBeenLastCalledWith('Amount copied');
-
-          await user.press(screen.getByRole('button', { name: 'Show UPI ID' }));
-          expect(await screen.findByTestId('manual-upi-id')).toHaveTextContent('dhruv.test@oksbi');
+          await user.press(copyOpen());
           expect(rides.startUpiPayment).toHaveBeenCalledTimes(1);
           expect(rides.startUpiPayment).toHaveBeenCalledWith('ride-1');
+          expect(copied()).toHaveBeenCalledTimes(1);
+          expect(copied()).toHaveBeenLastCalledWith('dhruv.test@oksbi', {
+            android: { isSensitive: true },
+          });
+          expect(openHome()).toHaveBeenCalledWith(GPAY.packageName);
+          // Only the app's home screen opens: no payment link is sent.
           expect(openURL).not.toHaveBeenCalled();
-
-          await user.press(screen.getByRole('button', { name: 'Copy UPI ID' }));
-          expect(copied()).toHaveBeenLastCalledWith('dhruv.test@oksbi');
-          expect(announce).toHaveBeenLastCalledWith('UPI ID copied');
-          // Copying or showing the ID never reports or confirms the payment.
+          expect(announce).toHaveBeenCalledWith('UPI ID copied');
+          expect(await screen.findByTestId('manual-upi-result')).toHaveTextContent(
+            /UPI ID copied.*dhruv\.test@oksbi/,
+          );
+          expect(screen.getAllByText(/dhruv\.test@oksbi/)).toHaveLength(1);
+          expect(screen.getByTestId('upi-did-you-pay')).toBeOnTheScreen();
+          expect(screen.queryByTestId('manual-upi-apps')).toBeNull();
+          // Copying or opening an app never reports or confirms the payment.
           expect(rides.reportPayment).not.toHaveBeenCalled();
           expect(rides.confirmPayment).not.toHaveBeenCalled();
+        });
+
+        it('asks which UPI app to open when there are several, and opens the chosen one', async () => {
+          apps().mockReturnValue([BHIM, GPAY]);
+          const rides = riderFake();
+          const user = await openPayShare(rides);
+          await user.press(copyOpen());
+          expect(await screen.findByText('Open which UPI app?')).toBeOnTheScreen();
+          expect(screen.getByText(/The UPI ID is copied/)).toBeOnTheScreen();
+          expect(openHome()).not.toHaveBeenCalled();
+          expect(screen.getByRole('button', { name: 'BHIM' })).toBeOnTheScreen();
+          await user.press(screen.getByRole('button', { name: 'Google Pay' }));
+          expect(openHome()).toHaveBeenCalledTimes(1);
+          expect(openHome()).toHaveBeenCalledWith(GPAY.packageName);
+          await waitFor(() => expect(screen.queryByText('Open which UPI app?')).toBeNull());
+          expect(screen.getByTestId('upi-did-you-pay')).toBeOnTheScreen();
+          expect(rides.reportPayment).not.toHaveBeenCalled();
+        });
+
+        it('opens nothing when the rider closes the app list', async () => {
+          apps().mockReturnValue([BHIM, GPAY]);
+          const user = await openPayShare(riderFake());
+          await user.press(copyOpen());
+          expect(await screen.findByText('Open which UPI app?')).toBeOnTheScreen();
+          await user.press(screen.getByLabelText('Close', { includeHiddenElements: true }));
+          await waitFor(() => expect(screen.queryByText('Open which UPI app?')).toBeNull());
+          expect(openHome()).not.toHaveBeenCalled();
+          expect(screen.queryByTestId('upi-did-you-pay')).toBeNull();
+          expect(screen.getByTestId('manual-upi-result')).toHaveTextContent(/UPI ID copied/);
+        });
+
+        it('says when no UPI app is installed, with the UPI ID still copied', async () => {
+          apps().mockReturnValue([]);
+          const user = await openPayShare(riderFake());
+          await user.press(copyOpen());
+          expect(await screen.findByText('No UPI app found')).toBeOnTheScreen();
+          expect(screen.getByText(/The UPI ID is copied/)).toBeOnTheScreen();
+          expect(openHome()).not.toHaveBeenCalled();
+          expect(screen.queryByTestId('upi-did-you-pay')).toBeNull();
+        });
+
+        it('says when the UPI app can’t be opened', async () => {
+          openHome().mockReturnValue(false);
+          const user = await openPayShare(riderFake());
+          await user.press(copyOpen());
+          expect(await screen.findByText('Couldn’t open Google Pay')).toBeOnTheScreen();
+          expect(
+            screen.getByText('Open your UPI app yourself, then paste the UPI ID.'),
+          ).toBeOnTheScreen();
+          expect(screen.queryByTestId('upi-did-you-pay')).toBeNull();
+        });
+
+        it('opens no app and shows the UPI ID to type when copying fails', async () => {
+          copied().mockResolvedValue(false);
+          const user = await openPayShare(riderFake());
+          await user.press(copyOpen());
+          expect(await screen.findByTestId('manual-upi-result')).toHaveTextContent(
+            /Couldn’t copy\. Type this UPI ID in your UPI app, or try again\..*dhruv\.test@oksbi/,
+          );
+          expect(apps()).not.toHaveBeenCalled();
+          expect(openHome()).not.toHaveBeenCalled();
+        });
+
+        it('fetches the UPI ID once when the button is tapped twice', async () => {
+          const handoff = deferredResult<Awaited<ReturnType<RidesRepository['startUpiPayment']>>>();
+          const rides = riderFake(undefined, {
+            startUpiPayment: jest.fn().mockImplementation(() => handoff.promise),
+          });
+          const user = await openPayShare(rides);
+          await user.press(copyOpen());
+          await user.press(copyOpen());
+          await act(async () =>
+            handoff.resolve({
+              ok: true,
+              data: {
+                paymentId: 'payment-1',
+                payeeUpiId: 'dhruv.test@oksbi',
+                payeeName: 'Dhruv Shah',
+                amount: '268.05',
+                note: 'VROAM ride to NMIMS',
+              },
+            }),
+          );
+          expect(await screen.findByTestId('manual-upi-result')).toBeOnTheScreen();
+          expect(rides.startUpiPayment).toHaveBeenCalledTimes(1);
+          expect(openHome()).toHaveBeenCalledTimes(1);
         });
 
         it('reports a manual UPI payment without opening a UPI app, only after "Yes, I’ve paid"', async () => {
@@ -2497,7 +2607,7 @@ describe('RootNavigator', () => {
           expect(screen.getByTestId('pay-share-screen')).toBeOnTheScreen();
         });
 
-        it('falls back to cash, without showing an ID, when the creator’s UPI ID is gone', async () => {
+        it('falls back to cash, without copying or opening anything, when the creator’s UPI ID is gone', async () => {
           const rides = riderFake(undefined, {
             startUpiPayment: jest.fn().mockResolvedValue({
               ok: false,
@@ -2505,20 +2615,13 @@ describe('RootNavigator', () => {
             }),
           });
           const user = await openPayShare(rides);
-          await user.press(screen.getByRole('button', { name: 'Show UPI ID' }));
+          await user.press(copyOpen());
           expect(await screen.findByText('UPI isn’t available')).toBeOnTheScreen();
           expect(screen.getByText('Pay cash to Dhruv Shah')).toBeOnTheScreen();
           expect(screen.queryByTestId('manual-upi')).toBeNull();
+          expect(copied()).not.toHaveBeenCalled();
+          expect(openHome()).not.toHaveBeenCalled();
           expect(rides.reportPayment).not.toHaveBeenCalled();
-        });
-
-        it('says when copying fails', async () => {
-          copied().mockResolvedValue(false);
-          const user = await openPayShare(riderFake());
-          await user.press(screen.getByRole('button', { name: 'Copy amount' }));
-          expect(await screen.findByTestId('manual-upi-copied')).toHaveTextContent(
-            'Couldn’t copy. Try again.',
-          );
         });
 
         it('lets a rider report again after the creator marked it not received', async () => {

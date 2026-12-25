@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 
 import {
   AppBar,
@@ -25,9 +25,15 @@ import {
   type MyPayment,
   type PaymentMethod,
 } from '../../features/rides/settlement';
-import { openUpiApp } from '../../features/rides/upiHandoff';
+import {
+  copyUpiId,
+  listUpiApps,
+  openUpiApp,
+  openUpiAppHome,
+  type UpiApp,
+} from '../../features/rides/upiHandoff';
 import { useMyPayment } from '../../features/rides/useSettlement';
-import { ManualUpiPayment } from './ManualUpiPayment';
+import { ManualUpiPayment, type UpiCopyState } from './ManualUpiPayment';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { spacing } from '../../theme';
 
@@ -38,9 +44,10 @@ type Notice = { title: string; message: string };
  * as payee and the exact amount, for the payer to check and approve there. Neither opening
  * nor returning from that app changes the payment: the rider reports it, and only the
  * creator can confirm it. Because some UPI apps decline payments opened by another app, the
- * rider can also copy the creator's UPI ID and pay from inside their own app (VROAM-20). The
- * UPI ID is fetched through start_upi_payment only when the rider opens a UPI app or taps
- * "Show UPI ID", is kept in screen memory, and is never stored or logged.
+ * rider can also copy the creator's UPI ID in one tap, which opens a UPI app at its home
+ * screen, and pay from inside it (VROAM-20). The UPI ID is fetched through start_upi_payment
+ * only when the rider opens a UPI app or taps that button, is kept in screen memory, and is
+ * never stored or logged.
  */
 export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayShare'>) {
   const repository = useRidesRepository();
@@ -49,8 +56,10 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
   const { state: profileState } = useOnboarding();
   const [chosen, setChosen] = useState<PaymentMethod | null>(null);
   const [handedOff, setHandedOff] = useState(false);
-  const [busy, setBusy] = useState<'upi' | 'reveal' | 'report' | null>(null);
+  const [busy, setBusy] = useState<'upi' | 'copy' | 'report' | null>(null);
   const [upiId, setUpiId] = useState<string | null>(null);
+  const [copyState, setCopyState] = useState<UpiCopyState>(null);
+  const [appChoices, setAppChoices] = useState<UpiApp[] | null>(null);
   const [confirmingReport, setConfirmingReport] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [error, setError] = useState<RideError | null>(null);
@@ -66,7 +75,7 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
   const name =
     profileState.status === 'ready' ? (profileState.snapshot.profile?.displayName ?? null) : null;
 
-  const run = async (kind: 'upi' | 'reveal' | 'report', action: () => Promise<void>) => {
+  const run = async (kind: 'upi' | 'copy' | 'report', action: () => Promise<void>) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(kind);
@@ -93,9 +102,43 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
     return handoff.data;
   };
 
-  const revealUpiId = () =>
-    run('reveal', async () => {
-      await startUpi();
+  /** Opens the app's home screen; it is sent nothing (no UPI ID, amount or link). */
+  const openApp = (app: UpiApp) => {
+    setAppChoices(null);
+    if (openUpiAppHome(app.packageName)) {
+      setHandedOff(true);
+      return;
+    }
+    setNotice({
+      title: `Couldn’t open ${app.label}`,
+      message: 'Open your UPI app yourself, then paste the UPI ID.',
+    });
+  };
+
+  /**
+   * One tap: fetch the UPI ID (start_upi_payment, as for opening a UPI app), copy it, then
+   * open the only UPI app installed or ask which one. If copying fails, nothing is opened and
+   * the UPI ID is shown to type instead.
+   */
+  const copyAndOpen = () =>
+    run('copy', async () => {
+      const handoff = await startUpi();
+      if (!handoff) return;
+      const copied = await copyUpiId(handoff.payeeUpiId);
+      setCopyState(copied ? 'copied' : 'failed');
+      AccessibilityInfo.announceForAccessibility(copied ? 'UPI ID copied' : 'Couldn’t copy');
+      if (!copied) return;
+      const apps = listUpiApps();
+      const [only] = apps;
+      if (!only) {
+        setNotice({
+          title: 'No UPI app found',
+          message: 'The UPI ID is copied. Install a UPI app to pay by UPI, or pay in cash instead.',
+        });
+        return;
+      }
+      if (apps.length === 1) openApp(only);
+      else setAppChoices(apps);
     });
 
   const openUpi = () =>
@@ -258,9 +301,13 @@ export function PayShareScreen({ navigation, route }: RootStackScreenProps<'PayS
                   creatorName={payment.creatorName}
                   amountPaise={payment.amountPaise}
                   upiId={upiId}
-                  revealing={busy === 'reveal'}
+                  copyState={copyState}
+                  busy={busy === 'copy'}
                   disabled={busy !== null}
-                  onReveal={() => void revealUpiId()}
+                  onCopyAndOpen={() => void copyAndOpen()}
+                  appChoices={appChoices}
+                  onChooseApp={openApp}
+                  onCloseApps={() => setAppChoices(null)}
                 />
               ) : null}
             </>
@@ -338,7 +385,7 @@ function PayOptions({
         <InfoPanel
           testID="upi-did-you-pay"
           title="Did you finish paying?"
-          message={`VROAM can’t see your UPI app. If ${amount} went through to ${creator}, report it so they can confirm. If your UPI app declined the payment or showed a limit message, copy the UPI ID below and pay from inside the app. Or pay in cash.`}
+          message={`VROAM can’t see your UPI app. If ${amount} went through to ${creator}, report it so they can confirm. If your UPI app declined the payment or showed a limit message, tap “Copy UPI ID and open UPI app” below and pay from inside the app. Or pay in cash.`}
         />
       ) : (
         <View style={styles.copy} testID="pay-upi">

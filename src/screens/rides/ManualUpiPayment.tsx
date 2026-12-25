@@ -1,149 +1,101 @@
-import * as Clipboard from 'expo-clipboard';
-import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
-import { AppText, Button } from '../../components';
-import { formatExactRupees, formatUpiAmount } from '../../features/rides/fares';
+import { AppText, BottomSheet, Button } from '../../components';
+import { formatExactRupees } from '../../features/rides/fares';
+import type { UpiApp } from '../../features/rides/upiHandoff';
 import { colors, radius, spacing } from '../../theme';
 
-/** How long "Copied" stays on screen. */
-const COPIED_MS = 3000;
-
-type CopyTarget = 'upi' | 'amount';
-type CopyOutcome = { target: CopyTarget; ok: boolean };
-
-const copiedCopy: Record<CopyTarget, string> = {
-  upi: 'UPI ID copied',
-  amount: 'Amount copied',
-};
+/** Whether the last tap copied the UPI ID. */
+export type UpiCopyState = 'copied' | 'failed' | null;
 
 export interface ManualUpiPaymentProps {
   creatorName: string;
   amountPaise: number;
   /**
-   * The creator's UPI ID, only once the rider chose to use it (from `start_upi_payment`).
+   * The creator's UPI ID, only after the rider tapped the button (from `start_upi_payment`).
    * Kept in screen memory only: never logged, stored on the device or shown anywhere else.
    */
   upiId: string | null;
-  revealing: boolean;
+  copyState: UpiCopyState;
+  busy: boolean;
   disabled: boolean;
-  onReveal: () => void;
+  onCopyAndOpen: () => void;
+  /** The installed UPI apps to choose from, when there is more than one; null hides the list. */
+  appChoices: UpiApp[] | null;
+  onChooseApp: (app: UpiApp) => void;
+  onCloseApps: () => void;
 }
 
 /**
- * "Or pay from any UPI app" (VROAM-20): for when a UPI app declines a payment opened from
- * VROAM. The rider copies the creator's UPI ID and the exact amount, pays from inside their
- * own UPI app, then reports it. Copying changes nothing about the payment.
+ * "Pay from inside your UPI app" (VROAM-20): for when a UPI app, such as Google Pay, declines
+ * a payment opened from VROAM. One tap copies the creator's UPI ID and opens a UPI app at its
+ * home screen (the only one installed, or the one the rider picks); the rider pastes the ID,
+ * types the amount shown here, pays, and reports it. Opening the app sends it nothing.
  */
 export function ManualUpiPayment({
   creatorName,
   amountPaise,
   upiId,
-  revealing,
+  copyState,
+  busy,
   disabled,
-  onReveal,
+  onCopyAndOpen,
+  appChoices,
+  onChooseApp,
+  onCloseApps,
 }: ManualUpiPaymentProps) {
-  const [copied, setCopied] = useState<CopyOutcome | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const amount = formatExactRupees(amountPaise);
-
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
-
-  const copy = async (target: CopyTarget, text: string) => {
-    let ok: boolean;
-    try {
-      ok = await Clipboard.setStringAsync(text);
-    } catch {
-      // The copied text is private (a UPI ID), so the failure is shown, not logged.
-      ok = false;
-    }
-    if (timer.current) clearTimeout(timer.current);
-    setCopied({ target, ok });
-    timer.current = setTimeout(() => setCopied(null), COPIED_MS);
-    AccessibilityInfo.announceForAccessibility(ok ? copiedCopy[target] : 'Couldn’t copy');
-  };
 
   return (
     <View style={styles.card} testID="manual-upi">
       <AppText variant="section" accessibilityRole="header">
-        Or pay from any UPI app
+        Or pay from inside your UPI app
       </AppText>
       <AppText variant="subtitle" color="secondary">
-        If your UPI app declines the payment, pay {creatorName} from inside the app instead.
+        Some UPI apps, like Google Pay, decline payments opened from VROAM. Copy the UPI ID and pay{' '}
+        {creatorName} from inside the app instead.
       </AppText>
 
-      <View style={styles.field}>
+      <View style={styles.amount} accessible testID="manual-upi-amount">
         <AppText variant="captionMedium" color="secondary">
-          Pay to
+          Type this amount
         </AppText>
-        <AppText variant="subtitleStrong">{creatorName}</AppText>
+        <AppText variant="title">{amount}</AppText>
+        <AppText variant="caption" color="secondary">
+          to {creatorName}
+        </AppText>
       </View>
 
-      <View style={styles.field}>
-        <AppText variant="captionMedium" color="secondary">
-          UPI ID
-        </AppText>
-        {upiId ? (
-          <>
-            <AppText variant="subtitleStrong" testID="manual-upi-id">
-              {upiId}
-            </AppText>
-            <Button
-              label="Copy UPI ID"
-              variant="secondary"
-              disabled={disabled}
-              onPress={() => void copy('upi', upiId)}
-            />
-          </>
-        ) : (
-          <Button
-            label="Show UPI ID"
-            variant="secondary"
-            loading={revealing}
-            disabled={disabled}
-            accessibilityHint={`Shows ${creatorName}’s UPI ID so you can pay it from your UPI app`}
-            onPress={onReveal}
-          />
-        )}
-      </View>
+      <Button
+        label="Copy UPI ID and open UPI app"
+        variant="secondary"
+        loading={busy}
+        disabled={disabled}
+        accessibilityHint={`Copies ${creatorName}’s UPI ID and opens a UPI app so you can pay it`}
+        onPress={onCopyAndOpen}
+        testID="manual-upi-copy-open"
+      />
 
-      <View style={styles.field}>
-        <AppText variant="captionMedium" color="secondary">
-          Exact amount
-        </AppText>
-        <AppText variant="subtitleStrong" testID="manual-upi-amount">
-          {amount}
-        </AppText>
-        <Button
-          label="Copy amount"
-          variant="secondary"
-          disabled={disabled}
-          onPress={() => void copy('amount', formatUpiAmount(amountPaise))}
-        />
-      </View>
-
-      {copied ? (
-        <AppText
-          variant="captionMedium"
-          color={copied.ok ? 'success' : 'danger'}
-          testID="manual-upi-copied"
-        >
-          {copied.ok ? 'Copied' : 'Couldn’t copy. Try again.'}
-        </AppText>
+      {upiId && copyState ? (
+        <View style={styles.result} testID="manual-upi-result">
+          <AppText variant="captionMedium" color={copyState === 'copied' ? 'success' : 'danger'}>
+            {copyState === 'copied'
+              ? 'UPI ID copied'
+              : 'Couldn’t copy. Type this UPI ID in your UPI app, or try again.'}
+          </AppText>
+          <AppText variant="subtitleStrong" testID="manual-upi-id">
+            {upiId}
+          </AppText>
+        </View>
       ) : null}
 
       <View style={styles.steps} testID="manual-upi-steps">
         {[
-          'Open your UPI app yourself.',
-          'Choose to pay a UPI ID.',
+          'Tap “Copy UPI ID and open UPI app”.',
+          'In the UPI app, choose to pay a UPI ID.',
           'Paste the UPI ID.',
-          `Check that the name is ${creatorName} and the amount is ${amount}.`,
-          'Pay.',
+          `Type ${amount}.`,
+          `Check that the name is ${creatorName}, then pay.`,
           'Come back here and tap “Report paid”.',
         ].map((step, index) => (
           <AppText key={step} variant="caption" color="secondary">
@@ -151,6 +103,26 @@ export function ManualUpiPayment({
           </AppText>
         ))}
       </View>
+
+      <BottomSheet
+        visible={appChoices !== null}
+        title="Open which UPI app?"
+        onClose={onCloseApps}
+        testID="manual-upi-apps"
+      >
+        <AppText variant="subtitle" color="secondary">
+          The UPI ID is copied. Pick the app you pay with, then paste it there.
+        </AppText>
+        {(appChoices ?? []).map((app) => (
+          <Button
+            key={app.packageName}
+            label={app.label}
+            variant="secondary"
+            accessibilityHint={`Opens ${app.label}`}
+            onPress={() => onChooseApp(app)}
+          />
+        ))}
+      </BottomSheet>
     </View>
   );
 }
@@ -164,6 +136,7 @@ const styles = StyleSheet.create({
     padding: spacing.xl,
     gap: spacing.lg,
   },
-  field: { gap: spacing.xs },
+  amount: { gap: spacing.xs, alignItems: 'center' },
+  result: { gap: spacing.xs },
   steps: { gap: spacing.xs },
 });

@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!--
+    Lets VROAM see which installed apps handle UPI payment links (Android 11 package
+    visibility), so the rider can choose one to open. Nothing else is queried, and the
+    list never leaves the phone.
+  -->
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.VIEW" />
+      <data android:scheme="upi" />
+    </intent>
+  </queries>
+</manifest>
