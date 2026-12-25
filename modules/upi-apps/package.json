@@ -1,0 +1,7 @@
+{
+  "name": "upi-apps",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local Expo module: lists the UPI apps installed on an Android phone and opens one.",
+  "main": "index.ts"
+}

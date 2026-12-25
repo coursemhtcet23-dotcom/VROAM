@@ -1,3 +1,4 @@
+import * as Clipboard from 'expo-clipboard';
 import { Linking } from 'react-native';
 
 import { upiPaymentUrl, type UpiHandoff } from './settlement';
@@ -20,5 +21,21 @@ export async function openUpiApp(handoff: UpiHandoff): Promise<UpiOpenResult> {
     return 'opened';
   } catch {
     return 'unavailable';
+  }
+}
+
+export type { UpiApp } from '../../../modules/upi-apps';
+export { listUpiApps, openUpiAppHome } from '../../../modules/upi-apps';
+
+/**
+ * Copies the creator's UPI ID when the rider taps the button, marked sensitive so Android
+ * hides it in its clipboard preview. Returns false when copying failed; the failure is shown,
+ * never logged, because the text is private.
+ */
+export async function copyUpiId(upiId: string): Promise<boolean> {
+  try {
+    return await Clipboard.setStringAsync(upiId, { android: { isSensitive: true } });
+  } catch {
+    return false;
   }
 }
