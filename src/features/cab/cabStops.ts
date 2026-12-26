@@ -21,7 +21,7 @@ export interface UnpinnedCabPlace {
 export const MAX_CAB_PLACES = MAX_CAB_STOPS + 1;
 
 /**
- * The starting list for "Open in Uber with stops" (decision log #27): the ride's start, then
+ * The starting list for "Open in Uber" (decision log #27): the ride's start, then
  * accepted riders' pickups in the order they joined, then their drop-offs in the same order,
  * then the ride's end. This is not a route: VROAM never suggests or optimises an order, and
  * the creator arranges the list before opening the cab app. Places without an exact pin are
