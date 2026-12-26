@@ -8,6 +8,7 @@ import { after, before, describe, it } from 'node:test';
 
 import {
   applyChangesets,
+  clearContactDetails,
   asCaller,
   createDatabase,
   loadChangesets,
@@ -250,8 +251,10 @@ describe('get_payment_qr (changelog 021)', () => {
 
   it('refuses a creator without a usable UPI ID (VRP03)', async () => {
     const ride = await settlingRide({ creator: ids.nina });
+    // A creator who posted before UPI IDs were required (VROAM-25) and never added one.
+    await clearContactDetails(db, ids.nina, { upi: true });
     assert.equal(await sqlStateOf(qr(ids.nina, ride)), 'VRP03');
-    await db.query(`INSERT INTO public.user_private_details (user_id, phone, upi_id) VALUES ($1, '+919666666666', 'nina.rao@okaxis')`, [ids.nina]);
+    await db.query(`UPDATE public.user_private_details SET upi_id = 'nina.rao@okaxis' WHERE user_id = $1`, [ids.nina]);
     assert.deepEqual((await qr(ids.nina, ride)).map((r) => r.payee_upi_id), ['nina.rao@okaxis', 'nina.rao@okaxis']);
   });
 });

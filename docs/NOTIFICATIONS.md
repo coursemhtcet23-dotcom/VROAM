@@ -117,8 +117,9 @@ flowchart TD
 - **Profile → Push notifications** (Android only): a switch for this phone. If Android blocks
   VROAM's notifications, the switch is disabled and **Open phone settings** is shown. The
   screen says that every update still appears under the bell.
-- **While the app is open**, a push shows no banner and makes no sound; the bell count on
-  Home updates instead.
+- **While the app is open**, Android shows no system banner and plays no sound; VROAM shows
+  its own **in-app banner** instead and the bell count updates
+  ([live updates](#live-updates-while-the-app-is-open-vroam-25)).
 - **Tapping a push** opens the same screen as the inbox item, whether the app was open, in the
   background or closed. The app marks it read (which also checks it belongs to the signed-in
   user), then opens the screen. That screen reloads the ride and applies its normal access
@@ -135,6 +136,70 @@ flowchart TD
   transaction; a deleted account can't register a phone again.
 - The channel is **Ride updates** (high importance, sound, banner). Users can also change it in
   Android's settings for VROAM.
+
+## Live updates while the app is open (VROAM-25)
+
+Decision log #29. Before VROAM-25 a push was hidden while the app was open and ride screens
+loaded only when opened. Now, while the app is in the foreground:
+
+- **In-app banner** for each new notification and each new ride chat message, below the
+  status bar over the current screen. A notification banner shows the notification's title
+  and text (loaded through the inbox function, so a push meant for another account that used
+  this phone shows nothing); a chat banner says only **"New message in your ride chat"** and
+  "Your ride to <destination>", never the message text, and is not shown for a muted chat.
+  Tapping opens the same screen as the push or inbox item (marking a notification read);
+  **Dismiss** closes it; it goes by itself after 8 seconds and is announced to screen readers.
+  No banner is shown for the ride whose screen is open (that screen updates instead) or for
+  the chat being viewed. A push and a live signal for the same notification, or the same chat
+  message, show one banner. It works with push turned off.
+- **Screens update by themselves:** ride details, lobby, requests, fare split, payment,
+  settlement, payment QR, the bell count, the inbox, the Rides tab and a community's ride
+  list reload when what they show changes, and again after a reconnect or a return from the
+  background. Signals arriving within 0.4 s cause one reload. A live reload keeps typed text,
+  scroll position and open sheets, keeps rides or notifications already loaded further down a
+  list in place, and keeps the last good data if it fails (offline). Without a connection,
+  screens load when opened, as before.
+
+**How it works** (changelog 023, [liquibase/README.md](../liquibase/README.md)):
+
+- One private Supabase Realtime channel per person, the one the ride chat uses
+  (`ride-chat-user:<user id>`, policy `ride_chat_receive_own_signals`). The app keeps one
+  channel for chat and live updates, opens it only while the app is in the foreground and
+  signed in, and closes it in the background and on sign-out.
+- Database triggers send signals with `realtime.send`. They say only what changed: `notification
+  {id}`, `ride {rideId}` and `feed {communityId}` (plus the chat's existing `message {rideId,
+  seq}`). No names, phone numbers, UPI IDs, amounts, places, coordinates or message text. The app
+  then loads the data through the usual functions, which check access again.
+- A `ride` signal goes to the ride's creator, riders with an active seat, people with a
+  pending request and anyone with the ride's screen open, each only if they can still see the
+  ride (the `get_ride` rule). A `feed` signal goes to active members of the ride's communities
+  who have that community's list open. Recipients are worked out when the change is saved, so
+  a person removed from a ride or a community gets no further signals for it (their own
+  notification tells them, and their open screen reloads on it). Each ride and community is
+  signalled at most once per transaction.
+- Open ride screens and community lists send a heartbeat (`set_live_viewing`) every minute;
+  the database ignores it after 2 minutes, refuses it for a ride or community the person can't
+  see, and deletes the rows on account deletion. `live_viewing` stores only who has which
+  ride or community list open, never content.
+
+**Supabase free plan** (checked on Supabase's [Realtime limits](https://supabase.com/docs/guides/realtime/limits)
+and [pricing](https://supabase.com/pricing) pages, 27 December 2026; the page shows no date of its own):
+200 peak concurrent connections, 2 million messages a month, 100 messages a second, 100
+channels per connection, 256 KB per message. Each signal counts once when sent plus once per
+receiving connection. VROAM uses one connection and one channel per person with the app open.
+
+| Expected use (pilot) | Estimate |
+| --- | --- |
+| People with the app open at the same time | 10–40 at peaks |
+| Rides a day | about 50 |
+| Ride signals per ride (requests, decisions, start, fare, payments), each to 3–5 people plus viewers | about 25 × 5 = 125 messages |
+| Community list signals a day (new rides and seat changes) to 10–30 viewers | about 150 × 20 = 3,000 messages |
+| Notification and chat signals a day | about 1,500 messages |
+| **Total a month** | **about 0.5–0.7 million messages** (limit 2 million) |
+
+The tighter limit is **200 people with the app open at the same time**. If the project reaches
+a limit, Realtime refuses new connections or messages; the app then behaves as before VROAM-25
+(screens load when opened, pushes still arrive). Upgrading the plan is an owner decision.
 
 ## Security
 
@@ -239,6 +304,27 @@ B requests seats). **None of these have been run yet.**
 15. Call the function URL from a terminal without the key (`curl -X POST https://<PROJECT_REF>.supabase.co/functions/v1/push-dispatch`)
     and with the publishable key: both return 401.
 
+### Live updates (VROAM-25), two phones
+
+Pending: not run. Phone A is a ride's creator, phone B a community member, both with the new
+build, signed in and with the app open.
+
+1. B opens the community list; A posts a ride. B's list shows it within a few seconds.
+2. B opens the ride and requests a seat. A's Home shows a banner ("… wants to join"), with
+   push on and again with push off in Profile. Tapping it opens Requests. With A already on
+   Requests, the request appears without a banner.
+3. A accepts. B's ride screen changes to the accepted state by itself; B gets one banner (not
+   two, with push on). B's typed text elsewhere and open sheets stay as they were.
+4. A removes B. B's open ride screen updates; B gets no further updates for that ride.
+5. A starts the ride and enters the fare; B's payment screen updates. B reports paying; A's
+   settlement updates. A confirms; B's payment updates.
+6. B sends a chat message while A is on Home: A sees "New message in your ride chat" without
+   the text. A opens the chat: no banner for the next message. A mutes the chat: no banner.
+7. Turn on airplane mode on B, make a change on A, turn it off: B's open screen catches up.
+   Put B in the background, make a change, return: B's screen catches up.
+8. Large text and TalkBack: the banner is read out, can be opened and dismissed, and doesn't
+   cover the status bar or clip its text on a small phone.
+
 ## Known limitations
 
 - **Android only.** iOS push needs Apple credentials and testing; the database accepts only
@@ -251,7 +337,11 @@ B requests seats). **None of these have been run yet.**
 - **Pushes are sent for 24 hours at most.** After a longer outage, queued pushes are dropped;
   the inbox still has them.
 - The badge count on the app icon isn't set; the bell count on Home is the unread count.
-- No iOS push, live-updating notifications, marketing messages, email or SMS. Ride chat pushes (VROAM-21) have no inbox item.
+- No iOS push, marketing messages, email or SMS. Ride chat pushes (VROAM-21) have no inbox item.
+- **Live updates** (VROAM-25) need the app in the foreground and a connection; a signal lost
+  during a brief disconnect is covered by the reload after reconnecting. A notification older
+  than the inbox's first page gets no banner. Banners show one at a time (the newest replaces
+  the one showing).
 
 ## Privacy policy and Data safety: draft changes for review
 
@@ -273,6 +363,18 @@ before a build with push is released.
 
 Also add **Expo (push delivery)** and **Google Firebase Cloud Messaging (push delivery)** to
 the list of service providers, and note that the push token is stored in Supabase (West EU).
+
+**Live updates (VROAM-25), proposed addition** (under how the app works):
+
+> **Live updates.** While VROAM is open, it keeps a private connection to our database
+> provider (Supabase) so screens update and new notifications appear at once. Messages on
+> this connection contain only internal ids, never your messages, contact details, amounts or
+> places. While you have a ride or a community's ride list open, we note that for up to 2
+> minutes so we know to update it; we delete this when you close it, after 2 minutes, or when
+> you delete your account.
+
+The Data safety answers don't change for live updates: the screen-open note is short-lived
+operational data, not collected for analytics, and it is not shared. Owner to confirm.
 
 **Play Console Data safety, proposed changes:**
 

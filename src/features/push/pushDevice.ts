@@ -93,9 +93,11 @@ export function onPushTokenChange(listener: (devicePushToken: string) => void): 
   return () => subscription.remove();
 }
 
-/** Called when a push arrives while the app is open. */
-export function onPushReceived(listener: () => void): Unsubscribe {
-  const subscription = Notifications.addNotificationReceivedListener(() => listener());
+/** Called with the push's data when a push arrives while the app is open. */
+export function onPushReceived(listener: (data: unknown) => void): Unsubscribe {
+  const subscription = Notifications.addNotificationReceivedListener((notification) =>
+    listener(notification.request.content.data),
+  );
   return () => subscription.remove();
 }
 

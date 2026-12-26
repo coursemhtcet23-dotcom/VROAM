@@ -88,13 +88,19 @@ export function RidesScreen({ navigation }: MainTabScreenProps<'Rides'>) {
   );
 }
 
+const LIVE_MY_RIDES = {
+  topics: { anyRide: true },
+  keyOf: (ride: HistoryRide) => ride.rideId,
+};
+
 function RideList({ scope, onOpen }: { scope: HistoryScope; onOpen: (ride: HistoryRide) => void }) {
   const repository = useRidesRepository();
   const load = useCallback(
     (cursor: HistoryCursor | null) => repository.listMyRides(scope, cursor),
     [repository, scope],
   );
-  const { state, retry, loadMore } = usePagedList(load);
+  // The person's rides update by themselves while the list is open (VROAM-25).
+  const { state, retry, loadMore } = usePagedList(load, LIVE_MY_RIDES);
 
   if (state.status === 'loading') {
     return (

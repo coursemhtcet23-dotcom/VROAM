@@ -9,6 +9,7 @@ import { after, before, describe, it } from 'node:test';
 
 import {
   applyChangesets,
+  clearContactDetails,
   asCaller,
   createDatabase,
   loadChangesets,
@@ -192,7 +193,8 @@ describe('changelog 010 round trip', () => {
       await db.query(
         `SELECT to_regclass('public.payment_events') IS NOT NULL AS events,
                 has_table_privilege('authenticated', 'public.payments', 'SELECT') AS can_read_payments,
-                (SELECT count(*)::int FROM pg_trigger WHERE tgrelid = 'public.payments'::regclass AND NOT tgisinternal) AS triggers,
+                (SELECT count(*)::int FROM pg_trigger WHERE tgrelid = 'public.payments'::regclass AND NOT tgisinternal
+                   AND tgname <> 'payments_live_signal') AS triggers,
                 (SELECT count(*)::int FROM pg_proc WHERE proname = ANY($1)) AS functions`,
         [SETTLEMENT_FUNCTIONS.map(([name]) => name).concat(['report_payment', 'payer_share', 'receiver_payment'])],
       )
@@ -361,6 +363,8 @@ describe('settlement (changelog 010)', () => {
 
     it('no handoff when the creator has no UPI ID; cash still works', async () => {
       const ride = await h.settlingRide({ creator: ids.nina });
+      // A creator who posted before UPI IDs were required (VROAM-25) and never added one.
+      await clearContactDetails(db, ids.nina, { upi: true });
       const [mine] = await h.myPayment(ids.alice, ride);
       assert.equal(mine.payee_upi_available, false);
       assert.equal(await sqlStateOf(h.startUpi(ids.alice, ride)), 'VRP03');
@@ -700,7 +704,8 @@ describe('settlement (changelog 010)', () => {
       await setUpi(ids.alice, 'alice.new@examplebank');
       assert.equal((await upiOf(ids.alice)).upi_id, 'alice.new@examplebank');
       assert.deepEqual(await upiOf(ids.cara), { upi_id: original, upi_verified_at: null });
-      assert.equal(await upiOf(ids.nina), undefined);
+      // Nina (a creator from before UPI IDs were required) still has none: Dave wrote nothing.
+      assert.equal((await upiOf(ids.nina))?.upi_id ?? null, null);
       await setUpi(ids.alice, 'alice@okicici');
     });
   });

@@ -126,6 +126,46 @@ export async function createDatabase() {
   return db;
 }
 
+/** The changeset that makes new rides and seat requests need a phone number and UPI ID. */
+export const CONTACT_DETAILS_CHANGESET = 'vroam:078-rides-need-contact-details';
+
+/**
+ * Test-only (VROAM-25): since changeset 078, a ride or seat request needs the creator's or
+ * requester's phone number and UPI ID, as every real account has after setup. Most tests
+ * create people directly and test something else, so after 078 is applied this fixture gives
+ * a person made-up details (a +9190… number and a test@okaxis-style UPI ID, never real ones)
+ * just before their first ride or request, keeping any details the test set itself. It runs
+ * before the real check (trigger names sort first) and changes nothing else. Tests of the
+ * requirement itself switch it off with withoutContactFixture. It lives in its own schema,
+ * outside the app's `public` schema that the privilege tests inspect.
+ */
+const CONTACT_FIXTURE = `
+  CREATE SCHEMA IF NOT EXISTS test_support;
+  CREATE OR REPLACE FUNCTION test_support.fill_contact_details() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $fixture$
+  DECLARE
+    v_user_id uuid;
+    v_digits text;
+  BEGIN
+    IF TG_TABLE_NAME = 'rides' THEN v_user_id := NEW.creator_id; ELSE v_user_id := NEW.user_id; END IF;
+    v_digits := lpad((('x' || substr(md5(v_user_id::text), 1, 8))::bit(32)::bigint % 100000000)::text, 8, '0');
+    INSERT INTO public.user_private_details (user_id, phone, upi_id)
+    VALUES (v_user_id, '+9190' || v_digits, 'test.' || substr(md5(v_user_id::text), 1, 10) || '@okaxis')
+    ON CONFLICT (user_id) DO UPDATE
+      SET phone = COALESCE(public.user_private_details.phone, EXCLUDED.phone),
+          upi_id = COALESCE(public.user_private_details.upi_id, EXCLUDED.upi_id)
+      WHERE public.user_private_details.phone IS NULL OR public.user_private_details.upi_id IS NULL;
+    RETURN NEW;
+  END;
+  $fixture$;
+  DROP TRIGGER IF EXISTS rides_0_test_contact_details ON public.rides;
+  DROP TRIGGER IF EXISTS ride_requests_0_test_contact_details ON public.ride_requests;
+  CREATE TRIGGER rides_0_test_contact_details BEFORE INSERT ON public.rides
+    FOR EACH ROW EXECUTE FUNCTION test_support.fill_contact_details();
+  CREATE TRIGGER ride_requests_0_test_contact_details BEFORE INSERT ON public.ride_requests
+    FOR EACH ROW EXECUTE FUNCTION test_support.fill_contact_details();
+`;
+
 /** Applies each changeset in its own transaction, as Liquibase does. */
 export async function applyChangesets(db, changesets) {
   for (const cs of changesets) {
@@ -134,7 +174,33 @@ export async function applyChangesets(db, changesets) {
     } catch (error) {
       throw new Error(`Applying ${cs.id} failed: ${error.message}`, { cause: error });
     }
+    if (cs.id === CONTACT_DETAILS_CHANGESET) await db.exec(CONTACT_FIXTURE);
   }
+}
+
+/** Switches the contact-details fixture off, so tests see the real requirement (changeset 078). */
+export async function withoutContactFixture(db) {
+  await db.exec(`
+    ALTER TABLE public.rides DISABLE TRIGGER rides_0_test_contact_details;
+    ALTER TABLE public.ride_requests DISABLE TRIGGER ride_requests_0_test_contact_details;
+  `);
+}
+
+/**
+ * Makes an account like one set up before VROAM-25, with no phone number and/or UPI ID. The
+ * "can't remove" check (changeset 077) is switched off for this one statement only.
+ */
+export async function clearContactDetails(db, userId, { phone = false, upi = false } = {}) {
+  await db.transaction(async (tx) => {
+    await tx.exec('ALTER TABLE public.user_private_details DISABLE TRIGGER user_private_details_require_contact');
+    await tx.query(
+      `UPDATE public.user_private_details
+       SET phone = CASE WHEN $2 THEN NULL ELSE phone END, upi_id = CASE WHEN $3 THEN NULL ELSE upi_id END
+       WHERE user_id = $1`,
+      [userId, phone, upi],
+    );
+    await tx.exec('ALTER TABLE public.user_private_details ENABLE TRIGGER user_private_details_require_contact');
+  });
 }
 
 /** Rolls back the given changesets newest-first, as `liquibase rollback-count` does. */

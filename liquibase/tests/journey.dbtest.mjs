@@ -41,18 +41,25 @@ describe('end-to-end MVP journey through the client functions', () => {
   });
   after(() => db.close());
 
-  it('1. onboards every user with a profile, private phone and optional UPI ID', async () => {
+  it('1. onboards every user with a profile, a private phone number and a UPI ID (both required since VROAM-25)', async () => {
     const people = [
-      [ids.admin, 'Asha Admin', '+919800000001', null],
+      [ids.admin, 'Asha Admin', '+919800000001', 'asha.admin@okhdfcbank'],
       [ids.cara, 'Cara Shah', '+919800000002', 'cara.shah@oksbi'],
       [ids.alice, 'Alice Iyer', '+919800000003', 'alice@okicici'],
-      [ids.bob, 'Bob Mehta', '+919800000004', null],
+      [ids.bob, 'Bob Mehta', '+919800000004', 'bob.mehta@ybl'],
       [ids.dev, 'Dev Rao', '+919800000005', 'dev.rao@okaxis'],
-      [ids.eve, 'Eve Nair', '+919800000006', null],
+      [ids.eve, 'Eve Nair', '+919800000006', 'eve.nair@paytm'],
     ];
-    for (const [id, name, phone, upi] of people) {
-      await call(id, 'SELECT public.upsert_my_profile($1, NULL, $2)', [name, phone]);
-      if (upi) await call(id, 'SELECT public.set_my_upi_id($1)', [upi]);
+    for (const [index, [id, name, phone, upi]] of people.entries()) {
+      if (index % 2 === 0) {
+        // The current app: one setup screen saves everything together.
+        await call(id, 'SELECT public.save_my_setup_details($1, NULL, $2, $3)', [name, phone, upi]);
+      } else {
+        // Older app versions: profile first, then the UPI step. Setup can't finish in between.
+        await call(id, 'SELECT public.upsert_my_profile($1, NULL, $2)', [name, phone]);
+        assert.equal(await sqlStateOf(call(id, 'SELECT public.complete_my_onboarding()')), 'P0002');
+        await call(id, 'SELECT public.set_my_upi_id($1)', [upi]);
+      }
       assert.ok(await scalar(id, 'SELECT public.complete_my_onboarding()'));
     }
     assert.equal(

@@ -6,15 +6,13 @@ import {
   AppText,
   BottomSheet,
   Button,
-  ChoiceChip,
-  ChoiceChipGroup,
   ErrorState,
   InfoPanel,
   LoadingState,
   StateMessage,
 } from '../../components';
 import { copyLocation, formatCoordinates } from '../../features/cab/cabCopy';
-import { openCabApp, uber, type CabProvider } from '../../features/cab/cabProvider';
+import { uber, type CabProvider } from '../../features/cab/cabProvider';
 import { useCabLocations, type CabLocationsState } from '../../features/cab/useCabLocations';
 import { useLocationRepository } from '../../features/location/LocationProvider';
 import type { CabLocations, CabPlace } from '../../features/location/locationRepository';
@@ -126,135 +124,11 @@ function CabBody({ state, onRetry }: { state: CabLocationsState; onRetry: () => 
   }
 }
 
-/** One choice for the cab app's pickup or drop-off. */
-interface PlaceOption {
-  key: string;
-  label: string;
-  place: CabPlace;
-}
-
-type PlaceOptions = [PlaceOption, ...PlaceOption[]];
-
-function pickupOptions(locations: CabLocations): PlaceOptions {
-  return [
-    { key: 'ride', label: `Ride start: ${locations.start.name}`, place: locations.start },
-    ...locations.riders
-      .filter((r) => r.pickup.point)
-      .map((r) => ({
-        key: r.entryId,
-        label: `${r.name}’s pickup: ${r.pickup.name}`,
-        place: r.pickup,
-      })),
-  ];
-}
-
-function dropoffOptions(locations: CabLocations): PlaceOptions {
-  return [
-    { key: 'ride', label: `Ride end: ${locations.end.name}`, place: locations.end },
-    ...locations.riders
-      .filter((r) => r.dropoff.point)
-      .map((r) => ({
-        key: r.entryId,
-        label: `${r.name}’s drop-off: ${r.dropoff.name}`,
-        place: r.dropoff,
-      })),
-  ];
-}
-
-/** The chosen option, or the ride's own place when the chosen rider is no longer listed. */
-const chosen = (options: PlaceOptions, key: string) =>
-  options.find((o) => o.key === key) ?? options[0];
-
+/** "Open in Uber" with the places in the creator's order, then the copy buttons. */
 function CabReady({ locations }: { locations: CabLocations }) {
-  const pickups = pickupOptions(locations);
-  const dropoffs = dropoffOptions(locations);
-  const [pickupKey, setPickupKey] = useState('ride');
-  const [dropoffKey, setDropoffKey] = useState('ride');
-  const [opening, setOpening] = useState(false);
-  const [openFailed, setOpenFailed] = useState(false);
-  const pickup = chosen(pickups, pickupKey);
-  const dropoff = chosen(dropoffs, dropoffKey);
-  const byName = [pickup, dropoff].filter((o) => !o.place.point);
-
-  const open = async () => {
-    setOpening(true);
-    setOpenFailed(false);
-    const result = await openCabApp(PROVIDER, pickup.place, dropoff.place);
-    setOpening(false);
-    if (result === 'unavailable') {
-      setOpenFailed(true);
-      AccessibilityInfo.announceForAccessibility(`Couldn’t open ${PROVIDER.name}`);
-    }
-  };
-
   return (
     <>
       <CabStopsSection locations={locations} provider={PROVIDER} />
-
-      <View style={styles.section} testID="book-cab-open">
-        <AppText variant="section" accessibilityRole="header">
-          Or open with one pickup and one drop-off
-        </AppText>
-        <AppText variant="subtitle" color="secondary">
-          Choose one pickup and one drop-off. Opening {PROVIDER.name} shares these places with{' '}
-          {PROVIDER.name}.
-        </AppText>
-
-        <AppText variant="captionMedium" color="secondary">
-          Pickup
-        </AppText>
-        <ChoiceChipGroup label="Pickup">
-          {pickups.map((o) => (
-            <ChoiceChip
-              key={o.key}
-              label={o.label}
-              selected={o.key === pickup.key}
-              onPress={() => setPickupKey(o.key)}
-            />
-          ))}
-        </ChoiceChipGroup>
-
-        <AppText variant="captionMedium" color="secondary">
-          Drop-off
-        </AppText>
-        <ChoiceChipGroup label="Drop-off">
-          {dropoffs.map((o) => (
-            <ChoiceChip
-              key={o.key}
-              label={o.label}
-              selected={o.key === dropoff.key}
-              onPress={() => setDropoffKey(o.key)}
-            />
-          ))}
-        </ChoiceChipGroup>
-
-        {byName.length > 0 ? (
-          <AppText variant="caption" color="secondary" testID="book-cab-by-name">
-            {byName.map((o) => `“${o.place.name}”`).join(' and ')}{' '}
-            {byName.length > 1 ? 'have' : 'has'} no exact pin, so {PROVIDER.name} will look{' '}
-            {byName.length > 1 ? 'them' : 'it'} up by name. Check{' '}
-            {byName.length > 1 ? 'them' : 'it'} in {PROVIDER.name} before booking.
-          </AppText>
-        ) : null}
-
-        <Button
-          label={`Open in ${PROVIDER.name}`}
-          loading={opening}
-          onPress={() => void open()}
-          accessibilityHint={`Opens ${PROVIDER.name} with the chosen pickup and drop-off`}
-          testID="book-cab-open-button"
-        />
-        {openFailed ? (
-          <InfoPanel
-            tone="danger"
-            title={`Couldn’t open ${PROVIDER.name}`}
-            message={`${PROVIDER.name} may not be installed on this phone. You can copy the places below and paste them into a cab app.`}
-            live
-            testID="book-cab-open-failed"
-          />
-        ) : null}
-      </View>
-
       <CopyLocations locations={locations} />
     </>
   );

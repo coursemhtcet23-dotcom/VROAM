@@ -33,13 +33,19 @@ import { colors, radius, spacing } from '../../theme';
  * no longer see shows its "not available" state. The same notifications also arrive as
  * Android push notifications (VROAM-16), which open the same screens.
  */
+const LIVE_INBOX = {
+  topics: { notifications: true },
+  keyOf: (notification: AppNotification) => notification.id,
+};
+
 export function NotificationsScreen({ navigation }: RootStackScreenProps<'Notifications'>) {
   const repository = useRidesRepository();
   const load = useCallback(
     (cursor: NotificationCursor | null) => repository.listNotifications(cursor),
     [repository],
   );
-  const { state, retry, loadMore, update } = usePagedList(load);
+  // New notifications appear at the top by themselves while the inbox is open (VROAM-25).
+  const { state, retry, loadMore, update } = usePagedList(load, LIVE_INBOX);
   const [actionError, setActionError] = useState<RideError | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
   const inFlight = useRef(false);

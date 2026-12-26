@@ -1,6 +1,5 @@
 import type { AuthState } from '../features/auth/AuthProvider';
 import type { OnboardingState } from '../features/onboarding/OnboardingProvider';
-import type { OnboardingStage } from '../features/onboarding/onboardingStage';
 
 /**
  * Which navigation area is mounted. Only a real Supabase session (`signedIn`) can reach
@@ -11,7 +10,7 @@ export type RootArea =
   | { kind: 'misconfigured' }
   | { kind: 'signedOut' }
   | { kind: 'accountError' }
-  | { kind: 'setup'; resumeAt: Exclude<OnboardingStage, 'complete'> }
+  | { kind: 'setup' }
   | { kind: 'main' };
 
 export function resolveRootArea(auth: AuthState, onboarding: OnboardingState): RootArea {
@@ -30,9 +29,7 @@ export function resolveRootArea(auth: AuthState, onboarding: OnboardingState): R
         case 'error':
           return { kind: 'accountError' };
         case 'ready':
-          return onboarding.stage === 'complete'
-            ? { kind: 'main' }
-            : { kind: 'setup', resumeAt: onboarding.stage };
+          return onboarding.stage === 'complete' ? { kind: 'main' } : { kind: 'setup' };
       }
   }
 }

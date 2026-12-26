@@ -40,8 +40,7 @@ Apply Liquibase changelogs `liquibase/changelog/002-auth-onboarding.sql` and `00
 2. Google returns to Supabase, which redirects to `vroam://auth/callback?code=…`. The app exchanges the code with `exchangeCodeForSession`. If the redirect arrives as a deep link, the `AuthCallback` route performs the same exchange, de-duplicated.
 3. The session is stored in the device keychain/keystore (`expo-secure-store`, chunked because sessions exceed SecureStore's ~2 KB guidance) and refreshed while the app is in the foreground.
 4. The app is signed in **only** when Supabase reports a session. It then loads the user's own profile:
-   - no profile → **Profile setup** (name prefilled from Google, email read-only from Google, optional phone, marked unverified)
-   - profile saved, onboarding unfinished → resume at **UPI setup** (optional, format-checked only)
+   - onboarding unfinished → **Profile setup** (name prefilled from Google, email read-only from Google, phone number and UPI ID required since VROAM-25, format-checked only and never shown as verified; anything already saved is filled in)
    - → **Communities** hand-off (Task 03) → **All done!**, which records completion → **Home**
 5. **Sign out** (Profile tab) clears the stored session after confirmation.
 

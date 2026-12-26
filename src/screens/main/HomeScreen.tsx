@@ -15,6 +15,7 @@ import {
   SkeletonArea,
 } from '../../components';
 import { useMyCommunities } from '../../features/communities/CommunitiesProvider';
+import { useLiveRefresh } from '../../features/live/LiveProvider';
 import { myCommunitySubtitle } from '../../features/communities/communityCopy';
 import { firstNameOf, greetingFor } from '../../features/onboarding/greeting';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
@@ -58,6 +59,9 @@ export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
       return loadUnread();
     }, [refresh, loadUnread]),
   );
+
+  // A new notification while Home is open (VROAM-25): refresh the bell without interrupting.
+  useLiveRefresh({ notifications: true }, () => void loadUnread());
 
   // A push arrived or was opened: refresh the bell without interrupting.
   useEffect(() => {

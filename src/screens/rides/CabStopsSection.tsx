@@ -3,11 +3,7 @@ import { useState } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText, Button, InfoPanel } from '../../components';
-import {
-  openCabAppWithStops,
-  type CabProvider,
-  type PinnedCabPlace,
-} from '../../features/cab/cabProvider';
+import { openCabApp, type CabProvider, type PinnedCabPlace } from '../../features/cab/cabProvider';
 import {
   cabStopRole,
   defaultCabStops,
@@ -25,8 +21,9 @@ export interface CabStopsSectionProps {
 }
 
 /**
- * "Open in Uber with stops" (decision log #27): one pickup, then stops in the creator's
- * order, the last being the final drop-off. The list starts in joining order and the creator
+ * "Open in Uber" (decision log #27, the only Uber button since VROAM-25): one pickup, then
+ * stops in the creator's order, the last being the final drop-off. With no stops in between,
+ * Uber gets just the pickup and drop-off. The list starts in joining order and the creator
  * moves or removes places; VROAM never suggests a route. Only places with an exact pin the
  * creator may share go into the link; the rest are listed to add by hand. The order lives in
  * this component only and starts again each time the sheet opens.
@@ -74,7 +71,7 @@ export function CabStopsSection({ locations, provider }: CabStopsSectionProps) {
   const open = async (from: PinnedCabPlace, to: PinnedCabPlace[]) => {
     setOpening(true);
     setOpenFailed(false);
-    const result = await openCabAppWithStops(provider, from, to);
+    const result = await openCabApp(provider, from, to);
     setOpening(false);
     if (result === 'unavailable') {
       setOpenFailed(true);
@@ -85,7 +82,7 @@ export function CabStopsSection({ locations, provider }: CabStopsSectionProps) {
   return (
     <View style={styles.section} testID="book-cab-stops">
       <AppText variant="section" accessibilityRole="header">
-        Open in {provider.name} with stops
+        Open in {provider.name}
       </AppText>
       <AppText variant="subtitle" color="secondary">
         The first place is the pickup and the last is the final drop-off. The list starts with the
@@ -151,13 +148,13 @@ export function CabStopsSection({ locations, provider }: CabStopsSectionProps) {
 
       <InfoPanel
         title={`Check every stop in ${provider.name}`}
-        message={`${provider.name} may limit the number of stops or charge for waiting at them. If ${provider.name} doesn’t show all the stops, use the one pickup and drop-off option below or add them in ${provider.name} by hand.`}
+        message={`${provider.name} may limit the number of stops or charge for waiting at them. If ${provider.name} doesn’t show all the stops, add them in ${provider.name} by hand using the copy buttons below.`}
         testID="book-cab-stops-check"
       />
 
       {tooFew ? (
         <AppText variant="caption" color="secondary" testID="book-cab-stops-too-few">
-          Keep at least two places to open {provider.name} with stops.
+          Keep at least two places to open {provider.name}.
         </AppText>
       ) : null}
       {tooMany ? (
@@ -168,7 +165,7 @@ export function CabStopsSection({ locations, provider }: CabStopsSectionProps) {
       ) : null}
 
       <Button
-        label={`Open in ${provider.name} with stops`}
+        label={`Open in ${provider.name}`}
         loading={opening}
         disabled={!pickup || tooFew || tooMany}
         onPress={() => {

@@ -32,6 +32,8 @@ import {
   useRiderLocations,
   type RiderLocationsState,
 } from '../../features/location/useRiderLocations';
+import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
+import { hasContactDetails } from '../../features/onboarding/onboardingStage';
 import { isFareEntered } from '../../features/rides/fares';
 import { formatDeparture } from '../../features/rides/departureTime';
 import { validateJoinPlaces, type JoinLabelErrors } from '../../features/rides/joinRequests';
@@ -96,6 +98,10 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
   const repository = useRidesRepository();
   const { rideId } = route.params;
   const { state, reload, refresh } = useRideAndRequest(rideId);
+  const { state: onboarding } = useOnboarding();
+  // Accounts set up before VROAM-25 may lack these; they're asked before requesting a seat.
+  const needsContact = onboarding.status === 'ready' && !hasContactDetails(onboarding.snapshot);
+  const askForContact = () => navigation.navigate('ContactDetails', { reason: 'request' });
   const [origin, setOrigin] = useState<string | null>(null);
   const [destination, setDestination] = useState<string | null>(null);
   const [pickupPoint, setPickupPoint] = useState<GeoPoint | null>(null);
@@ -147,6 +153,11 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
 
   const submit = async () => {
     if (!ride || inFlight.current) return;
+    if (needsContact) {
+      // The chosen places stay on this screen while the details are added.
+      askForContact();
+      return;
+    }
     const errors = validateJoinPlaces(pickup, dropOff, pickupPoint, dropOffPoint);
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0 || !pickupPoint || !dropOffPoint) return;
@@ -187,6 +198,10 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
       setDestination(null);
       setPickupPoint(null);
       setDropOffPoint(null);
+    }
+    if (result.error.kind === 'contactMissing') {
+      askForContact();
+      return;
     }
     if (result.error.kind === 'joinLabels') {
       setFieldErrors({ destination: result.error.message });
@@ -285,6 +300,13 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
           />
           {canRequest ? (
             <View style={styles.form}>
+              {needsContact ? (
+                <InfoPanel
+                  testID="request-contact-needed"
+                  title="Add your phone number and UPI ID"
+                  message="They’re required to request a seat. You’ll be asked for them when you tap “Request to join”; your chosen places stay here."
+                />
+              ) : null}
               <AppText variant="micro" color="secondary" testID="route-hint">
                 {`This ride goes from ${state.ride.data.origin} to ${state.ride.data.destination}. Choose your own pickup and drop-off on the map.`}
               </AppText>

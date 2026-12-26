@@ -1,5 +1,6 @@
-import type { PostgrestError, RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
+import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
 
+import { listenOnUserChannel, userChannelTopic } from '../live/userChannel';
 import { toRepositoryError } from '../onboarding/onboardingRepository';
 import {
   parseBlockedUser,
@@ -142,7 +143,7 @@ export interface ChatRepository {
 }
 
 /** The caller's own channel; the database only lets them receive on it (changeset 062). */
-export const rideChatTopic = (userId: string) => `ride-chat-user:${userId}`;
+export const rideChatTopic = userChannelTopic;
 
 export function createChatRepository(client: SupabaseClient): ChatRepository {
   return {
@@ -245,35 +246,15 @@ export function createChatRepository(client: SupabaseClient): ChatRepository {
     },
 
     subscribe(userId, onSignal, onConnection) {
-      let channel: RealtimeChannel | null = null;
-      let closed = false;
       onConnection('connecting');
-      // Private channels need the user's token on the socket before joining.
-      void client.realtime
-        .setAuth()
-        .then(() => {
-          if (closed) return;
-          channel = client
-            .channel(rideChatTopic(userId), { config: { private: true } })
-            .on('broadcast', { event: '*' }, (message: { event?: unknown; payload?: unknown }) => {
-              const signal = parseRideChatSignal(message.event, message.payload);
-              if (signal) onSignal(signal);
-            })
-            .subscribe((status) => {
-              if (closed) return;
-              onConnection(status === 'SUBSCRIBED' ? 'live' : 'down');
-            });
-        })
-        .catch(() => {
-          if (!closed) onConnection('down');
-        });
-      return {
-        close() {
-          closed = true;
-          if (channel) void client.removeChannel(channel);
-          channel = null;
+      // Shared with the live updates (VROAM-25): one channel per person.
+      return listenOnUserChannel(client, userId, {
+        onEvent(event, payload) {
+          const signal = parseRideChatSignal(event, payload);
+          if (signal) onSignal(signal);
         },
-      };
+        onConnection,
+      });
     },
   };
 }

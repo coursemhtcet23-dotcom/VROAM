@@ -63,9 +63,11 @@ describe('changelog 009 round trip', () => {
       [['allocate_ride_fare', 'preview_ride_fare', 'finalize_ride_fare', 'get_ride_fare', 'prevent_fare_snapshot_change']],
     );
     assert.equal(fns.rows.length, 0);
-    // Only the 009 triggers; changelog 011 adds fare_shares_payment_due, which stays applied.
+    // Only the 009 triggers; changelog 011 adds fare_shares_payment_due and changelog 023 the
+    // live-update signal triggers, which stay applied.
     const triggers = await db.query(
-      `SELECT tgname FROM pg_trigger WHERE tgname LIKE '%fare%' AND tgname <> 'fare_shares_payment_due'`,
+      `SELECT tgname FROM pg_trigger WHERE tgname LIKE '%fare%' AND tgname <> 'fare_shares_payment_due'
+         AND tgname NOT LIKE '%\\_live\\_signal'`,
     );
     assert.equal(triggers.rows.length, 0);
     assert.deepEqual(await privileges(), { fares: true, shares: true });

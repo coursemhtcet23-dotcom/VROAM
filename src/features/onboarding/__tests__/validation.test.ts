@@ -44,8 +44,9 @@ describe('normalizeIndianPhone', () => {
     expect(normalizeIndianPhone(input).ok).toBe(false);
   });
 
-  it('allows the optional phone to be empty', () => {
-    expect(normalizeIndianPhone('')).toEqual({ ok: true, value: null });
+  it('requires a phone number (VROAM-25)', () => {
+    expect(normalizeIndianPhone('')).toEqual({ ok: false, message: 'Enter your phone number.' });
+    expect(normalizeIndianPhone('  ')).toEqual({ ok: false, message: 'Enter your phone number.' });
   });
 
   it('formats a stored number for editing', () => {

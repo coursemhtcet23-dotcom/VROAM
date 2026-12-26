@@ -171,6 +171,25 @@ export function validateUpiIdDraft(input: UpiIdDraft): UpiIdDraftResult {
   return { ok: true, value: joined.value, draft, matched };
 }
 
+export type RequiredUpiIdResult =
+  | { ok: true; value: string; draft: UpiIdDraft; matched?: string }
+  | { ok: false; errors: UpiIdErrors; draft: UpiIdDraft; matched?: string };
+
+/** As validateUpiIdDraft, but an empty UPI ID is an error (required since VROAM-25). */
+export function validateRequiredUpiIdDraft(input: UpiIdDraft): RequiredUpiIdResult {
+  const result = validateUpiIdDraft(input);
+  if (!result.ok) return result;
+  if (result.value === null) {
+    return {
+      ok: false,
+      errors: { name: 'Enter your UPI ID.' },
+      draft: result.draft,
+      matched: result.matched,
+    };
+  }
+  return { ...result, value: result.value };
+}
+
 /**
  * Handles matching a search by handle, app or bank name, in list order (featured first).
  * A leading @ in the search is ignored.

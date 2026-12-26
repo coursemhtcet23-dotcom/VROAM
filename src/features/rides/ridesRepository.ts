@@ -1,7 +1,11 @@
-import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 import type { GeoPoint } from '../location/places';
-import { toRepositoryError } from '../onboarding/onboardingRepository';
+import {
+  contactDetailsRefusal,
+  toRepositoryError,
+  type DatabaseError,
+} from '../onboarding/onboardingRepository';
 import { toDepartureIso } from './departureTime';
 import type { RideDraft, RideType, SplitMethod } from './rideDraft';
 import {
@@ -177,6 +181,7 @@ export type RideErrorKind =
   | 'offline'
   | 'sessionExpired'
   | 'profileMissing'
+  | 'contactMissing'
   | 'forbidden'
   | 'unknown';
 
@@ -241,6 +246,8 @@ const messages: Record<RideErrorKind, string> = {
   offline: 'You seem to be offline. Check your connection and try again.',
   sessionExpired: 'Your session has expired. Please sign in again.',
   profileMissing: 'Finish setting up your profile before posting a ride.',
+  contactMissing:
+    'Add your phone number and UPI ID first. They’re required to post a ride or request a seat.',
   forbidden: 'You don’t have permission to do that.',
   unknown: 'Something went wrong. Please try again.',
 };
@@ -296,7 +303,11 @@ const rideCodes: Record<string, RideErrorKind> = {
 };
 
 /** Exported for tests. */
-export function toRideError(error: Pick<PostgrestError, 'code' | 'message'>): RideError {
+export function toRideError(error: DatabaseError): RideError {
+  // VROAM-25: P0002 with hint VRK01 (older apps read it as "finish setting up your profile").
+  if (contactDetailsRefusal(error) === 'contactMissing') {
+    return { kind: 'contactMissing', message: messages.contactMissing };
+  }
   const rideKind = rideCodes[error.code];
   if (rideKind) return { kind: rideKind, message: messages[rideKind] };
   const general = toRepositoryError(error).kind;
@@ -310,7 +321,7 @@ export function toRideError(error: Pick<PostgrestError, 'code' | 'message'>): Ri
   return { kind, message: messages[kind] };
 }
 
-const fail = <T>(error: Pick<PostgrestError, 'code' | 'message'>): RideResult<T> => ({
+const fail = <T>(error: DatabaseError): RideResult<T> => ({
   ok: false,
   error: toRideError(error),
 });

@@ -59,6 +59,19 @@ describe('toRideError', () => {
   ])('maps %s to %s', (code, kind) => {
     expect(toRideError({ code, message: '' }).kind).toBe(kind);
   });
+
+  it('asks for the phone number and UPI ID when the database says they are missing (VROAM-25)', () => {
+    const error = toRideError({
+      code: 'P0002',
+      message: 'Add your phone number and UPI ID first',
+      hint: 'VRK01',
+    });
+    expect(error).toEqual({
+      kind: 'contactMissing',
+      message:
+        'Add your phone number and UPI ID first. They’re required to post a ride or request a seat.',
+    });
+  });
 });
 
 describe('createRidesRepository', () => {
