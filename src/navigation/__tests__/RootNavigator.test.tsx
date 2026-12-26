@@ -2470,6 +2470,32 @@ describe('RootNavigator', () => {
           expect(rides.reportPayment).not.toHaveBeenCalled();
         });
 
+        it('lists every UPI app the phone reports, with its own name and in the same style (VROAM-25)', async () => {
+          // As the phone lists them: sorted by name, Google Pay among apps that also handle UPI.
+          const installed = [
+            { packageName: 'in.amazon.mShop.android.shopping', label: 'Amazon Pay' },
+            GPAY,
+            { packageName: 'com.phonepe.app', label: 'PhonePe' },
+            { packageName: 'com.whatsapp', label: 'WhatsApp' },
+          ];
+          apps().mockReturnValue(installed);
+          const user = await openPayShare(riderFake());
+          await user.press(copyOpen());
+          expect(await screen.findByText('Open which UPI app?')).toBeOnTheScreen();
+          const sheet = within(screen.getByTestId('manual-upi-apps'));
+          const buttons = installed.map((app) => sheet.getByRole('button', { name: app.label }));
+          expect(buttons).toHaveLength(4);
+          // Same order as the phone gave, none highlighted or pre-chosen.
+          const labels = sheet
+            .getAllByRole('button')
+            .map((b) => b.props.accessibilityLabel as string | undefined)
+            .filter((label) => installed.some((app) => app.label === label));
+          expect(labels).toEqual(installed.map((app) => app.label));
+          expect(openHome()).not.toHaveBeenCalled();
+          await user.press(sheet.getByRole('button', { name: 'WhatsApp' }));
+          expect(openHome()).toHaveBeenCalledWith('com.whatsapp');
+        });
+
         it('opens nothing when the rider closes the app list', async () => {
           apps().mockReturnValue([BHIM, GPAY]);
           const user = await openPayShare(riderFake());

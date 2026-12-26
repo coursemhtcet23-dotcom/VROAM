@@ -2,12 +2,24 @@
   <!--
     Lets VROAM see which installed apps handle UPI payment links (Android 11 package
     visibility), so the rider can choose one to open. Nothing else is queried, and the
-    list never leaves the phone.
+    list never leaves the phone. No QUERY_ALL_PACKAGES.
+
+    Android shows an app only if one of its link filters matches a query below. A query
+    with the scheme alone doesn't match a filter that also requires a host, so apps that
+    register only for upi://pay (Google Pay among them) stayed hidden (VROAM-25). The
+    second query covers them; Google Pay is also declared by name in case its filter
+    changes. Declaring it only makes it visible: the list still shows every UPI app the
+    same way, sorted by name.
   -->
   <queries>
     <intent>
       <action android:name="android.intent.action.VIEW" />
       <data android:scheme="upi" />
     </intent>
+    <intent>
+      <action android:name="android.intent.action.VIEW" />
+      <data android:scheme="upi" android:host="pay" />
+    </intent>
+    <package android:name="com.google.android.apps.nbu.paisa.user" />
   </queries>
 </manifest>
