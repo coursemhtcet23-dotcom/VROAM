@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { useLiveRefresh } from '../live/LiveProvider';
 import { normalizedSearch, type RideFilters } from './rideFilters';
 import type { FeedCursor, FeedRide, RideError } from './ridesRepository';
 import { useRidesRepository } from './RidesProvider';
@@ -37,6 +38,9 @@ const firstPage = (rides: FeedRide[], nextCursor: FeedCursor | null): Ready => (
  * One community's ride feed for the given filters: first page on mount and whenever the
  * filters change, pull-to-refresh that keeps the current rides if it fails (offline), and
  * keyset "load more". Responses for an older community/filter combination are ignored.
+ * While the list is open it also reloads by itself when one of its rides changes (VROAM-25):
+ * the first page is replaced, rides already loaded further down stay where they are, and a
+ * failed live reload changes nothing.
  */
 export function useCommunityRideFeed(communityId: string, filters: RideFilters) {
   const repository = useRidesRepository();
@@ -58,12 +62,27 @@ export function useCommunityRideFeed(communityId: string, filters: RideFilters) 
   }, []);
 
   const fetchFirst = useCallback(
-    async (mode: 'replace' | 'refresh') => {
+    async (mode: 'replace' | 'refresh' | 'live') => {
       const current = ++generation.current;
       const result = await repository.listCommunityRides(communityId, filters, null);
       if (current !== generation.current) return;
       setStored((prev) => {
+        const shown = prev?.key === key && prev.state.status === 'ready' ? prev.state : null;
+        if (
+          result.ok &&
+          mode === 'live' &&
+          shown &&
+          shown.rides.length > result.data.rides.length
+        ) {
+          // Keep the rides loaded below the first page so the list doesn't jump.
+          const fresh = new Set(result.data.rides.map((ride) => ride.id));
+          const below = shown.rides
+            .slice(result.data.rides.length)
+            .filter((ride) => !fresh.has(ride.id));
+          return { key, state: { ...shown, rides: [...result.data.rides, ...below] } };
+        }
         if (result.ok) return { key, state: firstPage(result.data.rides, result.data.nextCursor) };
+        if (mode === 'live') return prev;
         if (mode === 'refresh' && prev?.key === key && prev.state.status === 'ready') {
           // Offline/failed refresh: keep showing the last rides and say they may be stale.
           return {
@@ -122,6 +141,17 @@ export function useCommunityRideFeed(communityId: string, filters: RideFilters) 
       };
     });
   }, [state, key, repository, communityId, filters, patchReady]);
+
+  const stateRef = useRef(state);
+  useEffect(() => {
+    stateRef.current = state;
+  });
+  useLiveRefresh({ communityId }, () => {
+    const shown = stateRef.current;
+    // A refresh or "load more" in progress already brings the latest rides.
+    if (shown.status !== 'ready' || shown.refreshing || shown.loadingMore) return;
+    void fetchFirst('live');
+  });
 
   return { state, retry, refresh, loadMore };
 }

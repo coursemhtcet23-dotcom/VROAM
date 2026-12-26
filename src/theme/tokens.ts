@@ -123,6 +123,14 @@ export type TypographyVariant = keyof typeof typography;
 /** Figma uses flat surfaces; elevation is only used for overlays such as sheets. */
 export const elevation = {
   none: {},
+  /** In-app banner over the screen (VROAM-25). */
+  banner: {
+    shadowColor: '#161429',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.14,
+    shadowRadius: 12,
+    elevation: 8,
+  },
   sheet: {
     shadowColor: '#161429',
     shadowOffset: { width: 0, height: -4 },

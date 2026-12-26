@@ -119,6 +119,7 @@ const CLIENT_FUNCTIONS = [
   'respond_to_join_request',
   'save_my_setup_details',
   'send_ride_message',
+  'set_live_viewing',
   'set_my_phone',
   'set_my_push_enabled',
   'set_my_upi_id',

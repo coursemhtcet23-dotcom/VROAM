@@ -18,6 +18,8 @@ import { createChatRepository } from './features/chat/chatRepository';
 import { ChatRepositoryProvider } from './features/chat/ChatProvider';
 import { createCommunitiesRepository } from './features/communities/communitiesRepository';
 import { CommunitiesRepositoryProvider } from './features/communities/CommunitiesProvider';
+import { createLiveRepository } from './features/live/liveRepository';
+import { LiveProvider } from './features/live/LiveProvider';
 import { createOnboardingRepository } from './features/onboarding/onboardingRepository';
 import { OnboardingProvider } from './features/onboarding/OnboardingProvider';
 import { createLocationRepository } from './features/location/locationRepository';
@@ -45,7 +47,7 @@ const navigationTheme: Theme = {
   },
 };
 
-/** Connects onboarding, community, ride, admin, push, location and chat data to the current Supabase user. */
+/** Connects onboarding, community, ride, admin, push, location, chat and live-update data to the current Supabase user. */
 function SessionScopedData({ children }: { children: ReactNode }) {
   const { state } = useAuth();
   const userId = state.status === 'signedIn' ? state.session.user.id : null;
@@ -62,6 +64,7 @@ function SessionScopedData({ children }: { children: ReactNode }) {
       push: createPushRepository(client),
       location: createLocationRepository(client),
       chat: createChatRepository(client),
+      live: createLiveRepository(client),
     };
   }, [signedIn]);
 
@@ -79,7 +82,12 @@ function SessionScopedData({ children }: { children: ReactNode }) {
             >
               <LocationRepositoryProvider repository={repositories?.location ?? null}>
                 <ChatRepositoryProvider repository={repositories?.chat ?? null}>
-                  {children}
+                  <LiveProvider
+                    repository={repositories?.live ?? null}
+                    userId={repositories ? userId : null}
+                  >
+                    {children}
+                  </LiveProvider>
                 </ChatRepositoryProvider>
               </LocationRepositoryProvider>
             </PushProvider>

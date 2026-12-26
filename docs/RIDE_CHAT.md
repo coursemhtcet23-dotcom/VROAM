@@ -153,6 +153,13 @@ signals are tiny, so normal use stays well inside the Supabase free plan's Realt
 ever hits a connection limit, the chat still works by pulling when the screen opens or is
 refreshed; only instant updates pause.
 
+Since VROAM-25 the same channel also carries the app's live updates (ride, community list and
+notification signals, ids only), and it is open whenever the app is in the foreground rather
+than only while a chat screen is open. The app keeps one channel for both. See
+[NOTIFICATIONS.md](NOTIFICATIONS.md#live-updates-while-the-app-is-open-vroam-25) for the
+signals and the free-plan estimate. A new message also shows an in-app banner without its
+text when that chat isn't open and isn't muted.
+
 ## Error codes
 
 App messages are in `src/features/chat/chatRepository.ts`.

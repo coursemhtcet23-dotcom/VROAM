@@ -17,9 +17,11 @@ import {
   StatusPill,
   type StatusTone,
 } from '../../components';
+import { useLiveRefresh } from '../../features/live/LiveProvider';
 import type { RiderLocation } from '../../features/location/locationRepository';
 import { useRiderLocations } from '../../features/location/useRiderLocations';
 import type { JoinRequestStatus, RideRequest } from '../../features/rides/joinRequests';
+import { isPassingFailure } from '../../features/rides/liveReload';
 import { isBeforeStart } from '../../features/rides/rideLifecycle';
 import type { RideDetail, RideError, RideResult } from '../../features/rides/ridesRepository';
 import { rideReference, routeLine, seatsLine } from '../../features/rides/rideSummary';
@@ -70,21 +72,35 @@ export function RideRequestsScreen({ navigation, route }: RootStackScreenProps<'
   const generation = useRef(0);
   const inFlight = useRef(false);
 
-  const load = useCallback(async () => {
-    const current = ++generation.current;
-    const [ride, requests] = await Promise.all([
-      repository.getRide(rideId),
-      repository.listRideRequests(rideId),
-    ]);
-    if (current !== generation.current) return;
-    setState({ status: 'ready', ride, requests });
-  }, [repository, rideId]);
+  const load = useCallback(
+    async (live = false) => {
+      const current = ++generation.current;
+      const [ride, requests] = await Promise.all([
+        repository.getRide(rideId),
+        repository.listRideRequests(rideId),
+      ]);
+      if (current !== generation.current) return;
+      const failed = isPassingFailure(ride) || isPassingFailure(requests);
+      setState((previous) =>
+        live && failed && previous.status === 'ready'
+          ? previous
+          : { status: 'ready', ride, requests },
+      );
+    },
+    [repository, rideId],
+  );
 
   useFocusEffect(
     useCallback(() => {
       void load();
     }, [load]),
   );
+
+  // New requests and withdrawals appear by themselves (VROAM-25). A decision in progress
+  // reloads when it finishes, so a signal during it is left to that reload.
+  useLiveRefresh({ rideId }, () => {
+    if (!inFlight.current) void load(true);
+  });
 
   const reload = () => {
     setState({ status: 'loading' });

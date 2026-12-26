@@ -72,6 +72,13 @@ import {
   type OnboardingState,
 } from '../../features/onboarding/OnboardingProvider';
 import { PushContextProvider, type PushContextValue } from '../../features/push/PushProvider';
+import {
+  LIVE_RELOAD_DELAY_MS,
+  LiveContextProvider,
+  type LiveContextValue,
+  type LiveEvent,
+} from '../../features/live/LiveProvider';
+import { CHAT_BANNER_DELAY_MS } from '../../features/live/LiveBannerHost';
 import { linkingConfig } from '../linkingConfig';
 import { RootNavigator } from '../RootNavigator';
 import { SKELETON_DELAY_MS } from '../../components';
@@ -123,6 +130,7 @@ const renderWith = async (
   push?: PushContextValue,
   location: LocationRepository | null = null,
   chat: ChatRepository | null = null,
+  live?: LiveContextValue,
 ) => {
   const authValue: AuthContextValue = {
     state: auth,
@@ -166,7 +174,7 @@ const renderWith = async (
       </OnboardingContextProvider>
     </AuthContextProvider>
   );
-  await render(tree);
+  await render(live ? <LiveContextProvider value={live}>{tree}</LiveContextProvider> : tree);
   return { authValue, onboardingValue, communities, rides, admin };
 };
 
@@ -4954,5 +4962,181 @@ describe('ride chat button (VROAM-21)', () => {
     expect(await screen.findByTestId('ride-detail-summary')).toBeOnTheScreen();
     expect(chat.getSummary).not.toHaveBeenCalled();
     expect(screen.queryByTestId('ride-chat-link')).not.toBeOnTheScreen();
+  });
+});
+
+describe('live updates while the app is open (VROAM-25)', () => {
+  /** A live connection the test drives: it delivers the events it is given. */
+  const fakeLive = () => {
+    const listeners = new Set<(event: LiveEvent) => void>();
+    const value: LiveContextValue = {
+      connection: 'live',
+      addListener: (listener) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+      startViewing: jest.fn(() => jest.fn()),
+    };
+    const emit = async (event: LiveEvent) => {
+      await act(async () => {
+        for (const listener of [...listeners]) listener(event);
+      });
+    };
+    return { value, emit };
+  };
+  const memberships = fakeCommunitiesRepository({
+    listMyCommunities: jest.fn().mockResolvedValue({
+      ok: true,
+      data: [community({ id: 'a', name: 'Western Line', membershipStatus: 'active' })],
+    }),
+  });
+  const page = (rides: FeedRide[]) => ({ ok: true as const, data: { rides, nextCursor: null } });
+  /** Waits past the grouping delay so a live reload runs. */
+  const settle = () =>
+    act(() => new Promise<void>((done) => setTimeout(done, LIVE_RELOAD_DELAY_MS + 50)));
+  const renderLive = (
+    rides: jest.Mocked<RidesRepository>,
+    live: LiveContextValue,
+    chat: ChatRepository | null = null,
+  ) =>
+    renderWith(
+      { status: 'signedIn', session },
+      ready(completedProfile),
+      {},
+      memberships,
+      rides,
+      undefined,
+      undefined,
+      fakeLocationRepository(),
+      chat,
+      live,
+    );
+
+  it('shows a banner for a new notification and opens its screen when tapped', async () => {
+    const user = userEvent.setup();
+    const live = fakeLive();
+    const rides = fakeRidesRepository({
+      listNotifications: jest
+        .fn()
+        .mockResolvedValue({ ok: true, data: { items: [appNotification()], nextCursor: null } }),
+    });
+    await renderLive(rides, live.value);
+    await screen.findByTestId('home-screen');
+
+    await live.emit({ kind: 'notification', id: 'notification-1' });
+    expect(await screen.findByTestId('live-banner')).toBeOnTheScreen();
+    expect(screen.getByLabelText(/^Amount due\. You owe Dhruv Shah ₹268\.05/)).toBeOnTheScreen();
+
+    // The same notification again (for example from the push too) shows nothing new.
+    await live.emit({ kind: 'notification', id: 'notification-1' });
+    expect(rides.listNotifications).toHaveBeenCalledTimes(1);
+
+    await user.press(screen.getByTestId('live-banner-open'));
+    expect(rides.markNotificationRead).toHaveBeenCalledWith('notification-1');
+    expect(await screen.findByTestId('ride-payment-screen')).toBeOnTheScreen();
+    expect(screen.queryByTestId('live-banner')).toBeNull();
+  });
+
+  it('shows no banner for a notification already read, missing or about the ride on screen', async () => {
+    const user = userEvent.setup();
+    const live = fakeLive();
+    const rides = fakeRidesRepository({
+      listCommunityRides: jest.fn().mockResolvedValue(page([feedRide()])),
+      getRide: jest.fn().mockResolvedValue({ ok: true, data: rideDetail() }),
+      listNotifications: jest.fn().mockResolvedValue({
+        ok: true,
+        data: {
+          items: [
+            appNotification({ id: 'read-1', readAt: new Date('2026-12-22T10:00:00Z') }),
+            appNotification({ id: 'here-1', rideId: rideDetail().id }),
+          ],
+          nextCursor: null,
+        },
+      }),
+    });
+    await renderLive(rides, live.value);
+    await live.emit({ kind: 'notification', id: 'read-1' });
+    await live.emit({ kind: 'notification', id: 'not-mine' });
+    expect(screen.queryByTestId('live-banner')).toBeNull();
+
+    await user.press(await screen.findByRole('button', { name: /^Western Line/ }));
+    await user.press(await screen.findByText('Dhruv Shah'));
+    expect(await screen.findByTestId('ride-detail-screen')).toBeOnTheScreen();
+    await live.emit({ kind: 'notification', id: 'here-1' });
+    expect(screen.queryByTestId('live-banner')).toBeNull();
+  });
+
+  it('reloads the open ride by itself, keeps it on screen when the reload fails and sends a heartbeat', async () => {
+    const user = userEvent.setup();
+    const live = fakeLive();
+    const detail = rideDetail();
+    const rides = fakeRidesRepository({
+      listCommunityRides: jest.fn().mockResolvedValue(page([feedRide()])),
+      getRide: jest.fn().mockResolvedValue({ ok: true, data: detail }),
+    });
+    await renderLive(rides, live.value);
+    await user.press(await screen.findByRole('button', { name: /^Western Line/ }));
+    expect(live.value.startViewing).toHaveBeenCalledWith('feed', 'a');
+    await user.press(await screen.findByText('Dhruv Shah'));
+    expect(await screen.findByText('1 of 4 filled · 3 left')).toBeOnTheScreen();
+    expect(live.value.startViewing).toHaveBeenCalledWith('ride', detail.id);
+    const loads = rides.getRide.mock.calls.length;
+
+    rides.getRide.mockResolvedValue({ ok: true, data: { ...detail, filledSeats: 3 } });
+    await live.emit({ kind: 'ride', rideId: detail.id });
+    await live.emit({ kind: 'ride', rideId: detail.id });
+    await settle();
+    expect(rides.getRide.mock.calls.length).toBe(loads + 1);
+    expect(await screen.findByText('3 of 4 filled · 1 left')).toBeOnTheScreen();
+
+    rides.getRide.mockResolvedValue({
+      ok: false,
+      error: { kind: 'offline', message: 'You seem to be offline.' },
+    });
+    await live.emit({ kind: 'resume' });
+    await settle();
+    expect(screen.getByText('3 of 4 filled · 1 left')).toBeOnTheScreen();
+    expect(screen.queryByText(/offline/)).toBeNull();
+
+    // Another ride's signal changes nothing here.
+    const calls = rides.getRide.mock.calls.length;
+    await live.emit({ kind: 'ride', rideId: 'another-ride' });
+    await settle();
+    expect(rides.getRide.mock.calls.length).toBe(calls);
+  });
+
+  it('shows a chat banner without the message text, and none for a muted chat or the open chat', async () => {
+    const live = fakeLive();
+    const detail = rideDetail();
+    const chat = fakeChatRepository({
+      getSummary: jest
+        .fn()
+        .mockResolvedValue({ ok: true, data: openSummary({ unreadCount: 2, lastSeq: 7 }) }),
+    });
+    const rides = fakeRidesRepository({
+      getRide: jest.fn().mockResolvedValue({ ok: true, data: detail }),
+    });
+    await renderLive(rides, live.value, chat);
+    await screen.findByTestId('home-screen');
+
+    await live.emit({ kind: 'chat', rideId: detail.id, seq: 7 });
+    await live.emit({ kind: 'chat', rideId: detail.id, seq: 7 });
+    await act(() => new Promise<void>((done) => setTimeout(done, CHAT_BANNER_DELAY_MS + 50)));
+    expect(await screen.findByTestId('live-banner')).toBeOnTheScreen();
+    expect(screen.getByText('New message in your ride chat')).toBeOnTheScreen();
+    expect(screen.getByText(`Your ride to ${detail.destination}`)).toBeOnTheScreen();
+    expect(chat.listMessages).not.toHaveBeenCalled();
+    expect(chat.getSummary).toHaveBeenCalledTimes(1);
+
+    await userEvent.setup().press(screen.getByTestId('live-banner-dismiss'));
+    jest.mocked(chat.getSummary).mockResolvedValue({
+      ok: true,
+      data: openSummary({ unreadCount: 3, lastSeq: 8, muted: true }),
+    });
+    await live.emit({ kind: 'chat', rideId: detail.id, seq: 8 });
+    await act(() => new Promise<void>((done) => setTimeout(done, CHAT_BANNER_DELAY_MS + 50)));
+    expect(screen.queryByTestId('live-banner')).toBeNull();
   });
 });

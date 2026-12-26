@@ -193,7 +193,8 @@ describe('changelog 010 round trip', () => {
       await db.query(
         `SELECT to_regclass('public.payment_events') IS NOT NULL AS events,
                 has_table_privilege('authenticated', 'public.payments', 'SELECT') AS can_read_payments,
-                (SELECT count(*)::int FROM pg_trigger WHERE tgrelid = 'public.payments'::regclass AND NOT tgisinternal) AS triggers,
+                (SELECT count(*)::int FROM pg_trigger WHERE tgrelid = 'public.payments'::regclass AND NOT tgisinternal
+                   AND tgname <> 'payments_live_signal') AS triggers,
                 (SELECT count(*)::int FROM pg_proc WHERE proname = ANY($1)) AS functions`,
         [SETTLEMENT_FUNCTIONS.map(([name]) => name).concat(['report_payment', 'payer_share', 'receiver_payment'])],
       )

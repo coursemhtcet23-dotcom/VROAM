@@ -34,7 +34,7 @@ const session = { user: { id: 'user-a' } } as unknown as Session;
 
 type Captured = {
   tap?: (data: unknown) => void;
-  received?: () => void;
+  received?: (data: unknown) => void;
   tokenChange?: (deviceToken: string) => void;
   beforeSignOut?: BeforeSignOutTask;
 };
@@ -333,7 +333,7 @@ describe('PushProvider', () => {
     const captured = setUpDevice();
     await renderPush(captured, fakeRepository());
     await screen.findByText('true');
-    await act(async () => captured.received?.());
+    await act(async () => captured.received?.({}));
     expect(screen.getByTestId('inbox')).toHaveTextContent('1');
   });
 });

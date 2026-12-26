@@ -1,6 +1,7 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import { useAuth } from '../features/auth/AuthProvider';
+import { LiveBannerHost } from '../features/live/LiveBannerHost';
 import { useOnboarding } from '../features/onboarding/OnboardingProvider';
 import { AdminCommunitiesScreen } from '../screens/admin/AdminCommunitiesScreen';
 import { AdminCommunityFormScreen } from '../screens/admin/AdminCommunityFormScreen';
@@ -93,63 +94,67 @@ export function RootNavigator() {
   const area = resolveRootArea(authState, onboardingState);
 
   return (
-    <Root.Navigator screenOptions={screenOptions}>
-      {area.kind === 'loading' ? (
-        <Root.Screen name="Loading" component={BrandSplashScreen} />
-      ) : area.kind === 'misconfigured' ? (
-        <Root.Screen name="ConfigError" component={ConfigErrorScreen} />
-      ) : area.kind === 'signedOut' ? (
-        <Root.Group>
-          <Root.Screen name="Onboarding" component={OnboardingNavigator} />
-          <Root.Screen name="AuthCallback" component={AuthCallbackScreen} />
-        </Root.Group>
-      ) : area.kind === 'accountError' ? (
-        <Root.Screen name="AccountError" component={AccountErrorScreen} />
-      ) : area.kind === 'setup' ? (
-        <Root.Screen name="Setup" component={SetupNavigator} />
-      ) : (
-        <Root.Group>
-          <Root.Screen name="Main" component={MainTabs} />
-          <Root.Screen name="Communities" component={MyCommunitiesScreen} />
-          <Root.Screen name="CreateRide" component={CreateRideNavigator} />
-          <Root.Screen name="RidePosted" component={RidePostedScreen} />
-          <Root.Screen name="CommunityRides" component={CommunityRidesScreen} />
-          <Root.Screen name="RideDetail" component={RideDetailScreen} />
-          <Root.Screen name="JoinRequest" component={JoinRequestScreen} />
-          <Root.Screen name="WithdrawRequest" component={WithdrawRequestScreen} />
-          <Root.Screen name="RideRequests" component={RideRequestsScreen} />
-          <Root.Screen name="RideLobby" component={RideLobbyScreen} />
-          <Root.Screen name="RideChat" component={RideChatScreen} />
-          <Root.Screen name="StartRide" component={StartRideScreen} />
-          <Root.Screen name="EnterFare" component={EnterFareScreen} />
-          <Root.Screen name="FareSplit" component={FareSplitScreen} />
-          <Root.Screen name="RidePayment" component={RidePaymentScreen} />
-          <Root.Screen name="PayShare" component={PayShareScreen} />
-          <Root.Screen name="Settlement" component={SettlementScreen} />
-          <Root.Screen name="PaymentQr" component={PaymentQrScreen} />
-          <Root.Screen name="PaymentReview" component={PaymentReviewScreen} />
-          <Root.Screen name="LeaveRide" component={LeaveRideScreen} />
-          <Root.Screen name="RemoveRider" component={RemoveRiderScreen} />
-          <Root.Screen name="CancelRide" component={CancelRideScreen} />
-          <Root.Screen name="Notifications" component={NotificationsScreen} />
-          <Root.Screen name="PaymentHistory" component={PaymentHistoryScreen} />
-          <Root.Screen name="UpiId" component={UpiIdScreen} />
-          <Root.Screen name="PhoneNumber" component={PhoneNumberScreen} />
-          <Root.Screen name="ContactDetails" component={ContactDetailsScreen} />
-          <Root.Screen name="PushNotifications" component={PushNotificationsScreen} />
-          <Root.Screen name="Admin" component={AdminHomeScreen} />
-          <Root.Screen name="AdminMembershipRequests" component={MembershipRequestsScreen} />
-          <Root.Screen name="AdminReports" component={ReportsScreen} />
-          <Root.Screen name="AdminReportChat" component={ReportChatScreen} />
-          <Root.Screen name="AdminCommunities" component={AdminCommunitiesScreen} />
-          <Root.Screen name="AdminCommunityForm" component={AdminCommunityFormScreen} />
-          <Root.Screen name="AdminUsers" component={AdminUsersScreen} />
-          <Root.Screen name="AdminAuditLog" component={AuditLogScreen} />
-          <Root.Screen name="DeleteAccount" component={DeleteAccountScreen} />
-          <Root.Screen name="LocationPicker" component={LocationPickerScreen} />
-          <Root.Screen name="ComingSoon" component={ComingSoonScreen} />
-        </Root.Group>
-      )}
-    </Root.Navigator>
+    <>
+      <Root.Navigator screenOptions={screenOptions}>
+        {area.kind === 'loading' ? (
+          <Root.Screen name="Loading" component={BrandSplashScreen} />
+        ) : area.kind === 'misconfigured' ? (
+          <Root.Screen name="ConfigError" component={ConfigErrorScreen} />
+        ) : area.kind === 'signedOut' ? (
+          <Root.Group>
+            <Root.Screen name="Onboarding" component={OnboardingNavigator} />
+            <Root.Screen name="AuthCallback" component={AuthCallbackScreen} />
+          </Root.Group>
+        ) : area.kind === 'accountError' ? (
+          <Root.Screen name="AccountError" component={AccountErrorScreen} />
+        ) : area.kind === 'setup' ? (
+          <Root.Screen name="Setup" component={SetupNavigator} />
+        ) : (
+          <Root.Group>
+            <Root.Screen name="Main" component={MainTabs} />
+            <Root.Screen name="Communities" component={MyCommunitiesScreen} />
+            <Root.Screen name="CreateRide" component={CreateRideNavigator} />
+            <Root.Screen name="RidePosted" component={RidePostedScreen} />
+            <Root.Screen name="CommunityRides" component={CommunityRidesScreen} />
+            <Root.Screen name="RideDetail" component={RideDetailScreen} />
+            <Root.Screen name="JoinRequest" component={JoinRequestScreen} />
+            <Root.Screen name="WithdrawRequest" component={WithdrawRequestScreen} />
+            <Root.Screen name="RideRequests" component={RideRequestsScreen} />
+            <Root.Screen name="RideLobby" component={RideLobbyScreen} />
+            <Root.Screen name="RideChat" component={RideChatScreen} />
+            <Root.Screen name="StartRide" component={StartRideScreen} />
+            <Root.Screen name="EnterFare" component={EnterFareScreen} />
+            <Root.Screen name="FareSplit" component={FareSplitScreen} />
+            <Root.Screen name="RidePayment" component={RidePaymentScreen} />
+            <Root.Screen name="PayShare" component={PayShareScreen} />
+            <Root.Screen name="Settlement" component={SettlementScreen} />
+            <Root.Screen name="PaymentQr" component={PaymentQrScreen} />
+            <Root.Screen name="PaymentReview" component={PaymentReviewScreen} />
+            <Root.Screen name="LeaveRide" component={LeaveRideScreen} />
+            <Root.Screen name="RemoveRider" component={RemoveRiderScreen} />
+            <Root.Screen name="CancelRide" component={CancelRideScreen} />
+            <Root.Screen name="Notifications" component={NotificationsScreen} />
+            <Root.Screen name="PaymentHistory" component={PaymentHistoryScreen} />
+            <Root.Screen name="UpiId" component={UpiIdScreen} />
+            <Root.Screen name="PhoneNumber" component={PhoneNumberScreen} />
+            <Root.Screen name="ContactDetails" component={ContactDetailsScreen} />
+            <Root.Screen name="PushNotifications" component={PushNotificationsScreen} />
+            <Root.Screen name="Admin" component={AdminHomeScreen} />
+            <Root.Screen name="AdminMembershipRequests" component={MembershipRequestsScreen} />
+            <Root.Screen name="AdminReports" component={ReportsScreen} />
+            <Root.Screen name="AdminReportChat" component={ReportChatScreen} />
+            <Root.Screen name="AdminCommunities" component={AdminCommunitiesScreen} />
+            <Root.Screen name="AdminCommunityForm" component={AdminCommunityFormScreen} />
+            <Root.Screen name="AdminUsers" component={AdminUsersScreen} />
+            <Root.Screen name="AdminAuditLog" component={AuditLogScreen} />
+            <Root.Screen name="DeleteAccount" component={DeleteAccountScreen} />
+            <Root.Screen name="LocationPicker" component={LocationPickerScreen} />
+            <Root.Screen name="ComingSoon" component={ComingSoonScreen} />
+          </Root.Group>
+        )}
+      </Root.Navigator>
+      {/* New notifications and chat messages while the app is open (VROAM-25). */}
+      {area.kind === 'main' ? <LiveBannerHost /> : null}
+    </>
   );
 }

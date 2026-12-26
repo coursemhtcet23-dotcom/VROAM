@@ -12,6 +12,7 @@ export { Divider } from './Divider';
 export { ListRow, type IconName } from './ListRow';
 export { MemberRow } from './MemberRow';
 export { InfoPanel } from './InfoPanel';
+export { LiveBanner } from './LiveBanner';
 export { LoadingState } from './LoadingState';
 export { PickerField } from './PickerField';
 export { RequestCard } from './RequestCard';

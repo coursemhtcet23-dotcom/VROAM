@@ -145,9 +145,17 @@ export function helpers(db) {
     scalar(userId, 'SELECT public.report_ride_chat($1, $2, $3, $4, $5)', [ride, message, person, reason, details]);
 
   const lastSignalId = async () => Number((await owner('SELECT COALESCE(max(id), 0) AS id FROM realtime.messages'))[0].id);
-  /** Signals sent after `since`, as "event:userId" strings, plus the raw rows. */
+  /**
+   * Chat signals sent after `since`, as "event:userId" strings, plus the raw rows. The ride,
+   * feed and notification signals on the same channel (VROAM-25) are checked in
+   * liveUpdates.dbtest.mjs.
+   */
   const signalsSince = async (since) => {
-    const rows = await owner('SELECT topic, event, payload, private FROM realtime.messages WHERE id > $1 ORDER BY id', [since]);
+    const rows = await owner(
+      `SELECT topic, event, payload, private FROM realtime.messages
+       WHERE id > $1 AND event IN ('message', 'access', 'closed', 'refresh') ORDER BY id`,
+      [since],
+    );
     return { rows, list: rows.map((r) => `${r.event}:${r.topic.replace('ride-chat-user:', '')}`) };
   };
 
