@@ -28,6 +28,8 @@ import { PaymentHistoryScreen } from '../screens/rides/PaymentHistoryScreen';
 import { LocationPickerScreen } from '../screens/location/LocationPickerScreen';
 import { DeleteAccountScreen } from '../screens/main/DeleteAccountScreen';
 import { PushNotificationsScreen } from '../screens/main/PushNotificationsScreen';
+import { ContactDetailsScreen } from '../screens/main/ContactDetailsScreen';
+import { PhoneNumberScreen } from '../screens/main/PhoneNumberScreen';
 import { UpiIdScreen } from '../screens/main/UpiIdScreen';
 import { PaymentReviewScreen } from '../screens/rides/PaymentReviewScreen';
 import { PaymentQrScreen } from '../screens/rides/PaymentQrScreen';
@@ -43,7 +45,6 @@ import { RidePostedScreen } from '../screens/rides/RidePostedScreen';
 import { SignInFailedScreen } from '../screens/onboarding/SignInFailedScreen';
 import { SignInScreen } from '../screens/onboarding/SignInScreen';
 import { CommunitySelectionScreen } from '../screens/setup/CommunitySelectionScreen';
-import { PaymentSetupScreen } from '../screens/setup/PaymentSetupScreen';
 import { ProfileSetupScreen } from '../screens/setup/ProfileSetupScreen';
 import { SetupCompleteScreen } from '../screens/setup/SetupCompleteScreen';
 import { AccountErrorScreen, ConfigErrorScreen } from '../screens/SystemStateScreens';
@@ -70,11 +71,11 @@ function OnboardingNavigator() {
   );
 }
 
-function SetupNavigator({ initialRouteName }: { initialRouteName: keyof SetupStackParamList }) {
+/** Setup always resumes at profile setup, which shows anything already saved (VROAM-25). */
+function SetupNavigator() {
   return (
-    <Setup.Navigator screenOptions={screenOptions} initialRouteName={initialRouteName}>
+    <Setup.Navigator screenOptions={screenOptions} initialRouteName="ProfileSetup">
       <Setup.Screen name="ProfileSetup" component={ProfileSetupScreen} />
-      <Setup.Screen name="PaymentSetup" component={PaymentSetupScreen} />
       <Setup.Screen name="CommunitySelection" component={CommunitySelectionScreen} />
       <Setup.Screen name="SetupComplete" component={SetupCompleteScreen} />
     </Setup.Navigator>
@@ -105,13 +106,7 @@ export function RootNavigator() {
       ) : area.kind === 'accountError' ? (
         <Root.Screen name="AccountError" component={AccountErrorScreen} />
       ) : area.kind === 'setup' ? (
-        <Root.Screen name="Setup">
-          {() => (
-            <SetupNavigator
-              initialRouteName={area.resumeAt === 'profile' ? 'ProfileSetup' : 'PaymentSetup'}
-            />
-          )}
-        </Root.Screen>
+        <Root.Screen name="Setup" component={SetupNavigator} />
       ) : (
         <Root.Group>
           <Root.Screen name="Main" component={MainTabs} />
@@ -139,6 +134,8 @@ export function RootNavigator() {
           <Root.Screen name="Notifications" component={NotificationsScreen} />
           <Root.Screen name="PaymentHistory" component={PaymentHistoryScreen} />
           <Root.Screen name="UpiId" component={UpiIdScreen} />
+          <Root.Screen name="PhoneNumber" component={PhoneNumberScreen} />
+          <Root.Screen name="ContactDetails" component={ContactDetailsScreen} />
           <Root.Screen name="PushNotifications" component={PushNotificationsScreen} />
           <Root.Screen name="Admin" component={AdminHomeScreen} />
           <Root.Screen name="AdminMembershipRequests" component={MembershipRequestsScreen} />

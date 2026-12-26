@@ -9,6 +9,7 @@ import {
   previewUpiId,
   resolveOtherHandle,
   splitNameField,
+  validateRequiredUpiIdDraft,
   validateUpiIdDraft,
   type UpiIdDraft,
 } from '../upiId';
@@ -246,5 +247,21 @@ describe('validateUpiIdDraft', () => {
       ok: false,
       errors: { name: 'The part before @ needs at least 2 characters.' },
     });
+  });
+});
+
+describe('validateRequiredUpiIdDraft (VROAM-25)', () => {
+  it('refuses an empty UPI ID and passes other errors and valid values through', () => {
+    expect(validateRequiredUpiIdDraft(emptyUpiIdDraft)).toMatchObject({
+      ok: false,
+      errors: { name: 'Enter your UPI ID.' },
+    });
+    expect(validateRequiredUpiIdDraft({ ...emptyUpiIdDraft, name: 'test.name' })).toMatchObject({
+      ok: false,
+      errors: { handle: 'Choose the part after @.' },
+    });
+    expect(validateRequiredUpiIdDraft({ ...emptyUpiIdDraft, name: 'test.name@ybl' })).toMatchObject(
+      { ok: true, value: 'test.name@ybl' },
+    );
   });
 });

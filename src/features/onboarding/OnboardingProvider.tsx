@@ -14,7 +14,7 @@ import type {
   OnboardingSnapshot,
   RepositoryError,
   RepositoryResult,
-  SaveProfileInput,
+  SetupDetailsInput,
 } from './onboardingRepository';
 import { deriveOnboardingStage, type OnboardingStage } from './onboardingStage';
 
@@ -27,8 +27,9 @@ export type OnboardingState =
 export interface OnboardingContextValue {
   state: OnboardingState;
   reload: () => Promise<void>;
-  saveProfile: (input: SaveProfileInput) => Promise<RepositoryResult<null>>;
-  saveUpiId: (upiId: string | null) => Promise<RepositoryResult<null>>;
+  saveSetupDetails: (input: SetupDetailsInput) => Promise<RepositoryResult<null>>;
+  savePhone: (phone: string) => Promise<RepositoryResult<null>>;
+  saveUpiId: (upiId: string) => Promise<RepositoryResult<null>>;
   completeOnboarding: () => Promise<RepositoryResult<string>>;
 }
 
@@ -105,7 +106,8 @@ export function OnboardingProvider({ userId, repository, children }: OnboardingP
     () => ({
       state,
       reload,
-      saveProfile: (input) => withRefresh((repo) => repo.saveProfile(input)),
+      saveSetupDetails: (input) => withRefresh((repo) => repo.saveSetupDetails(input)),
+      savePhone: (phone) => withRefresh((repo) => repo.savePhone(phone)),
       saveUpiId: (upiId) => withRefresh((repo) => repo.saveUpiId(upiId)),
       completeOnboarding: () => withRefresh((repo) => repo.completeOnboarding()),
     }),

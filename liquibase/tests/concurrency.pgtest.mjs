@@ -159,6 +159,11 @@ describe('real PostgreSQL (disposable cluster)', { skip: binDir ? false : 'Postg
         VALUES ('${ids.community}', 'Alpha', 'college', 'open', 'active', '${ids.admin}');
       INSERT INTO public.community_members (community_id, user_id, status) VALUES
         ('${ids.community}', '${ids.cara}', 'active'), ${riders.map((r) => `('${ids.community}', '${r}', 'active')`).join(', ')};
+      -- Everyone has a phone number and UPI ID, as after setup since VROAM-25 (made up).
+      INSERT INTO public.user_private_details (user_id, phone, upi_id)
+        SELECT id, '+9190' || lpad((row_number() OVER (ORDER BY id))::text, 8, '0'),
+               'rider' || row_number() OVER (ORDER BY id) || '@okaxis'
+        FROM public.profiles;
       -- Everyone accepted the ride chat terms (VROAM-21).
       INSERT INTO public.chat_terms_acceptances (user_id, terms_version)
         SELECT id, public.ride_chat_terms_version() FROM public.profiles;
@@ -547,6 +552,8 @@ it('staff deciding one membership request at once: one decision, one audit row, 
       INSERT INTO auth.users (id, email) VALUES ('${user}', '${user}@example.test');
       INSERT INTO auth.sessions (id, user_id) VALUES (gen_random_uuid(), '${user}');
       INSERT INTO public.profiles (id, display_name) VALUES ('${user}', '${name}');
+      INSERT INTO public.user_private_details (user_id, phone, upi_id)
+        VALUES ('${user}', '+9191' || lpad((abs(hashtext('${user}')) % 100000000)::text, 8, '0'), 'fresh.' || left(md5('${user}'), 8) || '@okaxis');
       INSERT INTO public.community_members (community_id, user_id, status) VALUES ('${ids.community}', '${user}', 'active');
     `);
     return user;

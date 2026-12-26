@@ -134,7 +134,8 @@ const renderWith = async (
   const onboardingValue: OnboardingContextValue = {
     state: onboarding,
     reload: jest.fn().mockResolvedValue(undefined),
-    saveProfile: jest.fn().mockResolvedValue(ok),
+    saveSetupDetails: jest.fn().mockResolvedValue(ok),
+    savePhone: jest.fn().mockResolvedValue(ok),
     saveUpiId: jest.fn().mockResolvedValue(ok),
     completeOnboarding: jest.fn().mockResolvedValue({ ok: true, data: '2026-01-01T00:00:00Z' }),
   };
@@ -182,7 +183,8 @@ const completedProfile: OnboardingSnapshot = {
     profilePhotoUrl: null,
     onboardingCompletedAt: '2026-01-01T00:00:00Z',
   },
-  privateDetails: { phone: null, upiId: null },
+  // Example values; both are required since VROAM-25.
+  privateDetails: { phone: '+919876543210', upiId: 'test.user@okaxis' },
 };
 
 describe('RootNavigator', () => {
@@ -254,17 +256,71 @@ describe('RootNavigator', () => {
     );
   });
 
-  it('resumes an interrupted onboarding at the optional UPI step', async () => {
+  it('asks for the phone number and UPI ID on the profile screen, both required, with no UPI step or Skip (VROAM-25)', async () => {
+    await renderWith(
+      { status: 'signedIn', session },
+      ready({ profile: null, privateDetails: null }),
+    );
+    expect(await screen.findByTestId('profile-setup-screen')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Phone number')).toBeOnTheScreen();
+    expect(screen.getByTestId('upi-name-input')).toBeOnTheScreen();
+    expect(screen.queryByText(/optional/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
+    expect(screen.queryByText(/^(UPI ID )?verified/i)).toBeNull();
+    expect(screen.getByText(/This number is not verified/)).toBeOnTheScreen();
+  });
+
+  it('shows a message under each missing field and saves nothing', async () => {
+    const user = userEvent.setup();
+    const { onboardingValue } = await renderWith(
+      { status: 'signedIn', session },
+      ready({ profile: null, privateDetails: null }),
+    );
+    await user.press(await screen.findByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('Enter your phone number.')).toBeOnTheScreen();
+    expect(screen.getByText('Enter your UPI ID.')).toBeOnTheScreen();
+    expect(onboardingValue.saveSetupDetails).not.toHaveBeenCalled();
+
+    // Fixing one still shows the other's message.
+    await user.type(screen.getByLabelText('Phone number'), '98765 43210');
+    await user.press(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.queryByText('Enter your phone number.')).toBeNull();
+    expect(screen.getByText('Enter your UPI ID.')).toBeOnTheScreen();
+    expect(onboardingValue.saveSetupDetails).not.toHaveBeenCalled();
+  });
+
+  it('resumes a half-finished setup on the profile screen with the saved details filled in', async () => {
     await renderWith(
       { status: 'signedIn', session },
       ready({
         profile: { ...completedProfile.profile!, onboardingCompletedAt: null },
-        privateDetails: null,
+        privateDetails: { phone: '+919876543210', upiId: 'saved.name@okaxis' },
       }),
     );
-    expect(await screen.findByTestId('payment-setup-screen')).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Skip for now' })).toBeOnTheScreen();
-    expect(screen.queryByText(/verified/i)).toBeNull();
+    expect(await screen.findByTestId('profile-setup-screen')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Phone number').props.value).toBe('9876543210');
+    expect(screen.getByTestId('upi-name-input').props.value).toBe('saved.name');
+    expect(
+      screen.getByRole('button', { name: 'UPI handle, part after @: @okaxis' }),
+    ).toBeOnTheScreen();
+    expect(screen.getByTestId('upi-id-preview')).toHaveTextContent('saved.name@okaxis', {
+      exact: false,
+    });
+  });
+
+  it('resumes an older half-finished setup with only the phone saved, asking for the UPI ID', async () => {
+    const user = userEvent.setup();
+    const { onboardingValue } = await renderWith(
+      { status: 'signedIn', session },
+      ready({
+        profile: { ...completedProfile.profile!, onboardingCompletedAt: null },
+        privateDetails: { phone: '+919876543210', upiId: null },
+      }),
+    );
+    expect(await screen.findByTestId('profile-setup-screen')).toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('Enter your UPI ID.')).toBeOnTheScreen();
+    expect(onboardingValue.saveSetupDetails).not.toHaveBeenCalled();
   });
 
   it('blocks invalid profile input before calling the backend', async () => {
@@ -274,51 +330,58 @@ describe('RootNavigator', () => {
       ready({ profile: null, privateDetails: null }),
     );
 
-    await user.type(await screen.findByLabelText('Phone number (optional)'), '12345');
+    await user.type(await screen.findByLabelText('Phone number'), '12345');
+    await user.paste(screen.getByTestId('upi-name-input'), 'test.name@ybl');
     await user.press(screen.getByRole('button', { name: 'Continue' }));
 
     expect(await screen.findByText('Enter a 10-digit Indian mobile number.')).toBeOnTheScreen();
-    expect(onboardingValue.saveProfile).not.toHaveBeenCalled();
+    expect(onboardingValue.saveSetupDetails).not.toHaveBeenCalled();
   });
 
-  it('saves a valid profile and moves to the UPI step', async () => {
+  it('saves the name, phone number and UPI ID together and moves on to communities', async () => {
     const user = userEvent.setup();
     const { onboardingValue } = await renderWith(
       { status: 'signedIn', session },
       ready({ profile: null, privateDetails: null }),
     );
 
-    await user.type(await screen.findByLabelText('Phone number (optional)'), '98765 43210');
+    await user.type(await screen.findByLabelText('Phone number'), '98765 43210');
+    await user.paste(screen.getByTestId('upi-name-input'), 'test.name@ybl');
     await user.press(screen.getByRole('button', { name: 'Continue' }));
 
-    expect(onboardingValue.saveProfile).toHaveBeenCalledWith({
+    expect(onboardingValue.saveSetupDetails).toHaveBeenCalledWith({
       displayName: 'Test User',
       profilePhotoUrl: 'https://example.invalid/a.png',
       phone: '+919876543210',
+      upiId: 'test.name@ybl',
     });
-    expect(await screen.findByTestId('payment-setup-screen')).toBeOnTheScreen();
+    expect(await screen.findByTestId('community-selection-screen')).toBeOnTheScreen();
   });
 
-  it('shows a failed profile save and lets the user retry', async () => {
+  it('shows a failed profile save, keeps what was typed and lets the user retry', async () => {
     const user = userEvent.setup();
     const { onboardingValue } = await renderWith(
       { status: 'signedIn', session },
       ready({ profile: null, privateDetails: null }),
     );
-    jest.mocked(onboardingValue.saveProfile).mockResolvedValueOnce({
+    jest.mocked(onboardingValue.saveSetupDetails).mockResolvedValueOnce({
       ok: false,
       error: { kind: 'offline', message: 'You seem to be offline. Check your connection.' },
     });
 
-    await user.press(await screen.findByRole('button', { name: 'Continue' }));
+    await user.type(await screen.findByLabelText('Phone number'), '9876543210');
+    await user.paste(screen.getByTestId('upi-name-input'), 'test.name@ybl');
+    await user.press(screen.getByRole('button', { name: 'Continue' }));
 
     expect(await screen.findByText(/You seem to be offline/)).toBeOnTheScreen();
     expect(screen.getByTestId('profile-setup-screen')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Phone number').props.value).toBe('9876543210');
+    expect(screen.getByTestId('upi-name-input').props.value).toBe('test.name');
 
     await user.press(screen.getByRole('button', { name: 'Continue' }));
 
-    expect(onboardingValue.saveProfile).toHaveBeenCalledTimes(2);
-    expect(await screen.findByTestId('payment-setup-screen')).toBeOnTheScreen();
+    expect(onboardingValue.saveSetupDetails).toHaveBeenCalledTimes(2);
+    expect(await screen.findByTestId('community-selection-screen')).toBeOnTheScreen();
   });
 
   it('shows a phone conflict on the phone field', async () => {
@@ -327,35 +390,17 @@ describe('RootNavigator', () => {
       { status: 'signedIn', session },
       ready({ profile: null, privateDetails: null }),
     );
-    jest.mocked(onboardingValue.saveProfile).mockResolvedValueOnce({
+    jest.mocked(onboardingValue.saveSetupDetails).mockResolvedValueOnce({
       ok: false,
       error: { kind: 'phoneTaken', message: 'This phone number is already linked.' },
     });
 
-    await user.type(await screen.findByLabelText('Phone number (optional)'), '9876543210');
+    await user.type(await screen.findByLabelText('Phone number'), '9876543210');
+    await user.paste(screen.getByTestId('upi-name-input'), 'test.name@ybl');
     await user.press(screen.getByRole('button', { name: 'Continue' }));
 
     expect(await screen.findByText('This phone number is already linked.')).toBeOnTheScreen();
     expect(screen.getByTestId('profile-setup-screen')).toBeOnTheScreen();
-  });
-
-  it('prefills a returning user’s saved UPI ID when resuming onboarding', async () => {
-    await renderWith(
-      { status: 'signedIn', session },
-      ready({
-        profile: { ...completedProfile.profile!, onboardingCompletedAt: null },
-        privateDetails: { phone: '+919876543210', upiId: 'saved.name@okaxis' },
-      }),
-    );
-
-    expect(await screen.findByTestId('payment-setup-screen')).toBeOnTheScreen();
-    expect(screen.getByTestId('upi-name-input').props.value).toBe('saved.name');
-    expect(
-      screen.getByRole('button', { name: 'UPI handle, part after @: @okaxis' }),
-    ).toBeOnTheScreen();
-    expect(screen.getByTestId('upi-id-preview')).toHaveTextContent('saved.name@okaxis', {
-      exact: false,
-    });
   });
 
   it('uses the saved profile name rather than the Google name for an existing user', async () => {
@@ -653,9 +698,10 @@ describe('RootNavigator', () => {
   });
 
   describe('communities', () => {
+    // Details saved on the profile screen, setup not finished: it resumes there, filled in.
     const interrupted = ready({
       profile: { ...completedProfile.profile!, onboardingCompletedAt: null },
-      privateDetails: null,
+      privateDetails: completedProfile.privateDetails,
     });
 
     it('joins open and requests restricted communities during onboarding', async () => {
@@ -679,7 +725,7 @@ describe('RootNavigator', () => {
       });
       await renderWith({ status: 'signedIn', session }, interrupted, {}, repo);
 
-      await user.press(await screen.findByRole('button', { name: 'Skip for now' }));
+      await user.press(await screen.findByRole('button', { name: 'Continue' }));
       expect(await screen.findByTestId('community-selection-screen')).toBeOnTheScreen();
       expect(screen.getByText('Open · Join instantly')).toBeOnTheScreen();
       expect(screen.getByText('Restricted · Admin approves requests')).toBeOnTheScreen();
@@ -699,7 +745,7 @@ describe('RootNavigator', () => {
       const repo = fakeCommunitiesRepository();
       await renderWith({ status: 'signedIn', session }, interrupted, {}, repo);
 
-      await user.press(await screen.findByRole('button', { name: 'Skip for now' }));
+      await user.press(await screen.findByRole('button', { name: 'Continue' }));
       expect(await screen.findByText('No communities yet')).toBeOnTheScreen();
       await user.press(screen.getByRole('button', { name: 'Continue with selected' }));
 
@@ -710,7 +756,7 @@ describe('RootNavigator', () => {
     it('shows the setup-complete illustration at its design size (VROAM-20)', async () => {
       const user = userEvent.setup();
       await renderWith({ status: 'signedIn', session }, interrupted);
-      await user.press(await screen.findByRole('button', { name: 'Skip for now' }));
+      await user.press(await screen.findByRole('button', { name: 'Continue' }));
       await user.press(await screen.findByRole('button', { name: 'Continue with selected' }));
       const image = await screen.findByTestId('setup-complete-illustration');
       expect(StyleSheet.flatten(image.props.style)).toMatchObject({
@@ -870,6 +916,44 @@ describe('RootNavigator', () => {
       await user.press(screen.getByRole('button', { name: 'Next: Review & post' }));
       expect(await screen.findByTestId('create-ride-review-screen')).toBeOnTheScreen();
     };
+
+    it('asks an existing user without a UPI ID for both details before creating a ride (VROAM-25)', async () => {
+      const user = userEvent.setup();
+      const rides = fakeRidesRepository();
+      const { onboardingValue } = await renderWith(
+        { status: 'signedIn', session },
+        ready({ ...completedProfile, privateDetails: { phone: '+919876543210', upiId: null } }),
+        {},
+        memberships,
+        rides,
+        undefined,
+        undefined,
+        fakeLocationRepository(),
+      );
+
+      await user.press(await screen.findByRole('button', { name: 'Create Ride' }));
+      expect(await screen.findByTestId('create-ride-contact-needed')).toBeOnTheScreen();
+      expect(screen.queryByText('Who should see this ride?')).toBeNull();
+      await user.press(screen.getByRole('button', { name: 'Add phone number and UPI ID' }));
+      expect(await screen.findByTestId('contact-details-screen')).toBeOnTheScreen();
+      // The saved phone number is filled in; only the UPI ID is missing.
+      expect(screen.getByLabelText('Phone number').props.value).toBe('9876543210');
+
+      await user.press(screen.getByRole('button', { name: 'Save and continue' }));
+      expect(await screen.findByText('Enter your UPI ID.')).toBeOnTheScreen();
+      expect(onboardingValue.saveSetupDetails).not.toHaveBeenCalled();
+
+      await user.paste(screen.getByTestId('upi-name-input'), 'test.name@ybl');
+      await user.press(screen.getByRole('button', { name: 'Save and continue' }));
+      expect(onboardingValue.saveSetupDetails).toHaveBeenCalledWith({
+        displayName: 'Test User',
+        profilePhotoUrl: null,
+        phone: '+919876543210',
+        upiId: 'test.name@ybl',
+      });
+      expect(await screen.findByTestId('create-ride-contact-needed')).toBeOnTheScreen();
+      expect(rides.createRide).not.toHaveBeenCalled();
+    });
 
     it('creates a ride through audience, details and review, then shows the saved ride', async () => {
       const user = userEvent.setup();
@@ -1128,11 +1212,12 @@ describe('RootNavigator', () => {
     const openFeed = async (
       rides: jest.Mocked<RidesRepository>,
       location: LocationRepository | null = null,
+      snapshot: OnboardingSnapshot = completedProfile,
     ) => {
       const user = userEvent.setup();
       await renderWith(
         { status: 'signedIn', session },
-        ready(completedProfile),
+        ready(snapshot),
         {},
         memberships,
         rides,
@@ -1319,8 +1404,9 @@ describe('RootNavigator', () => {
       const openRide = async (
         rides: jest.Mocked<RidesRepository>,
         location: LocationRepository | null = fakeLocationRepository(),
+        snapshot: OnboardingSnapshot = completedProfile,
       ) => {
-        const user = await openFeed(rides, location);
+        const user = await openFeed(rides, location, snapshot);
         await user.press(await screen.findByText('Dhruv Shah'));
         expect(await screen.findByTestId('ride-detail-screen')).toBeOnTheScreen();
         return user;
@@ -1443,6 +1529,37 @@ describe('RootNavigator', () => {
         );
         // A member who isn't on the ride never asks for riders' pins.
         expect(location.listRiderLocations).not.toHaveBeenCalled();
+      });
+
+      it('asks an existing user without a phone number for both details before requesting a seat (VROAM-25)', async () => {
+        const { rides } = joinFake();
+        const user = await openRide(rides, fakeLocationRepository(), {
+          ...completedProfile,
+          privateDetails: { phone: null, upiId: 'test.user@okaxis' },
+        });
+        expect(await screen.findByTestId('request-contact-needed')).toBeOnTheScreen();
+        await chooseBoth(user);
+        await user.press(screen.getByRole('button', { name: 'Request to join' }));
+        expect(await screen.findByTestId('contact-details-screen')).toBeOnTheScreen();
+        expect(rides.requestToJoin).not.toHaveBeenCalled();
+      });
+
+      it('asks for both details when the database says they are missing (VROAM-25)', async () => {
+        const { rides } = joinFake();
+        rides.requestToJoin.mockResolvedValueOnce({
+          ok: false,
+          error: {
+            kind: 'contactMissing',
+            message:
+              'Add your phone number and UPI ID first. They’re required to post a ride or request a seat.',
+          },
+        });
+        const user = await openRide(rides);
+        expect(screen.queryByTestId('request-contact-needed')).toBeNull();
+        await chooseBoth(user);
+        await user.press(screen.getByRole('button', { name: 'Request to join' }));
+        expect(await screen.findByTestId('contact-details-screen')).toBeOnTheScreen();
+        expect(rides.requestToJoin).toHaveBeenCalledTimes(1);
       });
 
       it('asks for both places again when the database refuses the pins', async () => {
@@ -3624,7 +3741,8 @@ describe('UPI ID input, setup and Profile (VROAM-15)', () => {
       { status: 'signedIn', session },
       ready({
         profile: { ...completedProfile.profile!, onboardingCompletedAt: null },
-        privateDetails: { phone: null, upiId },
+        // The phone number is filled in, so these tests check the UPI ID input alone.
+        privateDetails: { phone: '+919876543210', upiId },
       }),
     );
   const openProfileUpi = async (upiId: string | null) => {
@@ -3638,6 +3756,56 @@ describe('UPI ID input, setup and Profile (VROAM-15)', () => {
     expect(await screen.findByTestId('upi-id-screen')).toBeOnTheScreen();
     return { user, ...rendered };
   };
+  describe('Profile → Phone number (VROAM-25)', () => {
+    const openPhone = async () => {
+      const user = userEvent.setup();
+      const rendered = await renderWith({ status: 'signedIn', session }, ready(completedProfile));
+      await user.press(await screen.findByRole('tab', { name: 'Profile' }));
+      await user.press(await screen.findByRole('button', { name: 'Phone number' }));
+      expect(await screen.findByTestId('phone-number-screen')).toBeOnTheScreen();
+      return { user, ...rendered };
+    };
+    const input = () => screen.getByTestId('phone-input');
+
+    it('changes the saved number and never shows it as verified', async () => {
+      const { user, onboardingValue } = await openPhone();
+      expect(screen.getByTestId('phone-current-value')).toHaveTextContent('+919876543210');
+      await user.clear(input());
+      await user.type(input(), '91234 56789');
+      await user.press(screen.getByRole('button', { name: 'Save phone number' }));
+      expect(onboardingValue.savePhone).toHaveBeenCalledWith('+919123456789');
+      expect(await screen.findByTestId('phone-saved')).toBeOnTheScreen();
+      expect(screen.getByTestId('phone-current-value')).toHaveTextContent('+919123456789');
+      expect(screen.queryByText(/^Verified$/i)).toBeNull();
+      expect(screen.getByText(/This number is not verified/)).toBeOnTheScreen();
+    });
+
+    it('refuses an empty number instead of removing it', async () => {
+      const { user, onboardingValue } = await openPhone();
+      await user.clear(input());
+      await user.press(screen.getByRole('button', { name: 'Save phone number' }));
+      expect(await screen.findByText('Enter your phone number.')).toBeOnTheScreen();
+      expect(onboardingValue.savePhone).not.toHaveBeenCalled();
+    });
+
+    it('says when nothing changed and shows a taken number on the field', async () => {
+      const { user, onboardingValue } = await openPhone();
+      await user.press(screen.getByRole('button', { name: 'Save phone number' }));
+      expect(await screen.findByText('Nothing to save')).toBeOnTheScreen();
+      expect(onboardingValue.savePhone).not.toHaveBeenCalled();
+
+      jest.mocked(onboardingValue.savePhone).mockResolvedValueOnce({
+        ok: false,
+        error: { kind: 'phoneTaken', message: 'This phone number is already linked.' },
+      });
+      await user.clear(input());
+      await user.type(input(), '9123456789');
+      await user.press(screen.getByRole('button', { name: 'Save phone number' }));
+      expect(await screen.findByText('This phone number is already linked.')).toBeOnTheScreen();
+      expect(screen.getByTestId('phone-current-value')).toHaveTextContent('+919876543210');
+    });
+  });
+
   const nameInput = () => screen.getByTestId('upi-name-input');
   const handleButton = () => screen.getByTestId('upi-handle-button');
   const search = () => screen.getByLabelText('Search by handle, app or bank');
@@ -3646,7 +3814,7 @@ describe('UPI ID input, setup and Profile (VROAM-15)', () => {
   it('saves a listed handle found by app name in setup', async () => {
     const user = userEvent.setup();
     const { onboardingValue } = await inSetup();
-    await screen.findByTestId('payment-setup-screen');
+    await screen.findByTestId('profile-setup-screen');
 
     await user.type(nameInput(), 'test.name');
     await user.press(handleButton());
@@ -3664,14 +3832,16 @@ describe('UPI ID input, setup and Profile (VROAM-15)', () => {
     ).toBeOnTheScreen();
     expect(preview()).toHaveTextContent('test.name@ybl', { exact: false });
     await user.press(screen.getByRole('button', { name: 'Continue' }));
-    expect(onboardingValue.saveUpiId).toHaveBeenCalledWith('test.name@ybl');
+    expect(onboardingValue.saveSetupDetails).toHaveBeenCalledWith(
+      expect.objectContaining({ upiId: 'test.name@ybl' }),
+    );
     expect(await screen.findByTestId('community-selection-screen')).toBeOnTheScreen();
   });
 
   it('offers Other when a search matches nothing and saves the unlisted handle', async () => {
     const user = userEvent.setup();
     const { onboardingValue } = await inSetup();
-    await screen.findByTestId('payment-setup-screen');
+    await screen.findByTestId('profile-setup-screen');
 
     await user.type(nameInput(), 'test.name');
     await user.press(handleButton());
@@ -3682,13 +3852,15 @@ describe('UPI ID input, setup and Profile (VROAM-15)', () => {
     expect(screen.getByLabelText('Your handle (the part after @)').props.value).toBe('examplebank');
     expect(screen.getByText(/Check the spelling/)).toBeOnTheScreen();
     await user.press(screen.getByRole('button', { name: 'Continue' }));
-    expect(onboardingValue.saveUpiId).toHaveBeenCalledWith('test.name@examplebank');
+    expect(onboardingValue.saveSetupDetails).toHaveBeenCalledWith(
+      expect.objectContaining({ upiId: 'test.name@examplebank' }),
+    );
   });
 
   it('searches by handle and by bank name', async () => {
     const user = userEvent.setup();
     await inSetup();
-    await screen.findByTestId('payment-setup-screen');
+    await screen.findByTestId('profile-setup-screen');
     await user.press(handleButton());
 
     await user.type(search(), '@okic');
@@ -3704,7 +3876,7 @@ describe('UPI ID input, setup and Profile (VROAM-15)', () => {
   it('drops a leading @ under Other and selects a handle that is already listed', async () => {
     const user = userEvent.setup();
     const { onboardingValue } = await inSetup();
-    await screen.findByTestId('payment-setup-screen');
+    await screen.findByTestId('profile-setup-screen');
 
     await user.type(nameInput(), 'test.name');
     await user.press(handleButton());
@@ -3712,13 +3884,15 @@ describe('UPI ID input, setup and Profile (VROAM-15)', () => {
     await user.type(screen.getByLabelText('Your handle (the part after @)'), '@OkIcici');
     await user.press(screen.getByRole('button', { name: 'Continue' }));
 
-    expect(onboardingValue.saveUpiId).toHaveBeenCalledWith('test.name@okicici');
+    expect(onboardingValue.saveSetupDetails).toHaveBeenCalledWith(
+      expect.objectContaining({ upiId: 'test.name@okicici' }),
+    );
   });
 
   it('splits a pasted full UPI ID with a listed or an unlisted handle', async () => {
     const user = userEvent.setup();
     await inSetup();
-    await screen.findByTestId('payment-setup-screen');
+    await screen.findByTestId('profile-setup-screen');
 
     await user.paste(nameInput(), 'test.name@oksbi');
     expect(nameInput().props.value).toBe('test.name');
@@ -3739,7 +3913,7 @@ describe('UPI ID input, setup and Profile (VROAM-15)', () => {
   it('requires both parts and rejects invalid input without saving', async () => {
     const user = userEvent.setup();
     const { onboardingValue } = await inSetup();
-    await screen.findByTestId('payment-setup-screen');
+    await screen.findByTestId('profile-setup-screen');
     const cont = () => screen.getByRole('button', { name: 'Continue' });
 
     await user.type(nameInput(), 'test.name');
@@ -3767,45 +3941,46 @@ describe('UPI ID input, setup and Profile (VROAM-15)', () => {
     await user.press(cont());
     expect(screen.getByText('Enter the part after @.')).toBeOnTheScreen();
 
-    expect(onboardingValue.saveUpiId).not.toHaveBeenCalled();
-    expect(screen.getByTestId('payment-setup-screen')).toBeOnTheScreen();
+    expect(onboardingValue.saveSetupDetails).not.toHaveBeenCalled();
+    expect(screen.getByTestId('profile-setup-screen')).toBeOnTheScreen();
   });
 
-  it('keeps skipping optional and says a UPI ID can be added later in Profile', async () => {
+  it('has no Skip for now: an empty UPI ID is refused (VROAM-25)', async () => {
     const user = userEvent.setup();
     const { onboardingValue } = await inSetup();
-    await screen.findByTestId('payment-setup-screen');
-    expect(screen.getByText(/add or change your UPI ID later in Profile/)).toBeOnTheScreen();
-
-    await user.press(screen.getByRole('button', { name: 'Skip for now' }));
-    expect(await screen.findByTestId('community-selection-screen')).toBeOnTheScreen();
-    expect(onboardingValue.saveUpiId).not.toHaveBeenCalled();
+    await screen.findByTestId('profile-setup-screen');
+    expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
+    await user.press(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('Enter your UPI ID.')).toBeOnTheScreen();
+    expect(onboardingValue.saveSetupDetails).not.toHaveBeenCalled();
   });
 
   it('keeps what was typed in setup when saving fails, and saves on retry', async () => {
     const user = userEvent.setup();
     const { onboardingValue } = await inSetup();
-    await screen.findByTestId('payment-setup-screen');
-    jest.mocked(onboardingValue.saveUpiId).mockResolvedValueOnce({
+    await screen.findByTestId('profile-setup-screen');
+    jest.mocked(onboardingValue.saveSetupDetails).mockResolvedValueOnce({
       ok: false,
       error: { kind: 'offline', message: 'You seem to be offline.' },
     });
 
     await user.paste(nameInput(), 'test.name@ybl');
     await user.press(screen.getByRole('button', { name: 'Continue' }));
-    expect(await screen.findByText('Couldn’t save your UPI ID')).toBeOnTheScreen();
+    expect(await screen.findByText('Couldn’t save your profile')).toBeOnTheScreen();
     expect(nameInput().props.value).toBe('test.name');
-    expect(screen.getByTestId('payment-setup-screen')).toBeOnTheScreen();
+    expect(screen.getByTestId('profile-setup-screen')).toBeOnTheScreen();
 
     await user.press(screen.getByRole('button', { name: 'Continue' }));
-    expect(onboardingValue.saveUpiId).toHaveBeenLastCalledWith('test.name@ybl');
+    expect(onboardingValue.saveSetupDetails).toHaveBeenLastCalledWith(
+      expect.objectContaining({ upiId: 'test.name@ybl' }),
+    );
     expect(await screen.findByTestId('community-selection-screen')).toBeOnTheScreen();
   });
 
-  it('adds a UPI ID from Profile after skipping setup, showing success only once saved', async () => {
+  it('adds a UPI ID from Profile for an account set up before it was required, showing success only once saved', async () => {
     const { user, onboardingValue } = await openProfileUpi(null);
     expect(screen.getByTestId('upi-current-value')).toHaveTextContent('None yet');
-    expect(screen.queryByText(/verified/i)).toBeNull();
+    expect(screen.queryByText(/^Verified$/i)).toBeNull();
 
     let resolveSave: (value: { ok: true; data: null }) => void = () => undefined;
     jest

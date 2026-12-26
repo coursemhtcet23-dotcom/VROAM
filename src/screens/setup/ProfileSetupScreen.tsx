@@ -3,23 +3,27 @@ import { StyleSheet, View } from 'react-native';
 
 import { AppBar, Avatar, Button, InfoPanel, Screen, TextField } from '../../components';
 import { useAuth } from '../../features/auth/AuthProvider';
+import {
+  ContactDetailsFields,
+  useContactDetailsForm,
+} from '../../features/onboarding/ContactDetailsFields';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
 import { readGoogleIdentity } from '../../features/onboarding/onboardingStage';
-import {
-  DISPLAY_NAME_MAX_LENGTH,
-  normalizeIndianPhone,
-  phoneForInput,
-  validateDisplayName,
-} from '../../features/onboarding/validation';
+import { DISPLAY_NAME_MAX_LENGTH, validateDisplayName } from '../../features/onboarding/validation';
 import type { SetupScreenProps } from '../../navigation/types';
 import { spacing } from '../../theme';
 
 const PROFILE_AVATAR_SIZE = 86;
 
-/** Profile setup (Figma 2:10). Name is prefilled from Google; phone is optional and unverified. */
+/**
+ * Profile setup (Figma 2:10, with the UPI ID from 2:14 merged in by VROAM-25). Name is
+ * prefilled from Google. The phone number and UPI ID are required and format-checked only:
+ * neither is verified, and no "Verified" wording is shown. Someone who left setup halfway
+ * comes back here with what they saved filled in.
+ */
 export function ProfileSetupScreen({ navigation }: SetupScreenProps<'ProfileSetup'>) {
   const { state: authState, signOut } = useAuth();
-  const { state, saveProfile } = useOnboarding();
+  const { state, saveSetupDetails } = useOnboarding();
 
   const identity = useMemo(
     () =>
@@ -32,33 +36,35 @@ export function ProfileSetupScreen({ navigation }: SetupScreenProps<'ProfileSetu
   const photoUrl = snapshot?.profile?.profilePhotoUrl ?? identity.avatarUrl;
 
   const [name, setName] = useState(snapshot?.profile?.displayName ?? identity.fullName ?? '');
-  const [phone, setPhone] = useState(phoneForInput(snapshot?.privateDetails?.phone));
+  const contact = useContactDetailsForm({
+    phone: snapshot?.privateDetails?.phone ?? null,
+    upiId: snapshot?.privateDetails?.upiId ?? null,
+  });
   const [nameError, setNameError] = useState<string | undefined>();
-  const [phoneError, setPhoneError] = useState<string | undefined>();
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
     const nameResult = validateDisplayName(name);
-    const phoneResult = normalizeIndianPhone(phone);
+    const details = contact.validate();
     setNameError(nameResult.ok ? undefined : nameResult.message);
-    setPhoneError(phoneResult.ok ? undefined : phoneResult.message);
-    if (!nameResult.ok || !phoneResult.ok) return;
+    if (!nameResult.ok || !details) return;
 
     setSaving(true);
     setSaveError(null);
-    const result = await saveProfile({
+    const result = await saveSetupDetails({
       displayName: nameResult.value,
       profilePhotoUrl: photoUrl,
-      phone: phoneResult.value,
+      ...details,
     });
     setSaving(false);
     if (!result.ok) {
-      if (result.error.kind === 'phoneTaken') setPhoneError(result.error.message);
+      // What was typed stays in the fields so the user can fix it and try again.
+      if (result.error.kind === 'phoneTaken') contact.setPhoneError(result.error.message);
       else setSaveError(result.error.message);
       return;
     }
-    navigation.navigate('PaymentSetup');
+    navigation.navigate('CommunitySelection');
   };
 
   return (
@@ -105,19 +111,10 @@ export function ProfileSetupScreen({ navigation }: SetupScreenProps<'ProfileSetu
         editable={false}
         helperText="Managed by your Google account."
       />
-      <TextField
-        label="Phone number (optional)"
-        value={phone}
-        onChangeText={setPhone}
-        error={phoneError}
-        helperText="+91 · For ride coordination. This number is not verified."
-        keyboardType="phone-pad"
-        autoComplete="tel"
-        textContentType="telephoneNumber"
-        placeholder="98765 43210"
-        maxLength={16}
-        returnKeyType="done"
-        onSubmitEditing={() => void submit()}
+      <ContactDetailsFields {...contact.fields} editable={!saving} onSubmit={() => void submit()} />
+      <InfoPanel
+        title="Kept private"
+        message="Your phone number and UPI ID aren’t shown on your profile. Your UPI ID is shared only with riders who pay you by UPI."
       />
       {saveError ? (
         <InfoPanel title="Couldn’t save your profile" message={saveError} tone="danger" live />

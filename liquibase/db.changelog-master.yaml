@@ -62,3 +62,6 @@ databaseChangeLog:
   - include:
       file: changelog/021-payment-qr.sql
       relativeToChangelogFile: true
+  - include:
+      file: changelog/022-require-phone-upi.sql
+      relativeToChangelogFile: true

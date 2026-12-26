@@ -55,7 +55,7 @@ For an equal split, a final fare of **â‚¹1,000** shared by four people means **â
 
 VROAM does **not** hold money in the MVP. Participants pay the creator directly by UPI or cash. Opening a UPI app or uploading a receipt does not prove a transfer cleared, so payment status must distinguish payer-reported from creator-confirmed or disputed. VROAM never stores UPI PINs, banking passwords, or card credentials.
 
-A user's optional UPI ID receives a basic, free, backend-authoritative format check. This only checks the text's shape; it does not verify the account, ownership, ability to receive funds, or payment. UPI IDs remain private, and format validation must not be presented as account verification. See [UPI ID format validation and privacy](docs/UPI_VALIDATION.md).
+A user's UPI ID (required since VROAM-25, with the phone number) receives a basic, free, backend-authoritative format check. This only checks the text's shape; it does not verify the account, ownership, ability to receive funds, or payment. UPI IDs remain private, and format validation must not be presented as account verification. See [UPI ID format validation and privacy](docs/UPI_VALIDATION.md).
 
 ## Profiles, sign-in, and privacy
 

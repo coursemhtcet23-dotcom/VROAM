@@ -27,12 +27,12 @@ export function validateDisplayName(input: string): ValidationResult<string> {
 }
 
 /**
- * Optional phone number. Accepts "98765 43210", "+91 98765 43210" or "09876543210" and
- * returns E.164 (+919876543210), or null when left empty. Not verified.
+ * Required phone number (VROAM-25). Accepts "98765 43210", "+91 98765 43210" or "09876543210"
+ * and returns E.164 (+919876543210). Format check only: not verified.
  */
-export function normalizeIndianPhone(input: string): ValidationResult<string | null> {
+export function normalizeIndianPhone(input: string): ValidationResult<string> {
   const compact = input.replace(/[\s()-]/g, '');
-  if (!compact) return { ok: true, value: null };
+  if (!compact) return { ok: false, message: 'Enter your phone number.' };
   const local = compact.replace(/^(\+91|0091|91(?=[6-9][0-9]{9}$)|0(?=[6-9][0-9]{9}$))/, '');
   if (!INDIAN_MOBILE_PATTERN.test(local)) {
     return { ok: false, message: 'Enter a 10-digit Indian mobile number.' };

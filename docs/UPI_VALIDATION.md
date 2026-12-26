@@ -2,7 +2,7 @@
 
 ## MVP policy
 
-VROAM may perform a basic, free format check on a user's optional UPI ID (also called a UPI Virtual Payment Address or VPA). This is input validation only. It does **not** establish that the ID exists, is active, belongs to the user, is supported by a particular bank/app, or can receive money. Do not display a “verified” badge or set `user_private_details.upi_verified_at` based on a regex result.
+VROAM may perform a basic, free format check on a user's UPI ID (required since VROAM-25, decision log #28) (also called a UPI Virtual Payment Address or VPA). This is input validation only. It does **not** establish that the ID exists, is active, belongs to the user, is supported by a particular bank/app, or can receive money. Do not display a “verified” badge or set `user_private_details.upi_verified_at` based on a regex result.
 
 No third-party validation API is needed for this format check. A payment-provider or other approved real verification mechanism would be required to make stronger claims; that is not included in the MVP.
 

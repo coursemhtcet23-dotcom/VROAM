@@ -70,7 +70,7 @@ The proposed schema has 16 application tables (17 since changelog `004` added `c
 | Table | Responsibility and key fields |
 | --- | --- |
 | `profiles` | Public/minimal profile: `id` (FK to `auth.users.id`), `display_name`, `profile_photo_url`, `status`, `onboarding_completed_at` (set by `complete_my_onboarding()`, changelog 002), timestamps. Email is obtained from Auth where possible; avoid a second unsynchronized email source. |
-| `user_private_details` | Restricted fields: `user_id`, `phone`, `phone_verified_at`, `upi_id`, `upi_verified_at`. A phone collected after Google sign-in is not verified unless a separate verification process exists. Backend checks (changelogs 002/003): E.164 phone, format-only UPI ID; clients cannot write `*_verified_at`, and changing a value clears its verification. |
+| `user_private_details` | Restricted fields: `user_id`, `phone`, `phone_verified_at`, `upi_id`, `upi_verified_at`. A phone collected after Google sign-in is not verified unless a separate verification process exists. Backend checks (changelogs 002/003): E.164 phone, format-only UPI ID; clients cannot write `*_verified_at`, and changing a value clears its verification. Since VROAM-25 (changelog 022) both are required: `save_my_setup_details` saves the name, photo, phone and UPI ID together, `complete_my_onboarding` refuses without both (`P0002`/`VRK01`), `set_my_phone` changes the phone, a trigger refuses removing either once saved (`23514`/`VRK02`; account deletion clears both), and inserts into `rides` and `ride_requests` are refused for anyone without both (`VRK01`). The columns stay nullable for older accounts and deleted ones. |
 | `admin_roles` | Trusted admin/moderator role assignment: `user_id`, role, grantor, timestamp. This is the authorization source; `admin_actions` is only the audit trail. |
 | `communities` | Admin-created group: `id`, `name`, `type`, `description`, `access_type` (`open`/`restricted`), `status`, `created_by`, timestamps. |
 | `community_members` | User/community association and membership state: `community_id`, `user_id`, `status` (`pending`, `active`, `rejected`, `left`, `removed`), `joined_at`, optional `left_at`. |
@@ -199,7 +199,7 @@ PostgreSQL is suitable for the expected MVP and can scale substantially with goo
 
 ## Open decisions before implementation
 
-- Which profile fields are required at first login, and is phone verification deferred? *(Interim in Task 02: display name required; phone optional, Indian mobile only, unverified. See [DECISION_LOG.md](DECISION_LOG.md).)*
+- Which profile fields are required at first login, and is phone verification deferred? *(Interim in Task 02: display name required; phone optional, Indian mobile only, unverified. Since VROAM-25 the phone number and UPI ID are both required, format-checked only, see [DECISION_LOG.md](DECISION_LOG.md) #28.)*
 - What is the approved distance-based split formula, input source, and rounding policy? *(Task 08: the formula `distance ÷ total distance × fare` and the paise rounding above are implemented, but no input source exists: nothing records `distance_km` and maps are out of the MVP, so distance split stays blocked. See [DECISION_LOG.md](DECISION_LOG.md) #5 and #13.)*
 - What exact evidence changes UPI payment from payer-reported to confirmed?
 - Can creators cancel after accepting participants or after ride start? *(Task 07: yes after accepting, only while `open` or `locked`; never after start. See [DECISION_LOG.md](DECISION_LOG.md) #12.)*
