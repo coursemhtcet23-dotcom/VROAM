@@ -1,4 +1,8 @@
+# Pull requests: tests the changelog on a disposable PostgreSQL.
+# Run by hand: changes the database of the chosen target. The details come from the GitHub
+# environment supabase-preview or supabase-production (see liquibase/README.md).
 name: Liquibase
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Liquibase {0} on {1}', inputs.operation, inputs.target) || github.event.pull_request.title }}
 
 on:
   pull_request:
@@ -7,6 +11,13 @@ on:
       - '.github/workflows/liquibase.yml'
   workflow_dispatch:
     inputs:
+      target:
+        description: Database to change (test on preview first; production runs only from main)
+        required: true
+        type: choice
+        options:
+          - preview
+          - production
       operation:
         description: Database operation (update applies new changesets; rollback undoes applied ones and can drop tables and data)
         required: true
@@ -21,13 +32,18 @@ on:
         default: 0
         type: number
       confirm_rollback:
-        description: "Rollback only: type ROLLBACK <count> exactly (for example ROLLBACK 1) to confirm. Leave empty for update."
+        description: "Rollback only: type ROLLBACK <target> <count> exactly (for example ROLLBACK preview 1) to confirm. Leave empty for update."
         required: false
         default: ""
         type: string
 
 permissions:
   contents: read
+
+# One run at a time for each database; a running migration is never cancelled.
+concurrency:
+  group: liquibase-${{ inputs.target || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   migration-check:
@@ -103,29 +119,48 @@ jobs:
             --url='jdbc:postgresql://127.0.0.1:5432/vroam_liquibase_test?sslmode=disable' \
             --username=vroam_ci --password=vroam_ci_only \
             --changelog-file=liquibase/db.changelog-master.yaml update
+          count_applied() {
+            docker run --rm --network host -e PGPASSWORD=vroam_ci_only postgres:16.4 \
+              psql -h 127.0.0.1 -U vroam_ci -d vroam_liquibase_test -v ON_ERROR_STOP=1 -Atc \
+              'SELECT count(*) FROM public.databasechangelog'
+          }
+          applied="$(count_applied)"
+          test "$applied" -gt 0
+          echo "Applied $applied changesets; rolling all of them back."
           docker run --rm --network host -v "$GITHUB_WORKSPACE:/liquibase/workspace" -w /liquibase/workspace liquibase/liquibase:4.31.1 \
             --url='jdbc:postgresql://127.0.0.1:5432/vroam_liquibase_test?sslmode=disable' \
             --username=vroam_ci --password=vroam_ci_only \
-            --changelog-file=liquibase/db.changelog-master.yaml rollback-count 72
+            --changelog-file=liquibase/db.changelog-master.yaml rollback-count "$applied"
+          test "$(count_applied)" -eq 0
           docker run --rm --network host -v "$GITHUB_WORKSPACE:/liquibase/workspace" -w /liquibase/workspace liquibase/liquibase:4.31.1 \
             --url='jdbc:postgresql://127.0.0.1:5432/vroam_liquibase_test?sslmode=disable' \
             --username=vroam_ci --password=vroam_ci_only \
             --changelog-file=liquibase/db.changelog-master.yaml update
+          test "$(count_applied)" -eq "$applied"
 
   supabase-deploy:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    environment: supabase-production
+    environment: supabase-${{ inputs.target }}
     steps:
       - uses: actions/checkout@v4
-      - name: Validate production changelog
+      - name: Check the target, branch and project
+        env:
+          TARGET: ${{ inputs.target }}
+          GIT_REF: ${{ github.ref }}
+          # A variable is enough (the project ref is not secret); a secret also works.
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF || secrets.SUPABASE_PROJECT_REF }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_DB_USERNAME: ${{ secrets.SUPABASE_DB_USERNAME }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: node liquibase/ci/check-target.mjs
+      - name: Validate changelog
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SUPABASE_DB_USERNAME: ${{ secrets.SUPABASE_DB_USERNAME }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
           set -euo pipefail
-          test -n "$SUPABASE_DB_URL" && test -n "$SUPABASE_DB_USERNAME" && test -n "$SUPABASE_DB_PASSWORD"
           docker run --rm -v "$GITHUB_WORKSPACE:/liquibase/workspace" -w /liquibase/workspace \
             -e SUPABASE_DB_URL -e SUPABASE_DB_USERNAME -e SUPABASE_DB_PASSWORD \
             liquibase/liquibase:4.31.1 \
@@ -150,6 +185,7 @@ jobs:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SUPABASE_DB_USERNAME: ${{ secrets.SUPABASE_DB_USERNAME }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          TARGET: ${{ inputs.target }}
           ROLLBACK_COUNT: ${{ inputs.rollback_count }}
           CONFIRM_ROLLBACK: ${{ inputs.confirm_rollback }}
         run: |
@@ -158,13 +194,21 @@ jobs:
             echo "rollback_count must be a positive whole number" >&2
             exit 1
           fi
-          if [[ "$CONFIRM_ROLLBACK" != "ROLLBACK $ROLLBACK_COUNT" ]]; then
-            echo "Refusing to roll back: confirm_rollback must be exactly \"ROLLBACK $ROLLBACK_COUNT\"." >&2
+          if [[ "$CONFIRM_ROLLBACK" != "ROLLBACK $TARGET $ROLLBACK_COUNT" ]]; then
+            echo "Refusing to roll back: confirm_rollback must be exactly \"ROLLBACK $TARGET $ROLLBACK_COUNT\"." >&2
             exit 1
           fi
-          echo "::warning::Rolling back $ROLLBACK_COUNT changeset(s) on production. This can drop tables, columns and data."
+          echo "::warning::Rolling back $ROLLBACK_COUNT changeset(s) on $TARGET. This can drop tables, columns and data."
           docker run --rm -v "$GITHUB_WORKSPACE:/liquibase/workspace" -w /liquibase/workspace \
             -e SUPABASE_DB_URL -e SUPABASE_DB_USERNAME -e SUPABASE_DB_PASSWORD \
             liquibase/liquibase:4.31.1 \
             --url="$SUPABASE_DB_URL" --username="$SUPABASE_DB_USERNAME" --password="$SUPABASE_DB_PASSWORD" \
             --changelog-file=liquibase/db.changelog-master.yaml rollback-count "$ROLLBACK_COUNT"
+      - name: Summary
+        if: always()
+        env:
+          TARGET: ${{ inputs.target }}
+          OPERATION: ${{ inputs.operation }}
+          RESULT: ${{ job.status }}
+        run: |
+          echo "### Liquibase $OPERATION on **$TARGET**: $RESULT" >> "$GITHUB_STEP_SUMMARY"
