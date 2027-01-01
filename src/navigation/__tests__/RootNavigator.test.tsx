@@ -1,5 +1,4 @@
 import { getStateFromPath, NavigationContainer } from '@react-navigation/native';
-import type { Session } from '@supabase/supabase-js';
 import {
   act,
   fireEvent,
@@ -83,6 +82,7 @@ import { linkingConfig } from '../linkingConfig';
 import { RootNavigator } from '../RootNavigator';
 import { SKELETON_DELAY_MS } from '../../components';
 import { listUpiApps, openUpiAppHome } from '../../../modules/upi-apps';
+import { testSession } from '../../platform/testing/fakeBackend';
 
 // The native module that lists installed UPI apps and opens one (VROAM-20).
 jest.mock('../../../modules/upi-apps', () => ({
@@ -94,20 +94,7 @@ jest.mock('expo-web-browser', () => ({
   openBrowserAsync: jest.fn().mockResolvedValue({ type: 'opened' }),
 }));
 
-const session: Session = {
-  access_token: 'test-access-token',
-  refresh_token: 'test-refresh-token',
-  expires_in: 3600,
-  token_type: 'bearer',
-  user: {
-    id: '00000000-0000-4000-8000-00000000000a',
-    aud: 'authenticated',
-    app_metadata: {},
-    user_metadata: { full_name: 'Test User', avatar_url: 'https://example.invalid/a.png' },
-    created_at: '2026-01-01T00:00:00Z',
-    email: 'test.user@example.invalid',
-  },
-};
+const session = testSession;
 
 const ok = { ok: true as const, data: null };
 

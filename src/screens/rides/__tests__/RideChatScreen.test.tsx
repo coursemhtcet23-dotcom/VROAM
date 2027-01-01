@@ -1,6 +1,6 @@
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import type { Session } from '@supabase/supabase-js';
+import type { Session } from '../../../platform/backend';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import {
@@ -20,19 +20,9 @@ import { RideChatScreen } from '../RideChatScreen';
 
 const ME = '00000000-0000-4000-8000-00000000000a';
 
-const session = {
-  access_token: 'test-access-token',
-  refresh_token: 'test-refresh-token',
-  expires_in: 3600,
-  token_type: 'bearer',
-  user: {
-    id: ME,
-    aud: 'authenticated',
-    app_metadata: {},
-    user_metadata: {},
-    created_at: '2026-01-01T00:00:00Z',
-  },
-} as Session;
+const session: Session = {
+  user: { id: ME, email: null, fullName: null, avatarUrl: null },
+};
 
 const auth: AuthContextValue = {
   state: { status: 'signedIn', session },

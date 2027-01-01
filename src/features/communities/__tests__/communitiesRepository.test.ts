@@ -1,5 +1,4 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
-
+import type { DatabaseFunctions } from '../../../platform/backend';
 import {
   COMMUNITY_PAGE_SIZE,
   createCommunitiesRepository,
@@ -19,7 +18,7 @@ const row = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-const clientWith = (rpc: jest.Mock) => ({ rpc }) as unknown as SupabaseClient;
+const clientWith = (rpc: jest.Mock): DatabaseFunctions => ({ rpc });
 
 describe('toCommunityError', () => {
   it.each([

@@ -1,5 +1,4 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
-
+import type { DatabaseFunctions } from '../../platform/backend';
 import type { GeoPoint } from '../location/places';
 import {
   contactDetailsRefusal,
@@ -601,7 +600,7 @@ export interface RidesRepository {
  * fare entry through changelog 009 and settlement through changelog 010 (amounts always
  * travel as integer paise).
  */
-export function createRidesRepository(client: SupabaseClient): RidesRepository {
+export function createRidesRepository(client: DatabaseFunctions): RidesRepository {
   return {
     async createRide({ requestKey, draft }) {
       if (!draft.departure)

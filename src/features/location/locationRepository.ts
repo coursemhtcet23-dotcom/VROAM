@@ -1,10 +1,9 @@
-import {
-  FunctionsFetchError,
-  FunctionsHttpError,
-  type PostgrestError,
-  type SupabaseClient,
-} from '@supabase/supabase-js';
-
+import type {
+  BackendError,
+  DatabaseFunctions,
+  ServerFunctionFailure,
+  ServerFunctions,
+} from '../../platform/backend';
 import { toRepositoryError } from '../onboarding/onboardingRepository';
 import { pointFrom, type GeoPoint, type PlaceSuggestion } from './places';
 
@@ -108,36 +107,26 @@ export interface LocationRepository {
   getCabLocations(rideId: string): Promise<LocationResult<CabLocations | null>>;
 }
 
-function fromPostgrest(error: Pick<PostgrestError, 'code' | 'message'>) {
+function fromDatabase(error: BackendError) {
   const kind = toRepositoryError(error).kind;
   return fail(
     kind === 'offline' ? 'offline' : kind === 'sessionExpired' ? 'sessionExpired' : 'unknown',
   );
 }
 
-/** Maps a functions.invoke error, reading the function's own error code where it sent one. */
-export async function toFunctionError(
-  error: unknown,
-): Promise<{ ok: false; error: LocationError }> {
-  if (error instanceof FunctionsFetchError) return fail('offline');
-  if (error instanceof FunctionsHttpError) {
-    const response: unknown = error.context;
-    const status = response instanceof Response ? response.status : null;
-    let code: unknown = null;
-    if (response instanceof Response) {
-      try {
-        code = ((await response.json()) as { error?: unknown } | null)?.error;
-      } catch {
-        code = null;
-      }
-    }
-    if (status === 401) return fail('sessionExpired');
-    if (code === 'user_limit') return fail('userLimit');
-    if (code === 'daily_limit') return fail('dailyLimit');
-    if (code === 'busy' || status === 503 || status === 429) return fail('busy');
-    return fail('provider');
-  }
-  return fail('unknown');
+/** Maps a failed server function call, reading the function's own error code where it sent one. */
+export function toFunctionError(error: ServerFunctionFailure): {
+  ok: false;
+  error: LocationError;
+} {
+  if (error.kind === 'network') return fail('offline');
+  if (error.kind === 'other') return fail('unknown');
+  const code = (error.body as { error?: unknown } | null)?.error;
+  if (error.status === 401) return fail('sessionExpired');
+  if (code === 'user_limit') return fail('userLimit');
+  if (code === 'daily_limit') return fail('dailyLimit');
+  if (code === 'busy' || error.status === 503 || error.status === 429) return fail('busy');
+  return fail('provider');
 }
 
 function parsePlace(row: unknown, source: PlaceSuggestion['source'], index: number) {
@@ -241,18 +230,22 @@ export function parseCabLocations(rows: unknown): CabLocations | null | 'invalid
   };
 }
 
-export function createLocationRepository(client: SupabaseClient): LocationRepository {
+export function createLocationRepository(
+  client: DatabaseFunctions & { functions: ServerFunctions },
+): LocationRepository {
   return {
     async listPopularPlaces() {
       const { data, error } = await client.rpc('list_popular_places');
-      if (error) return fromPostgrest(error);
+      if (error) return fromDatabase(error);
       const places = parsePlaces(data, 'popular');
       return places ? { ok: true, data: places } : fail('unknown');
     },
 
     async search(text, near) {
       const { data, error } = await client.functions.invoke('geo-search', {
-        body: { kind: 'search', text, near },
+        kind: 'search',
+        text,
+        near,
       });
       if (error) return toFunctionError(error);
       const places = parsePlaces((data as { places?: unknown } | null)?.places, 'search');
@@ -261,7 +254,8 @@ export function createLocationRepository(client: SupabaseClient): LocationReposi
 
     async reverse(point) {
       const { data, error } = await client.functions.invoke('geo-search', {
-        body: { kind: 'reverse', point },
+        kind: 'reverse',
+        point,
       });
       if (error) return toFunctionError(error);
       if (typeof data !== 'object' || data === null || !('place' in data)) return fail('provider');
@@ -275,7 +269,7 @@ export function createLocationRepository(client: SupabaseClient): LocationReposi
 
     async getRideLocations(rideId) {
       const { data, error } = await client.rpc('get_ride_locations', { p_ride_id: rideId });
-      if (error) return fromPostgrest(error);
+      if (error) return fromDatabase(error);
       const row = Array.isArray(data) && data.length === 1 ? parseRideLocations(data[0]) : null;
       return row ? { ok: true, data: row } : fail('unknown');
     },
@@ -284,7 +278,7 @@ export function createLocationRepository(client: SupabaseClient): LocationReposi
       const { data, error } = await client.rpc('list_ride_rider_locations', {
         p_ride_id: rideId,
       });
-      if (error) return fromPostgrest(error);
+      if (error) return fromDatabase(error);
       if (!Array.isArray(data)) return fail('unknown');
       const rows = data.map(parseRiderLocation);
       return rows.every((r): r is RiderLocation => r !== null)
@@ -294,7 +288,7 @@ export function createLocationRepository(client: SupabaseClient): LocationReposi
 
     async getCabLocations(rideId) {
       const { data, error } = await client.rpc('get_ride_cab_locations', { p_ride_id: rideId });
-      if (error) return fromPostgrest(error);
+      if (error) return fromDatabase(error);
       const parsed = parseCabLocations(data);
       return parsed === 'invalid' ? fail('unknown') : { ok: true, data: parsed };
     },

@@ -33,7 +33,7 @@ flowchart LR
     Functions -->|Creator's UPI ID for a payment QR or copy-and-pay| UPI[Rider's UPI app]
 ```
 
-Never put a Supabase service-role key in the client. A privileged server function should validate the caller and requested action, and only then perform an operation that needs elevated access. The MVP can use Supabase-managed services; add independently deployed services only when measured load or operational needs justify them.
+Never put a Supabase service-role key in the client. A privileged server function should validate the caller and requested action, and only then perform an operation that needs elevated access. In the app, Supabase sits behind VROAM's own interface (`src/platform/backend.ts`), and in the database every Supabase-only action is in a `platform_*` function, so a later move to another PostgreSQL stays possible (VROAM-26, [AWS_MIGRATION.md](AWS_MIGRATION.md)). The MVP can use Supabase-managed services; add independently deployed services only when measured load or operational needs justify them.
 
 ## Entity relationship diagram
 

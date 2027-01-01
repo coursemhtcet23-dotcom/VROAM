@@ -1,11 +1,10 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
-
+import type {
+  ChannelConnection,
+  ChannelSubscription,
+  DatabaseFunctions,
+  LiveUpdates,
+} from '../../platform/backend';
 import { parseLiveSignal, type LiveSignal } from './liveSignals';
-import {
-  listenOnUserChannel,
-  type ChannelConnection,
-  type ChannelSubscription,
-} from './userChannel';
 
 /** Which open screen a heartbeat is for: one ride, or one community's ride list. */
 export type LiveViewingKind = 'ride' | 'feed';
@@ -24,10 +23,10 @@ export interface LiveRepository {
   setViewing(kind: LiveViewingKind, targetId: string, viewing: boolean): Promise<boolean>;
 }
 
-export function createLiveRepository(client: SupabaseClient): LiveRepository {
+export function createLiveRepository(client: DatabaseFunctions & LiveUpdates): LiveRepository {
   return {
     subscribe(userId, onSignal, onConnection) {
-      return listenOnUserChannel(client, userId, {
+      return client.listenToUser(userId, {
         onEvent(event, payload) {
           const signal = parseLiveSignal(event, payload);
           if (signal) onSignal(signal);

@@ -74,6 +74,7 @@ The product should limit exposure of phone numbers and UPI details. Authenticati
 - **[Map locations](docs/MAP_LOCATIONS.md)** — the location picker, who can see exact pins, address-search limits, owner steps, privacy drafts and device tests (VROAM-17).
 - **[UPI ID format validation and privacy](docs/UPI_VALIDATION.md)** — MVP input-check policy, limitations, privacy rules, and tests.
 - **[Release runbook and Play Store checklist](docs/RELEASE.md)** — environment and OAuth configuration, migrations, privilege verification, Android builds, Play Console steps, known limitations and the readiness checklist.
+- **[Moving from Supabase to AWS](docs/AWS_MIGRATION.md)** — when a move would make sense, what replaces what, costs, steps, tested scripts and how to go back (VROAM-26). Nothing is built on AWS.
 - **[Public pages](site/)** — the privacy policy and “Delete your VROAM account” pages published to GitHub Pages (only `site/` is published). [docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md) is the superseded internal draft.
 - **[Liquibase migrations and pipeline](liquibase/README.md)** — schema changelog, explicit rollback, local commands, credential setup, and GitHub Actions validation/deployment.
 

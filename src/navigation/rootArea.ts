@@ -2,7 +2,7 @@ import type { AuthState } from '../features/auth/AuthProvider';
 import type { OnboardingState } from '../features/onboarding/OnboardingProvider';
 
 /**
- * Which navigation area is mounted. Only a real Supabase session (`signedIn`) can reach
+ * Which navigation area is mounted. Only a real backend session (`signedIn`) can reach
  * `setup` or `main`; profile data alone never signs anyone in.
  */
 export type RootArea =

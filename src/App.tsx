@@ -28,9 +28,9 @@ import { createPushRepository } from './features/push/pushRepository';
 import { PushProvider } from './features/push/PushProvider';
 import { createRidesRepository } from './features/rides/ridesRepository';
 import { RidesRepositoryProvider } from './features/rides/RidesProvider';
-import { getSupabaseClient } from './lib/supabase';
 import { linking } from './navigation/linking';
 import { RootNavigator } from './navigation/RootNavigator';
+import { getBackend } from './platform';
 import { colors } from './theme';
 
 void SplashScreen.preventAutoHideAsync();
@@ -47,15 +47,15 @@ const navigationTheme: Theme = {
   },
 };
 
-/** Connects onboarding, community, ride, admin, push, location, chat and live-update data to the current Supabase user. */
+/** Connects onboarding, community, ride, admin, push, location, chat and live-update data to the signed-in user. */
 function SessionScopedData({ children }: { children: ReactNode }) {
   const { state } = useAuth();
   const userId = state.status === 'signedIn' ? state.session.user.id : null;
   const signedIn = state.status === 'signedIn';
-  // A session only exists when the client was created successfully, so this cannot throw here.
+  // A session only exists when the backend was created successfully, so this cannot throw here.
   const repositories = useMemo(() => {
     if (!signedIn) return null;
-    const client = getSupabaseClient();
+    const client = getBackend();
     return {
       onboarding: createOnboardingRepository(client),
       communities: createCommunitiesRepository(client),
@@ -123,7 +123,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <AuthProvider getClient={getSupabaseClient}>
+      <AuthProvider getBackend={getBackend}>
         <SessionScopedData>
           <NavigationContainer linking={linking} theme={navigationTheme}>
             <RootNavigator />

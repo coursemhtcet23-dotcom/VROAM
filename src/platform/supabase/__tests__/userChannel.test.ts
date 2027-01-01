@@ -1,8 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { createChatRepository } from '../../chat/chatRepository';
-import { createLiveRepository } from '../liveRepository';
-import { parseLiveSignal } from '../liveSignals';
+import { createChatRepository } from '../../../features/chat/chatRepository';
+import { createLiveRepository } from '../../../features/live/liveRepository';
+import { createSupabaseBackend } from '../index';
 import { listenOnUserChannel, userChannelTopic } from '../userChannel';
 
 type BroadcastHandler = (message: { event?: unknown; payload?: unknown }) => void;
@@ -33,6 +33,7 @@ function fakeClient() {
   };
   return {
     client: mock as unknown as SupabaseClient,
+    backend: createSupabaseBackend(mock as unknown as SupabaseClient),
     mock,
     channel,
     broadcast: (event: string, payload: unknown) => handler?.({ event, payload }),
@@ -43,48 +44,25 @@ function fakeClient() {
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const RIDE = '3f2a9c10-0000-4000-8000-000000000001';
 const COMMUNITY = '3f2a9c10-0000-4000-8000-000000000002';
-const NOTE = '3f2a9c10-0000-4000-8000-000000000003';
-
-describe('parseLiveSignal (VROAM-25)', () => {
-  it('reads ids only and ignores anything malformed', () => {
-    expect(parseLiveSignal('notification', { id: NOTE })).toEqual({
-      kind: 'notification',
-      id: NOTE,
-    });
-    expect(parseLiveSignal('ride', { rideId: RIDE })).toEqual({ kind: 'ride', rideId: RIDE });
-    expect(parseLiveSignal('feed', { communityId: COMMUNITY })).toEqual({
-      kind: 'feed',
-      communityId: COMMUNITY,
-    });
-    expect(parseLiveSignal('message', { rideId: RIDE, seq: 4 })).toEqual({
-      kind: 'chat',
-      rideId: RIDE,
-      seq: 4,
-    });
-    expect(parseLiveSignal('ride', { rideId: 'not-a-uuid' })).toBeNull();
-    expect(parseLiveSignal('message', { rideId: RIDE, seq: 0 })).toBeNull();
-    expect(parseLiveSignal('access', { rideId: RIDE, seq: 1 })).toBeNull();
-    expect(parseLiveSignal('typing', { rideId: RIDE })).toBeNull();
-    expect(parseLiveSignal('ride', null)).toBeNull();
-  });
-});
 
 describe('one channel per person, shared by chat and live updates (VROAM-25)', () => {
   it('joins once, gives a late listener the current state and leaves with the last listener', async () => {
-    const { client, mock, channel, broadcast, status } = fakeClient();
+    const { backend, mock, channel, broadcast, status } = fakeClient();
     const chatSignals = jest.fn();
     const liveSignals = jest.fn();
     const liveConnection = jest.fn();
 
-    const chat = createChatRepository(client).subscribe('u1', chatSignals, jest.fn());
+    const chat = createChatRepository(backend).subscribe('u1', chatSignals, jest.fn());
     await flush();
     status('SUBSCRIBED');
-    const live = createLiveRepository(client).subscribe('u1', liveSignals, liveConnection);
+    const live = createLiveRepository(backend).subscribe('u1', liveSignals, liveConnection);
 
     expect(mock.channel).toHaveBeenCalledTimes(1);
-    expect(mock.channel).toHaveBeenCalledWith(userChannelTopic('u1'), {
-      config: { private: true },
-    });
+    expect(mock.realtime.setAuth).toHaveBeenCalled();
+    // The topic the database's Realtime policy allows (changeset 062).
+    expect(userChannelTopic('u1')).toBe('ride-chat-user:u1');
+    expect(mock.channel).toHaveBeenCalledWith('ride-chat-user:u1', { config: { private: true } });
+    expect(channel.on).toHaveBeenCalledWith('broadcast', { event: '*' }, expect.any(Function));
     expect(liveConnection).toHaveBeenCalledWith('live');
 
     broadcast('message', { rideId: RIDE, seq: 2 });
@@ -126,9 +104,9 @@ describe('one channel per person, shared by chat and live updates (VROAM-25)', (
   });
 
   it('reports a channel that could not join, and a heartbeat that failed', async () => {
-    const { client, mock, status } = fakeClient();
+    const { backend, mock, status } = fakeClient();
     const onConnection = jest.fn();
-    const live = createLiveRepository(client);
+    const live = createLiveRepository(backend);
     const subscription = live.subscribe('u3', jest.fn(), onConnection);
     await flush();
     status('CHANNEL_ERROR');

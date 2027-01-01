@@ -1,5 +1,5 @@
 // Push dispatch logic for the push-dispatch Edge Function (VROAM-16). Plain TypeScript with
-// no Deno or npm imports, so Jest can test it; index.ts wires it to Supabase and fetch.
+// no Deno or npm imports, so Jest can test it; handler.ts wires it to the database and fetch.
 //
 // One run:
 //   1. claim queued pushes (the database locks them, so two runs never take the same one),

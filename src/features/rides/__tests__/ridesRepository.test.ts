@@ -1,5 +1,4 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
-
+import type { DatabaseFunctions } from '../../../platform/backend';
 import { emptyDraft } from '../rideDraft';
 import { noFilters } from '../rideFilters';
 import {
@@ -11,7 +10,7 @@ import {
   toRideError,
 } from '../ridesRepository';
 
-const clientWith = (rpc: jest.Mock) => ({ rpc }) as unknown as SupabaseClient;
+const clientWith = (rpc: jest.Mock): DatabaseFunctions => ({ rpc });
 
 const draft = {
   ...emptyDraft(),

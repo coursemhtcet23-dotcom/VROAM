@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import * as SecureStore from 'expo-secure-store';
 
-import { readClientEnv } from '../config/env';
+import { readClientEnv } from './env';
 import { createChunkedSecureStorage } from './secureSessionStorage';
 
 let client: SupabaseClient | null = null;

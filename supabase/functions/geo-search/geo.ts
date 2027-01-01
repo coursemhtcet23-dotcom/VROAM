@@ -1,5 +1,5 @@
-// geo-search logic (VROAM-17), kept free of Deno APIs so Jest can test it. The Deno entry is
-// index.ts. It validates a signed-in user's request, reserves it against VROAM's limits
+// geo-search logic (VROAM-17), kept free of Deno APIs so Jest can test it. The HTTP handling
+// is in handler.ts. It validates a signed-in user's request, reserves it against VROAM's limits
 // (public.reserve_geo_request), then asks the address provider. Search text and
 // coordinates are never logged or stored.
 

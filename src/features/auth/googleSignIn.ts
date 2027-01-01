@@ -1,5 +1,4 @@
-import type { AuthError, SupabaseClient } from '@supabase/supabase-js';
-
+import type { BackendAuth } from '../../platform/backend';
 import { parseAuthCallbackUrl, type AuthCallbackParams } from './oauthCallback';
 
 export type SignInFailureReason =
@@ -7,7 +6,7 @@ export type SignInFailureReason =
 
 /**
  * Outcome of a sign-in attempt. `completed` only means the code exchange succeeded; the UI
- * treats the user as signed in solely from the Supabase session state.
+ * treats the user as signed in solely from the backend's session state.
  */
 export type GoogleSignInResult =
   { kind: 'completed' } | { kind: 'cancelled' } | { kind: 'failed'; reason: SignInFailureReason };
@@ -15,7 +14,7 @@ export type GoogleSignInResult =
 export type AuthSessionResult = { type: 'success'; url: string } | { type: string };
 
 export interface GoogleSignInDeps {
-  auth: Pick<SupabaseClient['auth'], 'signInWithOAuth' | 'exchangeCodeForSession'>;
+  auth: Pick<BackendAuth, 'startGoogleSignIn' | 'finishSignIn'>;
   openAuthSession: (url: string, redirectUrl: string) => Promise<AuthSessionResult>;
   redirectUrl: string;
 }
@@ -28,13 +27,6 @@ export const signInFailureMessages: Record<SignInFailureReason, string> = {
   providerUnavailable: 'Google sign-in isn’t available right now. Please try again later.',
   unknown: 'Something went wrong while signing in. Please try again.',
 };
-
-const isNetworkError = (error: { name?: string; message?: string }): boolean =>
-  error.name === 'AuthRetryableFetchError' ||
-  /network request failed|failed to fetch|network error/i.test(error.message ?? '');
-
-const classify = (error: AuthError | Error): SignInFailureReason =>
-  isNetworkError(error) ? 'offline' : 'exchangeFailed';
 
 const fromCallbackError = (params: Extract<AuthCallbackParams, { kind: 'error' }>) =>
   params.error === 'access_denied' ? 'denied' : 'providerUnavailable';
@@ -57,14 +49,8 @@ export async function completeSignInFromParams(
   if (existing) return existing;
 
   const exchange = (async (): Promise<GoogleSignInResult> => {
-    try {
-      const { data, error } = await auth.exchangeCodeForSession(params.code);
-      if (error) return { kind: 'failed', reason: classify(error) };
-      if (!data.session) return { kind: 'failed', reason: 'exchangeFailed' };
-      return { kind: 'completed' };
-    } catch (error) {
-      return { kind: 'failed', reason: error instanceof Error ? classify(error) : 'unknown' };
-    }
+    const result = await auth.finishSignIn(params.code);
+    return result.ok ? { kind: 'completed' } : { kind: 'failed', reason: result.reason };
   })();
   inFlightExchanges.set(params.code, exchange);
   return exchange;
@@ -74,35 +60,18 @@ export function completeSignInFromUrl(auth: GoogleSignInDeps['auth'], url: strin
   return completeSignInFromParams(auth, parseAuthCallbackUrl(url));
 }
 
-/** Supabase Google OAuth with PKCE through the system browser auth session. */
+/** Google sign-in (OAuth with PKCE) through the system browser auth session. */
 export async function signInWithGoogle({
   auth,
   openAuthSession,
   redirectUrl,
 }: GoogleSignInDeps): Promise<GoogleSignInResult> {
-  let authorizeUrl: string;
-  try {
-    const { data, error } = await auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: redirectUrl, skipBrowserRedirect: true },
-    });
-    if (error || !data.url) {
-      return {
-        kind: 'failed',
-        reason: error && isNetworkError(error) ? 'offline' : 'providerUnavailable',
-      };
-    }
-    authorizeUrl = data.url;
-  } catch (error) {
-    return {
-      kind: 'failed',
-      reason: error instanceof Error && isNetworkError(error) ? 'offline' : 'unknown',
-    };
-  }
+  const start = await auth.startGoogleSignIn(redirectUrl);
+  if (!start.ok) return { kind: 'failed', reason: start.reason };
 
   let result: AuthSessionResult;
   try {
-    result = await openAuthSession(authorizeUrl, redirectUrl);
+    result = await openAuthSession(start.url, redirectUrl);
   } catch {
     return { kind: 'failed', reason: 'unknown' };
   }

@@ -15,7 +15,6 @@ import {
   loadChangesets,
   rollbackChangesets,
   sqlStateOf,
-  SUPABASE_AUTH_SIGN_IN_TABLES,
 } from './harness.mjs';
 
 const changesets = loadChangesets();
@@ -42,7 +41,6 @@ const DROPOFF = { alice: [19.0176, 72.8562], amy: [19.0402, 72.8615], bob: [19.0
 
 async function freshDatabase() {
   const db = await createDatabase();
-  await db.exec(SUPABASE_AUTH_SIGN_IN_TABLES);
   await applyChangesets(db, changesets);
   const people = Object.entries({ ...NAMES, [ids.admin]: 'Admin', [ids.olga]: 'Olga' });
   await db.exec(`
@@ -153,7 +151,6 @@ describe('changelog 019 round trip', () => {
   it('starts every existing request and seat without the new notice', async () => {
     const db = await createDatabase();
     try {
-      await db.exec(SUPABASE_AUTH_SIGN_IN_TABLES);
       const before019 = changesets.filter((cs) => !vroam22.includes(cs));
       await applyChangesets(db, before019);
       const people = Object.entries({ ...NAMES, [ids.admin]: 'Admin' });

@@ -1,5 +1,4 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
-
+import type { DatabaseFunctions } from '../../../platform/backend';
 import { myJoinRequest, myRideMembership } from '../../../../jest/rideFixtures';
 import {
   isBeforeStart,
@@ -11,7 +10,7 @@ import {
 } from '../rideLifecycle';
 import { createRidesRepository, toRideError } from '../ridesRepository';
 
-const clientWith = (rpc: jest.Mock) => ({ rpc }) as unknown as SupabaseClient;
+const clientWith = (rpc: jest.Mock): DatabaseFunctions => ({ rpc });
 
 const memberRow = {
   id: 'm1',

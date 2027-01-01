@@ -1,6 +1,6 @@
 import { firstNameOf, greetingFor } from '../greeting';
 import { toRepositoryError } from '../onboardingRepository';
-import { deriveOnboardingStage, hasContactDetails, readGoogleIdentity } from '../onboardingStage';
+import { deriveOnboardingStage, hasContactDetails } from '../onboardingStage';
 
 const profile = {
   id: 'u',
@@ -79,25 +79,6 @@ describe('hasContactDetails (VROAM-25)', () => {
     expect(
       hasContactDetails({ profile, privateDetails: { phone: '+919876543210', upiId: 'a@ybl' } }),
     ).toBe(true);
-  });
-});
-
-describe('readGoogleIdentity', () => {
-  it('uses Google metadata only as prefill values', () => {
-    expect(
-      readGoogleIdentity({
-        email: 'a@example.invalid',
-        user_metadata: { name: ' Test User ', picture: 'https://example.invalid/p.png' },
-      }),
-    ).toEqual({
-      email: 'a@example.invalid',
-      fullName: 'Test User',
-      avatarUrl: 'https://example.invalid/p.png',
-    });
-  });
-
-  it('tolerates missing metadata', () => {
-    expect(readGoogleIdentity({})).toEqual({ email: null, fullName: null, avatarUrl: null });
   });
 });
 

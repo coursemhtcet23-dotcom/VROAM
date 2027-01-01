@@ -1,17 +1,6 @@
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 
-/** The state of the person's own live-update channel. */
-export type ChannelConnection = 'connecting' | 'live' | 'down';
-
-export interface ChannelListener {
-  onEvent(event: unknown, payload: unknown): void;
-  onConnection(state: ChannelConnection): void;
-}
-
-export interface ChannelSubscription {
-  /** Stops listening; the channel (and, with no other channel, the connection) closes with the last listener. */
-  close(): void;
-}
+import type { ChannelConnection, ChannelListener, ChannelSubscription } from '../backend';
 
 /** The person's own private channel; the database lets only them receive on it (changeset 062). */
 export const userChannelTopic = (userId: string) => `ride-chat-user:${userId}`;

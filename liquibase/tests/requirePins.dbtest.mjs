@@ -18,7 +18,6 @@ import {
   loadChangesets,
   rollbackChangesets,
   sqlStateOf,
-  SUPABASE_AUTH_SIGN_IN_TABLES,
 } from './harness.mjs';
 
 const changesets = loadChangesets();
@@ -58,7 +57,6 @@ const BAD_PINS = [
 
 async function freshDatabase(list = changesets) {
   const db = await createDatabase();
-  await db.exec(SUPABASE_AUTH_SIGN_IN_TABLES);
   await applyChangesets(db, list);
   const people = Object.entries({ ...NAMES, [ids.admin]: 'Admin' });
   await db.exec(`

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
-import { applyChangesets, asCaller, createDatabase, loadChangesets, SUPABASE_AUTH_SIGN_IN_TABLES, TEST_PINS } from './harness.mjs';
+import { applyChangesets, asCaller, createDatabase, loadChangesets, TEST_PINS } from './harness.mjs';
 
 export const changesets = loadChangesets();
 export const vroam21 = changesets.filter((cs) => cs.file.endsWith('018-ride-chat.sql'));
@@ -52,8 +52,6 @@ const STAFF = new Set([ids.admin, ids.mod]);
  */
 export async function freshDatabase({ terms = true } = {}) {
   const db = await createDatabase();
-  await db.exec(`CREATE ROLE service_role NOLOGIN; GRANT USAGE ON SCHEMA public TO service_role;`);
-  await db.exec(SUPABASE_AUTH_SIGN_IN_TABLES);
   await applyChangesets(db, changesets);
   const people = Object.entries(NAMES);
   const communityB = new Set([ids.olga]);

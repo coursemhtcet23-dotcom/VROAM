@@ -1,5 +1,4 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
-
+import type { DatabaseFunctions } from '../../../platform/backend';
 import {
   DROPOFF_PIN_MISSING,
   parseJoinOutcome,
@@ -11,7 +10,7 @@ import {
 } from '../joinRequests';
 import { createRidesRepository, toRideError } from '../ridesRepository';
 
-const clientWith = (rpc: jest.Mock) => ({ rpc }) as unknown as SupabaseClient;
+const clientWith = (rpc: jest.Mock): DatabaseFunctions => ({ rpc });
 // Made-up points.
 const PICKUP = { lat: 19.2041, lng: 72.8514 };
 const DROPOFF = { lat: 19.0176, lng: 72.8562 };
