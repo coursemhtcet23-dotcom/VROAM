@@ -109,10 +109,12 @@ Builds (profiles are in `eas.json`):
 ```sh
 eas build --platform android --profile preview      # installable APK for testers' phones
 eas build --platform android --profile production   # signed .aab for Google Play
+eas build --platform android --profile production-apk   # production database, as an APK for the team's phones
 ```
 
 Or start a build from GitHub without a terminal: **Actions → EAS build → Run workflow** ([`.github/workflows/eas-build.yml`](../.github/workflows/eas-build.yml)), choose the profile and type the branch (default `main`). The job checks out that branch and starts the build on EAS without waiting; follow it and download the app on expo.dev. One-time setup: an Expo access token in the repository secret `EXPO_TOKEN`, and a required reviewer on the GitHub environment `eas-production` (GitHub creates `eas-preview` and `eas-production` on first use, without rules). Production builds are refused unless the branch is `main`. The workflow doesn't submit to Google Play or run Liquibase.
 
+- `production-apk` is only for the team's own checks on production before the app is on Google Play. It uses the production database, so rides and payments made with it are real records. Uninstall it before installing VROAM from Google Play, which signs the app with a different key.
 - Let EAS generate and keep the Android upload key the first time. The version code is managed remotely by EAS and increases on every production build; raise `expo.version` in `app.json` for user-visible releases.
 - **The first .aab must be uploaded by hand** in Play Console (Testing → Internal testing → Create release). After that, `eas submit --platform android --profile production` can upload to the internal track as a draft (it needs a Google Play service-account JSON key, kept outside the repo).
 
