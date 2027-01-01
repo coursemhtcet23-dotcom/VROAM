@@ -84,11 +84,13 @@ runAsScript(import.meta.url, async () => {
     const at = await one(
       target,
       `SELECT current_setting('server_version') AS version, current_setting('server_version_num')::int AS num,
-         to_regclass('public.databasechangelog') IS NOT NULL AS ready`,
+         to_regclass('public.databasechangelog') IS NOT NULL AS ready,
+         has_parameter_privilege('session_replication_role', 'SET') AS can_copy`,
     );
     console.log(`Target: PostgreSQL ${at.version}`);
     const major = Number(info.version.split('.')[0]);
     if (Math.floor(at.num / 10000) < major) problems.push(`The target's PostgreSQL is older than the source's (${major})`);
+    if (!at.can_copy) problems.push('The target user may not set session_replication_role, which copy.mjs needs');
     if (!at.ready) {
       problems.push('The target has no VROAM tables yet: run compat/standard-postgres.sql, then Liquibase update');
     } else {
