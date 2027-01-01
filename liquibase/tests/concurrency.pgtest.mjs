@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
-import { loadChangesets, SUPABASE_AUTH_SIGN_IN_TABLES, SUPABASE_STUB, TEST_PIN_COLUMNS, TEST_PIN_VALUES } from './harness.mjs';
+import { loadChangesets, STANDARD_POSTGRES, SUPABASE_DEFAULT_GRANTS, TEST_PIN_COLUMNS, TEST_PIN_VALUES } from './harness.mjs';
 
 const exe = (name) => (process.platform === 'win32' ? `${name}.exe` : name);
 
@@ -128,8 +128,8 @@ describe('real PostgreSQL (disposable cluster)', { skip: binDir ? false : 'Postg
     );
     assert.equal(start.status, 0, `pg_ctl start failed; see ${join(dataDir, 'server.log')}`);
     sql(`CREATE DATABASE ${DB};`, 'postgres');
-    sql(SUPABASE_STUB);
-    sql(SUPABASE_AUTH_SIGN_IN_TABLES);
+    sql(STANDARD_POSTGRES);
+    sql(SUPABASE_DEFAULT_GRANTS);
   });
 
   after(() => {

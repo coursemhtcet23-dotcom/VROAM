@@ -65,49 +65,13 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
-      - name: Create Supabase Auth and Realtime stub for migration tests
-        # Mirrors the Supabase objects the changelog references: auth.users, the anon and
-        # authenticated API roles, auth.uid(), Supabase's default grants on public tables, and the
-        # Realtime objects ride chat uses (realtime.messages, topic(), send())
-        # (changelog 002 revokes those grants, so the stub must create them).
+      - name: Prepare a standard PostgreSQL
+        # Everything the changelogs expect from Supabase comes from this one file (VROAM-26), so
+        # this check also proves that VROAM's database runs without Supabase.
         run: |
           docker run --rm -i --network host -e PGPASSWORD=vroam_ci_only postgres:16.4 \
-            psql -h 127.0.0.1 -U vroam_ci -d vroam_liquibase_test -v ON_ERROR_STOP=1 <<'SQL'
-          CREATE ROLE anon NOLOGIN;
-          CREATE ROLE authenticated NOLOGIN;
-          CREATE SCHEMA auth;
-          CREATE TABLE auth.users (id uuid PRIMARY KEY);
-          CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
-            SELECT COALESCE(
-              NULLIF(current_setting('request.jwt.claim.sub', true), ''),
-              (NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')
-            )::uuid
-          $$;
-          GRANT USAGE ON SCHEMA auth, public TO anon, authenticated;
-          ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated;
-          ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated;
-          CREATE SCHEMA realtime;
-          CREATE TABLE realtime.messages (
-            id bigserial PRIMARY KEY,
-            topic text NOT NULL,
-            extension text NOT NULL,
-            payload jsonb,
-            event text,
-            private boolean NOT NULL DEFAULT false,
-            inserted_at timestamptz NOT NULL DEFAULT now()
-          );
-          ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;
-          CREATE FUNCTION realtime.topic() RETURNS text LANGUAGE sql STABLE AS $$
-            SELECT NULLIF(current_setting('realtime.topic', true), '')
-          $$;
-          CREATE FUNCTION realtime.send(payload jsonb, event text, topic text, private boolean DEFAULT true)
-          RETURNS void LANGUAGE sql AS $$
-            INSERT INTO realtime.messages (topic, extension, payload, event, private)
-            VALUES ($3, 'broadcast', $1, $2, $4)
-          $$;
-          GRANT USAGE ON SCHEMA realtime TO anon, authenticated;
-          GRANT SELECT ON realtime.messages TO authenticated;
-          SQL
+            psql -h 127.0.0.1 -U vroam_ci -d vroam_liquibase_test -v ON_ERROR_STOP=1 \
+            < liquibase/compat/standard-postgres.sql
       - name: Validate, apply, rollback, and re-apply changelog
         run: |
           set -euo pipefail

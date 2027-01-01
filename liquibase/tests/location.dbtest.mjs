@@ -15,7 +15,6 @@ import {
   loadChangesets,
   rollbackChangesets,
   sqlStateOf,
-  SUPABASE_AUTH_SIGN_IN_TABLES,
 } from './harness.mjs';
 
 const changesets = loadChangesets();
@@ -43,8 +42,6 @@ const PLACE_IDS = [1, 2, 3, 4, 5].map((n) => `7a000000-0000-4000-8000-0000000000
 /** A database with service_role (Supabase's Edge Function role) and the auth tables. */
 async function freshDatabase() {
   const db = await createDatabase();
-  await db.exec(`CREATE ROLE service_role NOLOGIN; GRANT USAGE ON SCHEMA public TO service_role;`);
-  await db.exec(SUPABASE_AUTH_SIGN_IN_TABLES);
   await applyChangesets(db, changesets);
   await db.exec(`
     INSERT INTO auth.users (id) VALUES ('${ids.admin}'), ('${ids.cara}'), ('${ids.alice}'),

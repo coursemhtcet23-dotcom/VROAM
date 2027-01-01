@@ -19,7 +19,6 @@ import {
   createDatabase,
   loadChangesets,
   rollbackChangesets,
-  SUPABASE_AUTH_SIGN_IN_TABLES,
   withoutContactFixture,
 } from './harness.mjs';
 import { TERMS } from './rideChatFixtures.mjs';
@@ -69,7 +68,6 @@ const NOT_REMOVABLE = { code: '23514', hint: 'VRK02' };
 
 async function freshDatabase(list = changesets) {
   const db = await createDatabase();
-  await db.exec(SUPABASE_AUTH_SIGN_IN_TABLES);
   await applyChangesets(db, list);
   await withoutContactFixture(db);
   const people = [[ids.admin, 'Admin'], [ids.cara, 'Cara Shah'], [ids.alice, 'Alice Iyer'], [ids.lena, 'Lena Roy']];

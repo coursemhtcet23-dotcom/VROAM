@@ -15,7 +15,6 @@ import {
   loadChangesets,
   rollbackChangesets,
   sqlStateOf,
-  SUPABASE_AUTH_SIGN_IN_TABLES,
   TEST_PINS,
 } from './harness.mjs';
 
@@ -40,8 +39,6 @@ const hoursFromNow = (hours) => new Date(Date.now() + hours * 3_600_000).toISOSt
 /** A database with service_role (Supabase's Edge Function role) and the auth tables. */
 async function freshDatabase() {
   const db = await createDatabase();
-  await db.exec(`CREATE ROLE service_role NOLOGIN; GRANT USAGE ON SCHEMA public TO service_role;`);
-  await db.exec(SUPABASE_AUTH_SIGN_IN_TABLES);
   await applyChangesets(db, changesets);
   await db.exec(`
     INSERT INTO auth.users (id) VALUES ('${ids.admin}'), ('${ids.cara}'), ('${ids.alice}'),
@@ -121,7 +118,7 @@ describe('changelog 015 round trip', () => {
                'notifications_request_push_dispatch', 'account_deletions_remove_push_devices',
                'push_devices_drop_queue_on_owner_change', 'push_devices_set_updated_at')) AS triggers,
             (SELECT count(*)::int FROM pg_proc
-               WHERE proname LIKE '%push%' AND proname NOT LIKE '%ride_chat%') AS functions`)
+               WHERE proname LIKE '%push%' AND proname NOT LIKE '%ride_chat%' AND proname NOT LIKE 'platform%') AS functions`)
         ).rows[0];
       await applyChangesets(db, changesets);
       assert.deepEqual(await objects(), { tables: 2, triggers: 5, functions: 13 });

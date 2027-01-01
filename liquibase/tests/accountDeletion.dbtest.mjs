@@ -15,7 +15,6 @@ import {
   loadChangesets,
   rollbackChangesets,
   sqlStateOf,
-  SUPABASE_AUTH_SIGN_IN_TABLES,
   TEST_PINS,
 } from './harness.mjs';
 
@@ -53,7 +52,6 @@ const people = Object.keys(emails);
 const hoursFromNow = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
 
 async function seed(db) {
-  await db.exec(SUPABASE_AUTH_SIGN_IN_TABLES);
   await db.exec(`
     INSERT INTO auth.users (id, email, email_confirmed_at, raw_user_meta_data) VALUES ${people
       .map((p) => `('${ids[p]}', '${emails[p]}', now(), '{"full_name": "${p}"}')`)
