@@ -1,4 +1,3 @@
-import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import * as WebBrowser from 'expo-web-browser';
 import {
   createContext,
@@ -12,6 +11,7 @@ import {
 } from 'react';
 import { AppState } from 'react-native';
 
+import type { Backend, BackendAuth, Session } from '../../platform/backend';
 import {
   completeSignInFromParams,
   signInWithGoogle,
@@ -51,51 +51,48 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export const SESSION_EXPIRED_NOTICE = 'Your session has expired. Please sign in again.';
 export const SESSION_RESTORE_FAILED_NOTICE =
   'We couldn’t restore your previous session. Please sign in again.';
+const NOT_CONFIGURED_MESSAGE = 'Supabase is not configured.';
 export const SIGN_OUT_FAILED_MESSAGE = 'Couldn’t sign out. Check your connection and try again.';
 
 export interface AuthProviderProps {
   /** Factory so a missing configuration becomes a visible setup error, not a crash. */
-  getClient: () => SupabaseClient;
+  getBackend: () => Pick<Backend, 'auth'>;
   children: ReactNode;
 }
 
-type ClientSetup = { client: SupabaseClient } | { client: null; message: string };
+type AuthSetup = { auth: BackendAuth } | { auth: null; message: string };
 
-const setUpClient = (getClient: () => SupabaseClient): ClientSetup => {
+const setUpAuth = (getBackend: AuthProviderProps['getBackend']): AuthSetup => {
   try {
-    return { client: getClient() };
+    return { auth: getBackend().auth };
   } catch (error) {
     return {
-      client: null,
-      message: error instanceof Error ? error.message : 'Supabase is not configured.',
+      auth: null,
+      message: error instanceof Error ? error.message : NOT_CONFIGURED_MESSAGE,
     };
   }
 };
 
-export function AuthProvider({ getClient, children }: AuthProviderProps) {
+export function AuthProvider({ getBackend, children }: AuthProviderProps) {
   // Created once; a missing configuration becomes a visible state instead of a crash.
-  const [setup] = useState(() => setUpClient(getClient));
-  const client = setup.client;
+  const [setup] = useState(() => setUpAuth(getBackend));
+  const auth = setup.auth;
   const [state, setState] = useState<AuthState>(() =>
-    setup.client ? { status: 'initializing' } : { status: 'misconfigured', message: setup.message },
+    setup.auth ? { status: 'initializing' } : { status: 'misconfigured', message: setup.message },
   );
 
   useEffect(() => {
-    if (!client) return undefined;
-    const supabase = client;
+    if (!auth) return undefined;
     let active = true;
-    supabase.auth
-      .getSession()
-      .then(({ data, error }) => {
+    auth
+      .restoreSession()
+      .then(({ session, expired }) => {
         if (!active) return;
-        if (error) {
-          // An unusable stored session (e.g. revoked/expired refresh token).
+        if (expired) {
           setState({ status: 'signedOut', notice: SESSION_EXPIRED_NOTICE });
           return;
         }
-        setState(
-          data.session ? { status: 'signedIn', session: data.session } : { status: 'signedOut' },
-        );
+        setState(session ? { status: 'signedIn', session } : { status: 'signedOut' });
       })
       .catch(() => {
         // Restoring failed outright (e.g. unreadable secure storage). Never leave the user on
@@ -103,7 +100,7 @@ export function AuthProvider({ getClient, children }: AuthProviderProps) {
         if (active) setState({ status: 'signedOut', notice: SESSION_RESTORE_FAILED_NOTICE });
       });
 
-    const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
+    const stopListening = auth.onSessionChange((session) => {
       if (!active) return;
       setState((previous) => {
         if (session) return { status: 'signedIn', session };
@@ -112,37 +109,35 @@ export function AuthProvider({ getClient, children }: AuthProviderProps) {
       });
     });
 
-    // Refresh tokens only while the app is in the foreground (Supabase React Native guidance).
-    const syncRefresh = (appState: string | null | undefined) => {
-      if (appState === 'active') void supabase.auth.startAutoRefresh();
-      else void supabase.auth.stopAutoRefresh();
-    };
+    // Keep the session fresh only while the app is in the foreground.
+    const syncRefresh = (appState: string | null | undefined) =>
+      auth.setAutoRefresh(appState === 'active');
     syncRefresh(AppState.currentState);
     const appStateSubscription = AppState.addEventListener('change', syncRefresh);
 
     return () => {
       active = false;
-      subscription.subscription.unsubscribe();
+      stopListening();
       appStateSubscription.remove();
-      void supabase.auth.stopAutoRefresh();
+      auth.setAutoRefresh(false);
     };
-  }, [client]);
+  }, [auth]);
 
   const startGoogleSignIn = useCallback(async (): Promise<GoogleSignInResult> => {
-    if (!client) return { kind: 'failed', reason: 'providerUnavailable' };
+    if (!auth) return { kind: 'failed', reason: 'providerUnavailable' };
     return signInWithGoogle({
-      auth: client.auth,
+      auth,
       redirectUrl: getAuthRedirectUrl(),
       openAuthSession: (url, redirectUrl) => WebBrowser.openAuthSessionAsync(url, redirectUrl),
     });
-  }, [client]);
+  }, [auth]);
 
   const completeSignInFromCallback = useCallback(
     async (params: AuthCallbackParams): Promise<GoogleSignInResult> => {
-      if (!client) return { kind: 'failed', reason: 'providerUnavailable' };
-      return completeSignInFromParams(client.auth, params);
+      if (!auth) return { kind: 'failed', reason: 'providerUnavailable' };
+      return completeSignInFromParams(auth, params);
     },
-    [client],
+    [auth],
   );
 
   const beforeSignOutTasks = useRef(new Set<BeforeSignOutTask>());
@@ -154,20 +149,12 @@ export function AuthProvider({ getClient, children }: AuthProviderProps) {
   }, []);
 
   const signOut = useCallback(async (): Promise<SignOutResult> => {
-    if (!client) return { ok: false, message: 'Supabase is not configured.' };
+    if (!auth) return { ok: false, message: NOT_CONFIGURED_MESSAGE };
     const undos = await runBeforeSignOutTasks([...beforeSignOutTasks.current]);
-    const result = await (async (): Promise<SignOutResult> => {
-      try {
-        const { error } = await client.auth.signOut({ scope: 'local' });
-        return error ? { ok: false, message: SIGN_OUT_FAILED_MESSAGE } : { ok: true };
-      } catch {
-        // A thrown failure (e.g. network) is reported like a returned one; the session is kept.
-        return { ok: false, message: SIGN_OUT_FAILED_MESSAGE };
-      }
-    })();
-    if (!result.ok) undos.forEach((undo) => undo());
-    return result;
-  }, [client]);
+    if (await auth.signOut()) return { ok: true };
+    undos.forEach((undo) => undo());
+    return { ok: false, message: SIGN_OUT_FAILED_MESSAGE };
+  }, [auth]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

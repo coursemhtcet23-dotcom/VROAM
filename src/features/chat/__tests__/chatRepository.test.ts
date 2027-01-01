@@ -1,43 +1,24 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { ChannelConnection, ChannelListener } from '../../../platform/backend';
+import { createChatRepository, toChatError } from '../chatRepository';
 
-import { createChatRepository, rideChatTopic, toChatError } from '../chatRepository';
-
-type BroadcastHandler = (message: { event?: unknown; payload?: unknown }) => void;
-
-interface FakeChannel {
-  on: jest.Mock<FakeChannel, [string, unknown, BroadcastHandler]>;
-  subscribe: jest.Mock<FakeChannel, [(status: string) => void]>;
-}
-
-function fakeClient(rpcResult: { data: unknown; error: unknown } = { data: null, error: null }) {
-  let handler: BroadcastHandler | null = null;
-  let onStatus: ((status: string) => void) | null = null;
-  const channel: FakeChannel = {
-    on: jest.fn((_type: string, _filter: unknown, h: BroadcastHandler) => {
-      handler = h;
-      return channel;
-    }),
-    subscribe: jest.fn((cb: (status: string) => void) => {
-      onStatus = cb;
-      return channel;
-    }),
-  };
+function fakeClient(rpcResult: { data: unknown; error: null } = { data: null, error: null }) {
+  let listener: ChannelListener | null = null;
+  const close = jest.fn();
   const client = {
     rpc: jest.fn().mockResolvedValue(rpcResult),
-    realtime: { setAuth: jest.fn().mockResolvedValue(undefined) },
-    channel: jest.fn(() => channel),
-    removeChannel: jest.fn().mockResolvedValue('ok'),
+    listenToUser: jest.fn((_userId: string, l: ChannelListener) => {
+      listener = l;
+      return { close };
+    }),
   };
   return {
-    client: client as unknown as SupabaseClient,
+    client,
     mock: client,
-    channel,
-    broadcast: (event: string, payload: unknown) => handler?.({ event, payload }),
-    status: (s: string) => onStatus?.(s),
+    close,
+    broadcast: (event: string, payload: unknown) => listener?.onEvent(event, payload),
+    connection: (state: ChannelConnection) => listener?.onConnection(state),
   };
 }
-
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('chat repository', () => {
   it('maps database errors to chat errors', () => {
@@ -156,37 +137,25 @@ describe('chat repository', () => {
     expect(result).toEqual({ ok: false, error: expect.objectContaining({ kind: 'unknown' }) });
   });
 
-  it('listens only on the caller’s own private channel and passes on valid signals', async () => {
-    const { client, mock, channel, broadcast, status } = fakeClient();
+  it('listens only for the caller and passes on valid signals', () => {
+    const { client, close, broadcast, connection } = fakeClient();
     const onSignal = jest.fn();
     const onConnection = jest.fn();
     const subscription = createChatRepository(client).subscribe('u1', onSignal, onConnection);
-    await flush();
 
-    expect(mock.realtime.setAuth).toHaveBeenCalled();
-    expect(mock.channel).toHaveBeenCalledWith('ride-chat-user:u1', { config: { private: true } });
-    expect(rideChatTopic('u1')).toBe('ride-chat-user:u1');
-    expect(channel.on).toHaveBeenCalledWith('broadcast', { event: '*' }, expect.any(Function));
-
-    status('SUBSCRIBED');
+    expect(client.listenToUser).toHaveBeenCalledWith('u1', expect.anything());
+    expect(onConnection).toHaveBeenLastCalledWith('connecting');
+    connection('live');
     expect(onConnection).toHaveBeenLastCalledWith('live');
     broadcast('message', { rideId: 'r1', seq: 3 });
     broadcast('message', { rideId: 'r1' });
     broadcast('typing', { rideId: 'r1', seq: 3 });
     expect(onSignal).toHaveBeenCalledTimes(1);
     expect(onSignal).toHaveBeenCalledWith({ event: 'message', rideId: 'r1', seq: 3 });
-    status('CHANNEL_ERROR');
+    connection('down');
     expect(onConnection).toHaveBeenLastCalledWith('down');
 
     subscription.close();
-    expect(mock.removeChannel).toHaveBeenCalledWith(channel);
-  });
-
-  it('never joins when closed before the token is set', async () => {
-    const { client, mock } = fakeClient();
-    const subscription = createChatRepository(client).subscribe('u1', jest.fn(), jest.fn());
-    subscription.close();
-    await flush();
-    expect(mock.channel).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
   });
 });

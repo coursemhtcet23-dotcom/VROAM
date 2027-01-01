@@ -1,5 +1,3 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
-
 import { createPushRepository, toPushError } from '../pushRepository';
 
 const token = 'ExponentPushToken[test-token]';
@@ -7,7 +5,7 @@ const token = 'ExponentPushToken[test-token]';
 function fakeClient(result: { data: unknown; error: { code: string; message: string } | null }) {
   const rpc = jest.fn().mockResolvedValue(result);
   // Test double: only rpc is used.
-  return { client: { rpc } as unknown as SupabaseClient, rpc };
+  return { client: { rpc }, rpc };
 }
 
 describe('pushRepository', () => {

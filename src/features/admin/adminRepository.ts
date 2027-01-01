@@ -1,5 +1,4 @@
-import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
-
+import type { BackendError, DatabaseFunctions } from '../../platform/backend';
 import { toRepositoryError } from '../onboarding/onboardingRepository';
 import type { Page } from '../rides/usePagedList';
 import {
@@ -98,9 +97,7 @@ const adminCodes: Record<string, AdminErrorKind> = {
 };
 
 /** Exported for tests. */
-export function toAdminError(
-  error: Pick<PostgrestError, 'code' | 'message'> & { hint?: string | null },
-): AdminError {
+export function toAdminError(error: BackendError): AdminError {
   const adminKind = adminCodes[error.code];
   if (adminKind === 'deletionBlocked') {
     return {
@@ -118,9 +115,7 @@ export function toAdminError(
   return { kind, message: messages[kind] };
 }
 
-const fail = <T>(
-  error: Pick<PostgrestError, 'code' | 'message'> & { hint?: string | null },
-): AdminResult<T> => ({
+const fail = <T>(error: BackendError): AdminResult<T> => ({
   ok: false,
   error: toAdminError(error),
 });
@@ -222,7 +217,7 @@ const communityArgs = (input: CommunityInput) => ({
  * Data access for the admin tools. Every call goes through a changelog 012 function that
  * checks the caller's role and writes the audit row in the same transaction.
  */
-export function createAdminRepository(client: SupabaseClient): AdminRepository {
+export function createAdminRepository(client: DatabaseFunctions): AdminRepository {
   const list = async <T, C>(
     fn: string,
     args: Record<string, unknown>,

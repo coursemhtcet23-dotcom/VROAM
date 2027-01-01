@@ -1,28 +1,19 @@
-import type { Session } from '@supabase/supabase-js';
-
-import { completeSignInFromParams, signInWithGoogle, type GoogleSignInDeps } from '../googleSignIn';
+import type { SignInFinish, SignInStart } from '../../../platform/backend';
+import { completeSignInFromParams, signInWithGoogle } from '../googleSignIn';
 
 const REDIRECT = 'vroam://auth/callback';
-const AUTHORIZE = 'https://project.supabase.invalid/auth/v1/authorize?provider=google';
-const fakeSession = { access_token: 't' } as unknown as Session;
+const AUTHORIZE = 'https://sign-in.example.invalid/authorize';
 
-type Auth = GoogleSignInDeps['auth'];
-
-const makeAuth = (overrides: Partial<Record<keyof Auth, jest.Mock>> = {}) => {
-  const auth = {
-    signInWithOAuth: jest
-      .fn()
-      .mockResolvedValue({ data: { provider: 'google', url: AUTHORIZE }, error: null }),
-    exchangeCodeForSession: jest
-      .fn()
-      .mockResolvedValue({ data: { session: fakeSession, user: {} }, error: null }),
-    ...overrides,
-  };
-  return auth as unknown as Auth & typeof auth;
-};
+const makeAuth = () => ({
+  startGoogleSignIn: jest.fn<Promise<SignInStart>, [string]>().mockResolvedValue({
+    ok: true,
+    url: AUTHORIZE,
+  }),
+  finishSignIn: jest.fn<Promise<SignInFinish>, [string]>().mockResolvedValue({ ok: true }),
+});
 
 describe('signInWithGoogle', () => {
-  it('requests Google OAuth without letting Supabase open a browser itself', async () => {
+  it('opens Google’s page in the auth session and exchanges the returned code', async () => {
     const auth = makeAuth();
     const openAuthSession = jest
       .fn()
@@ -30,12 +21,9 @@ describe('signInWithGoogle', () => {
 
     const result = await signInWithGoogle({ auth, openAuthSession, redirectUrl: REDIRECT });
 
-    expect(auth.signInWithOAuth).toHaveBeenCalledWith({
-      provider: 'google',
-      options: { redirectTo: REDIRECT, skipBrowserRedirect: true },
-    });
+    expect(auth.startGoogleSignIn).toHaveBeenCalledWith(REDIRECT);
     expect(openAuthSession).toHaveBeenCalledWith(AUTHORIZE, REDIRECT);
-    expect(auth.exchangeCodeForSession).toHaveBeenCalledWith('good');
+    expect(auth.finishSignIn).toHaveBeenCalledWith('good');
     expect(result).toEqual({ kind: 'completed' });
   });
 
@@ -47,7 +35,7 @@ describe('signInWithGoogle', () => {
       redirectUrl: REDIRECT,
     });
     expect(result).toEqual({ kind: 'cancelled' });
-    expect(auth.exchangeCodeForSession).not.toHaveBeenCalled();
+    expect(auth.finishSignIn).not.toHaveBeenCalled();
   });
 
   it('reports denied permission from the provider redirect', async () => {
@@ -71,12 +59,8 @@ describe('signInWithGoogle', () => {
   });
 
   it('reports offline when the OAuth URL cannot be created', async () => {
-    const auth = makeAuth({
-      signInWithOAuth: jest.fn().mockResolvedValue({
-        data: { provider: 'google', url: null },
-        error: { name: 'AuthRetryableFetchError', message: 'Network request failed' },
-      }),
-    });
+    const auth = makeAuth();
+    auth.startGoogleSignIn.mockResolvedValue({ ok: false, reason: 'offline' });
     const result = await signInWithGoogle({
       auth,
       openAuthSession: jest.fn(),
@@ -86,12 +70,8 @@ describe('signInWithGoogle', () => {
   });
 
   it('fails instead of succeeding when the exchange returns no session', async () => {
-    const auth = makeAuth({
-      exchangeCodeForSession: jest.fn().mockResolvedValue({
-        data: { session: null, user: null },
-        error: { name: 'AuthApiError', message: 'invalid flow state' },
-      }),
-    });
+    const auth = makeAuth();
+    auth.finishSignIn.mockResolvedValue({ ok: false, reason: 'exchangeFailed' });
     const result = await completeSignInFromParams(auth, { kind: 'code', code: 'expired' });
     expect(result).toEqual({ kind: 'failed', reason: 'exchangeFailed' });
   });
@@ -104,6 +84,6 @@ describe('signInWithGoogle', () => {
     ]);
     expect(first).toEqual({ kind: 'completed' });
     expect(second).toEqual({ kind: 'completed' });
-    expect(auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
+    expect(auth.finishSignIn).toHaveBeenCalledTimes(1);
   });
 });

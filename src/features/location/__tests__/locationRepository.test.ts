@@ -1,21 +1,16 @@
 import {
-  FunctionsFetchError,
-  FunctionsHttpError,
-  type SupabaseClient,
-} from '@supabase/supabase-js';
-
-import {
   createLocationRepository,
   parseCabLocations,
   parseRideLocations,
   toFunctionError,
 } from '../locationRepository';
 
-const clientWith = (rpc: jest.Mock, invoke: jest.Mock = jest.fn()) =>
-  ({ rpc, functions: { invoke } }) as unknown as SupabaseClient;
+const clientWith = (rpc: jest.Mock, invoke: jest.Mock = jest.fn()) => ({
+  rpc,
+  functions: { invoke },
+});
 
-const httpError = (status: number, body: unknown) =>
-  new FunctionsHttpError(new Response(JSON.stringify(body), { status }));
+const httpError = (status: number, body: unknown) => ({ kind: 'http' as const, status, body });
 
 describe('createLocationRepository', () => {
   it('lists popular places from the database without calling the address search', async () => {
@@ -68,7 +63,9 @@ describe('createLocationRepository', () => {
 
     const search = await repository.search('Andheri', { lat: 19, lng: 72.8 });
     expect(invoke).toHaveBeenNthCalledWith(1, 'geo-search', {
-      body: { kind: 'search', text: 'Andheri', near: { lat: 19, lng: 72.8 } },
+      kind: 'search',
+      text: 'Andheri',
+      near: { lat: 19, lng: 72.8 },
     });
     expect(search).toMatchObject({ ok: true, data: [{ name: 'Andheri West', source: 'search' }] });
 
@@ -77,7 +74,8 @@ describe('createLocationRepository', () => {
       data: { name: 'Turner Road', address: 'Bandra' },
     });
     expect(invoke).toHaveBeenNthCalledWith(2, 'geo-search', {
-      body: { kind: 'reverse', point: { lat: 19.05, lng: 72.84 } },
+      kind: 'reverse',
+      point: { lat: 19.05, lng: 72.84 },
     });
     expect(await repository.reverse({ lat: 0, lng: 0 })).toEqual({ ok: true, data: null });
   });
@@ -273,11 +271,11 @@ describe('toFunctionError', () => {
     [httpError(502, { error: 'provider_error' }), 'provider'],
     [httpError(400, { error: 'invalid_request' }), 'provider'],
     [httpError(401, { msg: 'Invalid JWT' }), 'sessionExpired'],
-    [new FunctionsHttpError(new Response('not json', { status: 500 })), 'provider'],
-    [new FunctionsFetchError(new TypeError('Network request failed')), 'offline'],
-    [new Error('boom'), 'unknown'],
-  ])('maps %s to %s, with a fallback hint', async (error, kind) => {
-    const result = await toFunctionError(error);
+    [httpError(500, null), 'provider'],
+    [{ kind: 'network' as const }, 'offline'],
+    [{ kind: 'other' as const }, 'unknown'],
+  ])('maps %s to %s, with a fallback hint', (error, kind) => {
+    const result = toFunctionError(error);
     expect(result.error.kind).toBe(kind);
     expect(result.error.message.length).toBeGreaterThan(0);
   });

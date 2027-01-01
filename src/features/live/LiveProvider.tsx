@@ -13,7 +13,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 
 import type { LiveRepository, LiveViewingKind } from './liveRepository';
 import type { LiveSignal } from './liveSignals';
-import type { ChannelConnection } from './userChannel';
+import type { ChannelConnection } from '../../platform/backend';
 
 /** A signal, or 'resume': the connection came back, so anything open reloads. */
 export type LiveEvent = LiveSignal | { kind: 'resume' };

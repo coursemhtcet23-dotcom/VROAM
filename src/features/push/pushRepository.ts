@@ -1,5 +1,4 @@
-import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
-
+import type { BackendError, DatabaseFunctions } from '../../platform/backend';
 import { toRepositoryError } from '../onboarding/onboardingRepository';
 
 /** Device registration calls (VROAM-16). Tokens are never read back from the server. */
@@ -23,7 +22,7 @@ const messages: Record<PushErrorKind, string> = {
   unknown: 'Couldn’t update push notifications. Please try again.',
 };
 
-export function toPushError(error: Pick<PostgrestError, 'code' | 'message'>): PushError {
+export function toPushError(error: BackendError): PushError {
   const kind = ((): PushErrorKind => {
     switch (error.code) {
       case 'VRD05':
@@ -53,7 +52,7 @@ const asBoolean = (data: unknown): PushResult<boolean> =>
     ? { ok: true, data }
     : { ok: false, error: { kind: 'unknown', message: messages.unknown } };
 
-export function createPushRepository(client: SupabaseClient): PushRepository {
+export function createPushRepository(client: DatabaseFunctions): PushRepository {
   return {
     async register(token) {
       const { data, error } = await client.rpc('register_my_push_device', {

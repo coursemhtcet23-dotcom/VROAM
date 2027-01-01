@@ -12,7 +12,7 @@ import {
   useLiveRefresh,
   type LiveTopics,
 } from '../LiveProvider';
-import type { ChannelConnection } from '../userChannel';
+import type { ChannelConnection } from '../../../platform/backend';
 
 const RIDE = '3f2a9c10-0000-4000-8000-000000000001';
 const OTHER_RIDE = '3f2a9c10-0000-4000-8000-000000000009';

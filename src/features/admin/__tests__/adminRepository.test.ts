@@ -1,8 +1,7 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
-
+import type { DatabaseFunctions } from '../../../platform/backend';
 import { createAdminRepository, toAdminError } from '../adminRepository';
 
-const clientWith = (rpc: jest.Mock) => ({ rpc }) as unknown as SupabaseClient;
+const clientWith = (rpc: jest.Mock): DatabaseFunctions => ({ rpc });
 const ok = (data: unknown) => jest.fn().mockResolvedValue({ data, error: null });
 const failing = (code: string) =>
   jest.fn().mockResolvedValue({ data: null, error: { code, message: 'x', details: '', hint: '' } });

@@ -1,5 +1,4 @@
-import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
-
+import type { BackendError, DatabaseFunctions } from '../../platform/backend';
 import { toRepositoryError } from '../onboarding/onboardingRepository';
 
 /** `community_members.status` (changelog 001). */
@@ -77,7 +76,7 @@ const membershipCodes: Record<string, CommunityErrorKind> = {
 };
 
 /** Maps PostgREST/Postgres errors to user-facing categories. Exported for tests. */
-export function toCommunityError(error: Pick<PostgrestError, 'code' | 'message'>): CommunityError {
+export function toCommunityError(error: BackendError): CommunityError {
   const membershipKind = membershipCodes[error.code];
   if (membershipKind) return { kind: membershipKind, message: messages[membershipKind] };
 
@@ -92,7 +91,7 @@ export function toCommunityError(error: Pick<PostgrestError, 'code' | 'message'>
   return { kind, message: messages[kind] };
 }
 
-const fail = <T>(error: Pick<PostgrestError, 'code' | 'message'>): CommunityResult<T> => ({
+const fail = <T>(error: BackendError): CommunityResult<T> => ({
   ok: false,
   error: toCommunityError(error),
 });
@@ -177,7 +176,7 @@ export interface CommunitiesRepository {
  * Data access for communities. Reads and writes go through the changelog 004 functions,
  * which act only for the signed-in user; the client never writes membership rows directly.
  */
-export function createCommunitiesRepository(client: SupabaseClient): CommunitiesRepository {
+export function createCommunitiesRepository(client: DatabaseFunctions): CommunitiesRepository {
   const changeMembership = async (fn: 'join_community' | 'leave_community', id: string) => {
     const { data, error } = await client.rpc(fn, { p_community_id: id });
     if (error) return fail<MembershipStatus>(error);

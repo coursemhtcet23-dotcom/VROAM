@@ -1,6 +1,4 @@
-import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
-
-import { listenOnUserChannel, userChannelTopic } from '../live/userChannel';
+import type { BackendError, DatabaseFunctions, LiveUpdates } from '../../platform/backend';
 import { toRepositoryError } from '../onboarding/onboardingRepository';
 import {
   parseBlockedUser,
@@ -60,9 +58,7 @@ const fail = (kind: ChatErrorKind): { ok: false; error: ChatError } => ({
 });
 
 /** Exported for tests. */
-export function toChatError(
-  error: Pick<PostgrestError, 'code' | 'message'> & { hint?: string | null },
-): { ok: false; error: ChatError } {
+export function toChatError(error: BackendError): { ok: false; error: ChatError } {
   switch (error.code) {
     case 'VRM01':
       return fail('noAccess');
@@ -142,10 +138,7 @@ export interface ChatRepository {
   ): ChatSubscription;
 }
 
-/** The caller's own channel; the database only lets them receive on it (changeset 062). */
-export const rideChatTopic = userChannelTopic;
-
-export function createChatRepository(client: SupabaseClient): ChatRepository {
+export function createChatRepository(client: DatabaseFunctions & LiveUpdates): ChatRepository {
   return {
     async getSummary(rideId) {
       const { data, error } = await client.rpc('get_ride_chat_summary', { p_ride_id: rideId });
@@ -248,7 +241,7 @@ export function createChatRepository(client: SupabaseClient): ChatRepository {
     subscribe(userId, onSignal, onConnection) {
       onConnection('connecting');
       // Shared with the live updates (VROAM-25): one channel per person.
-      return listenOnUserChannel(client, userId, {
+      return client.listenToUser(userId, {
         onEvent(event, payload) {
           const signal = parseRideChatSignal(event, payload);
           if (signal) onSignal(signal);

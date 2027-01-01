@@ -1,5 +1,4 @@
-import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
-
+import type { BackendError, DatabaseFunctions, DatabaseTables } from '../../platform/backend';
 export interface ProfileRecord {
   id: string;
   displayName: string;
@@ -48,7 +47,7 @@ const messages: Record<RepositoryErrorKind, string> = {
 };
 
 /** A database error as the app reads it; `hint` tells apart refusals sharing a SQLSTATE. */
-export type DatabaseError = Pick<PostgrestError, 'code' | 'message'> & { hint?: string | null };
+export type DatabaseError = BackendError;
 
 /**
  * Hints from changelog 022 (VROAM-25): VRK01 a phone number or UPI ID is missing (P0002, so
@@ -127,20 +126,21 @@ export interface OnboardingRepository {
 }
 
 /** Data access for onboarding. All writes go through RLS-protected RPCs (changelogs 002, 022). */
-export function createOnboardingRepository(client: SupabaseClient): OnboardingRepository {
+export function createOnboardingRepository(
+  client: DatabaseFunctions & DatabaseTables,
+): OnboardingRepository {
   return {
     async fetchSnapshot(userId) {
       const [profileResult, privateResult] = await Promise.all([
-        client
-          .from('profiles')
-          .select('id, display_name, profile_photo_url, onboarding_completed_at')
-          .eq('id', userId)
-          .maybeSingle<ProfileRow>(),
-        client
-          .from('user_private_details')
-          .select('phone, upi_id')
-          .eq('user_id', userId)
-          .maybeSingle<PrivateDetailsRow>(),
+        client.findOne<ProfileRow>(
+          'profiles',
+          'id, display_name, profile_photo_url, onboarding_completed_at',
+          { column: 'id', value: userId },
+        ),
+        client.findOne<PrivateDetailsRow>('user_private_details', 'phone, upi_id', {
+          column: 'user_id',
+          value: userId,
+        }),
       ]);
       if (profileResult.error) return fail(profileResult.error);
       if (privateResult.error) return fail(privateResult.error);

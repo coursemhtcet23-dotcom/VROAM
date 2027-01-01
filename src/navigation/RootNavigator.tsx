@@ -84,7 +84,7 @@ function SetupNavigator() {
 }
 
 /**
- * Mounts exactly one area at a time based on the Supabase session and onboarding state:
+ * Mounts exactly one area at a time based on the session and onboarding state:
  * routes of other areas don't exist, so Android back can't cross between them and no
  * signed-in screen can render without a session.
  */

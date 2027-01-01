@@ -12,7 +12,7 @@ export interface GoogleSignInAction {
 
 /**
  * Runs Google sign-in and routes failures to `onFailed`. Success needs no handling here:
- * once Supabase holds a session, the navigator switches to the signed-in area.
+ * once the backend holds a session, the navigator switches to the signed-in area.
  */
 export function useGoogleSignInAction(
   onFailed: (reason: SignInFailureReason) => void,

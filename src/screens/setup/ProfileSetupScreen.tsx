@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppBar, Avatar, Button, InfoPanel, Screen, TextField } from '../../components';
@@ -8,7 +8,6 @@ import {
   useContactDetailsForm,
 } from '../../features/onboarding/ContactDetailsFields';
 import { useOnboarding } from '../../features/onboarding/OnboardingProvider';
-import { readGoogleIdentity } from '../../features/onboarding/onboardingStage';
 import { DISPLAY_NAME_MAX_LENGTH, validateDisplayName } from '../../features/onboarding/validation';
 import type { SetupScreenProps } from '../../navigation/types';
 import { spacing } from '../../theme';
@@ -25,13 +24,10 @@ export function ProfileSetupScreen({ navigation }: SetupScreenProps<'ProfileSetu
   const { state: authState, signOut } = useAuth();
   const { state, saveSetupDetails } = useOnboarding();
 
-  const identity = useMemo(
-    () =>
-      authState.status === 'signedIn'
-        ? readGoogleIdentity(authState.session.user)
-        : { email: null, fullName: null, avatarUrl: null },
-    [authState],
-  );
+  const identity =
+    authState.status === 'signedIn'
+      ? authState.session.user
+      : { email: null, fullName: null, avatarUrl: null };
   const snapshot = state.status === 'ready' ? state.snapshot : null;
   const photoUrl = snapshot?.profile?.profilePhotoUrl ?? identity.avatarUrl;
 

@@ -1,4 +1,4 @@
-import { readClientEnv } from './env';
+import { readClientEnv } from '../env';
 
 describe('readClientEnv', () => {
   it('returns trimmed values when both variables are set', () => {
