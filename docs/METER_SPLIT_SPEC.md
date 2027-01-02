@@ -1,6 +1,6 @@
 # Pay when you get off: V1 spec
 
-**Status:** approved by the product owner (1 January 2027). Phase 1 is built (changelog `025`) but not yet run on preview or tested on real phones. No Jira key is assigned yet.
+**Status:** approved by the product owner (1 January 2027). Phase 1 is built (changelogs `025` and `026`) and being tested on preview; it is not in production. No Jira key is assigned yet.
 
 ## 1. The problem
 
@@ -208,7 +208,7 @@ Released app versions also read those tables as "owed to the ride's creator". So
 
 ### 7.2 Data
 
-Changelog `025-pay-when-you-get-off.sql` (changesets `086`–`090`), with explicit rollbacks. Clients get no direct access to these tables.
+Changelog `025-pay-when-you-get-off.sql` (changesets `086`–`090`) and a fix in `026-meter-ride-just-started.sql` (`091`), with explicit rollbacks. Clients get no direct access to these tables.
 
 | Table | Contents |
 | --- | --- |

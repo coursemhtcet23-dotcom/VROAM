@@ -4,6 +4,7 @@
 // `npm run test:db` (no Docker; see harness.mjs).
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { registerHooks } from 'node:module';
 import { after, before, describe, it } from 'node:test';
 
 import {
@@ -16,6 +17,14 @@ import {
   sqlStateOf,
   TEST_PINS,
 } from './harness.mjs';
+
+// The app's own validator, so a response the app would refuse fails here too. Node runs the
+// TypeScript itself but needs the extension that the app's imports leave out.
+registerHooks({
+  resolve: (specifier, context, next) =>
+    next(specifier.startsWith('./') && context.parentURL?.endsWith('.ts') ? `${specifier}.ts` : specifier, context),
+});
+const { parseMeterRide } = await import('../../src/features/rides/meter.ts');
 
 const changesets = loadChangesets();
 const first = changesets.findIndex((cs) => cs.file.endsWith('025-pay-when-you-get-off.sql'));
@@ -48,7 +57,11 @@ describe('paying when you get off (changelog 025)', () => {
   const call = (user, sql, params) => asCaller(db, user, (tx) => tx.query(sql, params));
   const scalar = (user, sql, params) => call(user, sql, params).then((r) => Object.values(r.rows[0])[0]);
   const rows = async (sql, params) => (await db.query(sql, params)).rows;
-  const view = (user, ride) => scalar(user, 'SELECT public.get_meter_ride($1)', [ride]);
+  const view = async (user, ride) => {
+    const data = await scalar(user, 'SELECT public.get_meter_ride($1)', [ride]);
+    assert.ok(parseMeterRide(data), `the app refuses this response: ${JSON.stringify(data)}`);
+    return data;
+  };
 
   /** An accepted ride, creator first then riders in joining order; not started. */
   const newRide = async (riders) => {
@@ -127,6 +140,35 @@ describe('paying when you get off (changelog 025)', () => {
     );
   const notified = async (ride, user, type) =>
     (await rows('SELECT message FROM public.notifications WHERE entity_id = $1 AND user_id = $2 AND type = $3', [ride, user, type])).map((n) => n.message);
+
+  it('everyone can open the ride at every step, from the moment it starts (changelog 026)', async () => {
+    const ride = await startedRide([A, B]);
+    const everyone = () => Promise.all([A, B, C].map((user) => view(user, ride)));
+    for (const seen of await everyone()) {
+      assert.deepEqual([seen.flow, seen.started, seen.can_correct, seen.can_undo], ['meter', false, false, false]);
+    }
+    await propose(C, ride, B);
+    await everyone();
+    await respond(B, ride, false);
+    await stop(C, ride, 90, [A]);
+    assert.equal((await everyone())[2].can_correct, true);
+    await pay(A, 'report_meter_due', await dueId(ride, A), 'cash');
+    await everyone();
+    await pay(C, 'confirm_meter_due', await dueId(ride, A));
+    await everyone();
+    await handOver(C, ride, 150, B);
+    await everyone();
+    await finish(B, ride, 200);
+    await everyone();
+    await pay(B, 'confirm_meter_due', await dueId(ride, C));
+    for (const seen of await everyone()) assert.equal(seen.ride_status, 'completed');
+
+    // On their own, and with one total fare.
+    const alone = await startedRide([]);
+    await view(C, alone);
+    await call(C, `SELECT public.set_fare_flow($1, 'total')`, [alone]);
+    assert.equal((await view(C, alone)).flow, 'total');
+  });
 
   it('splits each stretch between the people in the auto (spec example)', async () => {
     const ride = await startedRide([A, B]);

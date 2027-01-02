@@ -74,3 +74,6 @@ databaseChangeLog:
   - include:
       file: changelog/025-pay-when-you-get-off.sql
       relativeToChangelogFile: true
+  - include:
+      file: changelog/026-meter-ride-just-started.sql
+      relativeToChangelogFile: true
