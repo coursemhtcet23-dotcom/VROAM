@@ -34,6 +34,9 @@ import { PhoneNumberScreen } from '../screens/main/PhoneNumberScreen';
 import { UpiIdScreen } from '../screens/main/UpiIdScreen';
 import { PaymentReviewScreen } from '../screens/rides/PaymentReviewScreen';
 import { PaymentQrScreen } from '../screens/rides/PaymentQrScreen';
+import { MeterPayScreen } from '../screens/rides/MeterPayScreen';
+import { MeterRideScreen } from '../screens/rides/MeterRideScreen';
+import { MeterStopScreen } from '../screens/rides/MeterStopScreen';
 import { RidePaymentScreen } from '../screens/rides/RidePaymentScreen';
 import { SettlementScreen } from '../screens/rides/SettlementScreen';
 import { RideChatScreen } from '../screens/rides/RideChatScreen';
@@ -125,6 +128,9 @@ export function RootNavigator() {
             <Root.Screen name="StartRide" component={StartRideScreen} />
             <Root.Screen name="EnterFare" component={EnterFareScreen} />
             <Root.Screen name="FareSplit" component={FareSplitScreen} />
+            <Root.Screen name="MeterRide" component={MeterRideScreen} />
+            <Root.Screen name="MeterStop" component={MeterStopScreen} />
+            <Root.Screen name="MeterPay" component={MeterPayScreen} />
             <Root.Screen name="RidePayment" component={RidePaymentScreen} />
             <Root.Screen name="PayShare" component={PayShareScreen} />
             <Root.Screen name="Settlement" component={SettlementScreen} />

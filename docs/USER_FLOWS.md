@@ -147,6 +147,10 @@ When the creator starts early, remaining seats close and the fare is allocated a
 
 ## 6. Fare entry, calculation, and settlement
 
+**Autos on a meter: pay when you get off (decision log #31, [METER_SPLIT_SPEC.md](METER_SPLIT_SPEC.md)).** If the creator didn't open Uber from VROAM, starting the ride opens a ride screen for everyone on it: who is in the auto, who is paying the driver, and what you owe or are owed. **I'm getting off** asks for the amount on the meter and leads straight to paying that person by QR, UPI or cash. The person paying the driver taps **Received** or **Not received**, can record other people, correct the last amount or ask someone else to pay the driver, and passes the role on when they get off. **End of ride** takes the final amount after a review; the ride completes by itself once every payment is received. The creator can tap **Fixed fare? Enter the total** or **Took an auto instead?** until someone gets off or a fare is entered. There are no Figma frames; existing components are reused.
+
+**Uber and other fixed fares** use the flow below.
+
 After the ride, the creator enters the actual amount paid to the driver. The fare screen explicitly identifies the creator as the person who paid the driver in full. The creator reviews the resulting fare split before confirming it. *(Task 08: fare entry opens from the lobby once the ride has started; confirming stores the fare and every share in one step and moves the ride to awaiting settlement. Distance split is implemented but blocked until recorded distances exist. See [DECISION_LOG.md](DECISION_LOG.md) #5 and #13.)*
 
 The current distance-split design illustrates a **₹684** total fare and a total participant distance of **20.95 km**:
@@ -286,7 +290,7 @@ Every current frame is listed below for convenient access.
 5. Which profile fields, meeting details, and joiner route details are visible to whom, and at what point in the request lifecycle?
 6. Are open/restricted community join and student verification flows fully covered, including pending approval and rejection states?
 7. ~~Does the product require ride chat in the MVP?~~ Decided (VROAM-21, decision log #24): one group chat per ride. There is still no Figma frame for it; it reuses the shared app bar, list, sheet and input patterns.
-8. The designed travel state between **Start ride** and **Enter actual fare** is not shown as a separate screen; confirm whether a ride-in-progress view is needed.
+8. ~~The designed travel state between **Start ride** and **Enter actual fare** is not shown as a separate screen; confirm whether a ride-in-progress view is needed.~~ Decided (decision log #31): autos on a meter have a ride-in-progress screen; rides with one total fare don't.
 
 ## Related documentation
 

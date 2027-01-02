@@ -18,6 +18,8 @@ import { colors, radius, sizes, spacing } from '../../theme';
 export interface CabStopsSectionProps {
   locations: CabLocations;
   provider: CabProvider;
+  /** The cab app opened; whether anything gets booked there is never known. */
+  onOpened?: () => void;
 }
 
 /**
@@ -28,7 +30,7 @@ export interface CabStopsSectionProps {
  * creator may share go into the link; the rest are listed to add by hand. The order lives in
  * this component only and starts again each time the sheet opens.
  */
-export function CabStopsSection({ locations, provider }: CabStopsSectionProps) {
+export function CabStopsSection({ locations, provider, onOpened }: CabStopsSectionProps) {
   const [{ stops: initial, unpinned }] = useState(() => defaultCabStops(locations));
   const [stops, setStops] = useState<CabStop[]>(initial);
   const [removed, setRemoved] = useState<CabStop[]>([]);
@@ -76,7 +78,9 @@ export function CabStopsSection({ locations, provider }: CabStopsSectionProps) {
     if (result === 'unavailable') {
       setOpenFailed(true);
       announce(`Couldn’t open ${provider.name}`);
+      return;
     }
+    onOpened?.();
   };
 
   return (

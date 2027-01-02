@@ -1,7 +1,7 @@
 // Real-PostgreSQL checks that PGlite (single connection) cannot do: concurrent last-seat
 // acceptances and concurrent duplicate requests (Task 06), start racing acceptance and leave
 // racing acceptance (Task 07), duplicate fare finalization (Task 08), duplicate payment reports and cancel racing completion (Task 09), simultaneous membership
-// decisions and suspension racing a seat acceptance (Task 11), account deletion racing acceptances and new actions (VROAM-14), concurrent push dispatcher claims (VROAM-16), ride chat sends racing removals, closes and retries (VROAM-21), plus the full changelog round trip on a real server. Run with `npm run test:db:pg`.
+// decisions and suspension racing a seat acceptance (Task 11), account deletion racing acceptances and new actions (VROAM-14), concurrent push dispatcher claims (VROAM-16), ride chat sends racing removals, closes and retries (VROAM-21), people getting off an auto at the same moment (changelog 025), plus the full changelog round trip on a real server. Run with `npm run test:db:pg`.
 //
 // Uses locally installed PostgreSQL binaries (initdb, pg_ctl, psql; found on PATH or in
 // PG_BIN) to create a throwaway cluster in the OS temp directory on a free localhost port,
@@ -435,6 +435,31 @@ describe('real PostgreSQL (disposable cluster)', { skip: binDir ? false : 'Postg
   }
   const paymentRows = (ride) =>
     sql(`SELECT p.status FROM public.payments p JOIN public.fare_shares s ON s.id = p.fare_share_id WHERE s.ride_id = '${ride}' ORDER BY p.status`);
+
+  it('two people getting off at the same moment: one stop is recorded, the other is told the ride changed (025)', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const { ride, requests } = rideWithRequests(4, [riders[0], riders[1]]);
+      for (const request of requests) sql(asUser(ids.cara, `SELECT public.respond_to_join_request('${request}', true);`));
+      sql(asUser(ids.cara, `SELECT public.start_ride_with_meter('${ride}');`));
+      const getOff = (rider, paise) =>
+        session(
+          asUser(
+            rider,
+            `SELECT public.record_meter_stop('${ride}', '${randomUUID()}', 0, ${paise},
+               ARRAY(SELECT (p ->> 'member_id')::uuid FROM jsonb_array_elements(public.get_meter_ride('${ride}') -> 'people') p
+                     WHERE (p ->> 'is_me')::boolean), NULL, false);`,
+          ),
+        );
+      const results = await Promise.all([getOff(riders[0], 9000), getOff(riders[1], 9000)]);
+      const refused = results.filter((r) => r.code !== 0);
+      assert.equal(refused.length, 1, results.map((r) => r.stderr).join('\n'));
+      assert.match(refused[0].stderr, /VRX03/);
+      assert.deepEqual(
+        sql(`SELECT count(*) || '|' || sum(share_paise) FROM public.meter_dues WHERE ride_id = '${ride}'`),
+        ['1|3000'],
+      );
+    }
+  });
 
   it('simultaneous first payment reports from one rider create one payment and one notification', async () => {
     for (let round = 0; round < 5; round += 1) {

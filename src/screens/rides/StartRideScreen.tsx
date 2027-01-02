@@ -46,6 +46,10 @@ export function StartRideScreen({ navigation, route }: RootStackScreenProps<'Sta
     setStarting(false);
     if (result.ok) {
       backToLobby(navigation, rideId);
+      // On an auto the ride screen is where everything happens; if this check fails, the
+      // lobby leads there.
+      const fare = await repository.getMeterRide(rideId);
+      if (fare.ok && fare.data.flow === 'meter') navigation.navigate('MeterRide', { rideId });
       return;
     }
     setError(result.error);

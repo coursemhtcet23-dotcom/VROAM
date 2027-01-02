@@ -161,7 +161,7 @@ describe('lifecycle repository', () => {
   it('calls one function per change and returns the persisted status', async () => {
     const rpc = jest.fn(async (fn: string) => ({
       data: {
-        start_ride: 'in_progress',
+        start_ride_with_meter: 'in_progress',
         leave_ride: 'cancelled',
         remove_ride_member: 'removed',
         cancel_ride: 'cancelled',
@@ -175,7 +175,7 @@ describe('lifecycle repository', () => {
     expect(await repository.removeRideMember('m1')).toEqual({ ok: true, data: 'removed' });
     expect(await repository.cancelRide('r1')).toEqual({ ok: true, data: 'cancelled' });
     expect(rpc.mock.calls).toEqual([
-      ['start_ride', { p_ride_id: 'r1' }],
+      ['start_ride_with_meter', { p_ride_id: 'r1' }],
       ['leave_ride', { p_ride_id: 'r1' }],
       ['remove_ride_member', { p_member_id: 'm1' }],
       ['cancel_ride', { p_ride_id: 'r1' }],

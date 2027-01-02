@@ -704,7 +704,7 @@ describe('notifications and history', () => {
       ok: true,
       data: { items: [], nextCursor: null },
     });
-    expect(payments).toHaveBeenCalledWith('list_my_payment_history', {
+    expect(payments).toHaveBeenCalledWith('list_my_ride_payments', {
       p_limit: 20,
       p_before_departure: null,
       p_before_id: null,

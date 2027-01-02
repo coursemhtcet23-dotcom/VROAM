@@ -17,12 +17,15 @@ import { canEnterFare, isFareEntered } from '../../features/rides/fares';
 import { isBeforeStart } from '../../features/rides/rideLifecycle';
 import type { RideDetail, RideError, RideStatus } from '../../features/rides/ridesRepository';
 import { rideReference, routeLine, seatsLine } from '../../features/rides/rideSummary';
+import { useRidesRepository } from '../../features/rides/RidesProvider';
+import { useFareFlow } from '../../features/rides/useSettlement';
 import { useRideLobby } from '../../features/rides/useRideLobby';
 import { backToRideDetails } from '../../navigation/rideNavigation';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { colors, radius, sizes, spacing } from '../../theme';
 import { BookCabEntry } from './BookCabSheet';
 import { RideChatLink } from './RideChatLink';
+import { MeterSwitch } from './MeterSwitch';
 
 /** What the lobby says once start, leave, remove and cancel are no longer possible. */
 const afterStartCopy: Partial<
@@ -53,9 +56,11 @@ const afterStartCopy: Partial<
  */
 export function RideLobbyScreen({ navigation, route }: RootStackScreenProps<'RideLobby'>) {
   const { rideId } = route.params;
+  const repository = useRidesRepository();
   const { state, reload } = useRideLobby(rideId);
 
   const ride = state.status === 'ready' && state.ride.ok ? state.ride.data : null;
+  const { flow, error: flowError, reload: reloadFare } = useFareFlow(rideId, ride);
   const creator = ride !== null && ride.viewerRole === 'creator';
   const editable = creator && isBeforeStart(ride.status);
   const loaded = state.status === 'ready' && state.members.ok;
@@ -67,7 +72,16 @@ export function RideLobbyScreen({ navigation, route }: RootStackScreenProps<'Rid
         : !state.ride.ok
           ? state.ride.error
           : null;
-  const note = ride ? afterStartCopy[ride.status] : undefined;
+  const started = ride !== null && (canEnterFare(ride.status) || isFareEntered(ride.status));
+  const note = !ride
+    ? undefined
+    : flow?.flow === 'meter' && canEnterFare(ride.status)
+      ? {
+          title: 'Ride started',
+          message:
+            'New requests are closed, and riders can no longer leave or be removed. Everyone pays for the part they travel, when they get off.',
+        }
+      : afterStartCopy[ride.status];
 
   return (
     <Screen
@@ -93,11 +107,29 @@ export function RideLobbyScreen({ navigation, route }: RootStackScreenProps<'Rid
               onPress={() => navigation.navigate('CancelRide', { rideId })}
             />
           </View>
-        ) : canEnterFare(ride.status) ? (
+        ) : started && !flow ? (
+          flowError ? (
+            <Button label="Try again" variant="secondary" onPress={reloadFare} />
+          ) : undefined
+        ) : started && flow?.flow === 'meter' ? (
           <Button
-            label="Enter actual fare"
-            onPress={() => navigation.navigate('EnterFare', { rideId })}
+            label={canEnterFare(ride.status) ? 'Ride in progress' : 'Fare and payments'}
+            onPress={() => navigation.navigate('MeterRide', { rideId })}
           />
+        ) : canEnterFare(ride.status) ? (
+          <View style={styles.actions}>
+            <Button
+              label="Enter actual fare"
+              onPress={() => navigation.navigate('EnterFare', { rideId })}
+            />
+            {flow?.canSwitch ? (
+              <MeterSwitch
+                rideId={rideId}
+                to="meter"
+                onSwitched={() => navigation.navigate('MeterRide', { rideId })}
+              />
+            ) : null}
+          </View>
         ) : isFareEntered(ride.status) ? (
           <View style={styles.actions}>
             <Button
@@ -157,9 +189,17 @@ export function RideLobbyScreen({ navigation, route }: RootStackScreenProps<'Rid
             route={routeLine(ride.origin, ride.destination)}
             refreshKey={`${ride.status}:${ride.filledSeats}`}
           />
-          <BookCabEntry ride={ride} />
+          <BookCabEntry ride={ride} onCabOpened={() => void repository.noteUberOpened(rideId)} />
           <Divider />
           <Capacity ride={ride} />
+          {flowError ? (
+            <InfoPanel
+              tone="danger"
+              live
+              title="Payment details didn’t load"
+              message={flowError.message}
+            />
+          ) : null}
           {note ? (
             <InfoPanel
               testID="ride-lobby-state"

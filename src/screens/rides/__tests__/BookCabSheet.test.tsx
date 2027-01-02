@@ -281,6 +281,26 @@ describe('Open in Uber (decision log #27; the only Uber button since VROAM-25)',
     ]);
   });
 
+  it('reports that Uber opened, and not when it couldn’t', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no Uber'));
+    open.mockClear();
+    const onCabOpened = jest.fn();
+    const user = userEvent.setup();
+    await render(
+      <LocationRepositoryProvider repository={ready()}>
+        <BookCabEntry ride={rideDetail({ viewerRole: 'creator' })} onCabOpened={onCabOpened} />
+      </LocationRepositoryProvider>,
+    );
+    await user.press(screen.getByRole('button', { name: /Book a cab/ }));
+    const button = await screen.findByRole('button', { name: 'Open in Uber' });
+    await user.press(button);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(onCabOpened).not.toHaveBeenCalled();
+    open.mockResolvedValue(undefined);
+    await user.press(button);
+    expect(onCabOpened).toHaveBeenCalledTimes(1);
+  });
+
   it('lets the creator remove a place and add it back as a stop, keeping the final drop-off', async () => {
     const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     const { user } = await openSheet(ready());

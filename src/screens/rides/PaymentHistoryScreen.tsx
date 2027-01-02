@@ -19,14 +19,15 @@ import { formatExactRupees } from '../../features/rides/fares';
 import type { HistoryCursor, PaymentHistoryItem } from '../../features/rides/rideHistory';
 import { useRidesRepository } from '../../features/rides/RidesProvider';
 import { routeLine } from '../../features/rides/rideSummary';
-import { methodLabel, paymentStatusCopy } from '../../features/rides/settlement';
+import { dueStatusCopy, methodLabel, paymentStatusCopy } from '../../features/rides/settlement';
 import { usePagedList } from '../../features/rides/usePagedList';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { colors, spacing } from '../../theme';
 
 /**
  * Payment history (Profile → Payment History, Figma 2:82). Every fare share the user owes a
- * ride creator, or is owed as a creator, with its exact amount and payment status from the
+ * ride creator, or is owed as a creator, and every amount on an auto paid for as people get off,
+ * with its exact amount and payment status from the
  * database: the same values as the settlement screens. VROAM holds no money; "Confirmed by
  * creator" is the creator's confirmation, not a verified transfer.
  */
@@ -39,12 +40,14 @@ export function PaymentHistoryScreen({ navigation }: RootStackScreenProps<'Payme
   const { state, retry, loadMore } = usePagedList(load);
 
   const open = (item: PaymentHistoryItem) =>
-    item.direction === 'you_owe'
-      ? navigation.navigate('RidePayment', { rideId: item.rideId })
-      : navigation.navigate('PaymentReview', {
-          rideId: item.rideId,
-          fareShareId: item.fareShareId,
-        });
+    item.source === 'meter'
+      ? navigation.navigate('MeterRide', { rideId: item.rideId })
+      : item.direction === 'you_owe'
+        ? navigation.navigate('RidePayment', { rideId: item.rideId })
+        : navigation.navigate('PaymentReview', {
+            rideId: item.rideId,
+            fareShareId: item.fareShareId,
+          });
 
   return (
     <Screen
@@ -101,7 +104,7 @@ export function PaymentHistoryScreen({ navigation }: RootStackScreenProps<'Payme
 }
 
 function PaymentRow({ item, onPress }: { item: PaymentHistoryItem; onPress: () => void }) {
-  const copy = paymentStatusCopy[item.status];
+  const copy = (item.source === 'meter' ? dueStatusCopy : paymentStatusCopy)[item.status];
   const amount = formatExactRupees(item.amountPaise);
   const who =
     item.direction === 'you_owe'

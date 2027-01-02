@@ -3,7 +3,9 @@ import { useCallback, useRef, useState } from 'react';
 
 import { useLiveRefresh } from '../live/LiveProvider';
 import { isPassingFailure } from './liveReload';
-import type { RideResult } from './ridesRepository';
+import type { MeterRideState } from './meter';
+import type { RideDetail, RideResult } from './ridesRepository';
+import { isFareEntered } from './fares';
 import { useRidesRepository } from './RidesProvider';
 import type { MyPayment, PaymentQr, Settlement } from './settlement';
 
@@ -45,7 +47,10 @@ function useFocusedResult<T>(rideId: string, load: () => Promise<RideResult<T>>)
     void run();
   }, [run]);
 
-  return { state, reload };
+  /** Loads again while keeping what is on screen, so nothing being typed is lost. */
+  const refresh = useCallback(() => run(), [run]);
+
+  return { state, reload, refresh };
 }
 
 /** The signed-in rider's share and payment; null when they have no share to pay. */
@@ -62,9 +67,48 @@ export function useSettlement(rideId: string) {
   return useFocusedResult<Settlement>(rideId, load);
 }
 
-/** The creator's payment QR rows: their own UPI ID and each unpaid rider's amount. */
-export function usePaymentQr(rideId: string) {
+/**
+ * Payment QR rows for the person owed: their own UPI ID and each open amount. `meter` reads
+ * the amounts of an auto paid for as people get off.
+ */
+export function usePaymentQr(rideId: string, meter: boolean) {
   const repository = useRidesRepository();
-  const load = useCallback(() => repository.getPaymentQr(rideId), [repository, rideId]);
+  const load = useCallback(
+    () => (meter ? repository.getMeterQr(rideId) : repository.getPaymentQr(rideId)),
+    [repository, rideId, meter],
+  );
   return useFocusedResult<PaymentQr[]>(rideId, load);
+}
+
+/** How a started ride is paid for and, on a metered auto, everything its screen shows. */
+export function useMeterRide(rideId: string) {
+  const repository = useRidesRepository();
+  const load = useCallback(() => repository.getMeterRide(rideId), [repository, rideId]);
+  return useFocusedResult<MeterRideState>(rideId, load);
+}
+
+/**
+ * How a ride is paid for, once it has started and for people on it; otherwise null and
+ * nothing is asked.
+ */
+export function useFareFlow(
+  rideId: string,
+  ride: Pick<RideDetail, 'status' | 'viewerRole'> | null,
+) {
+  const repository = useRidesRepository();
+  const applies =
+    ride !== null &&
+    ride.viewerRole !== 'community' &&
+    (ride.status === 'in_progress' || isFareEntered(ride.status));
+  const load = useCallback(
+    async (): Promise<RideResult<MeterRideState | null>> =>
+      applies ? repository.getMeterRide(rideId) : { ok: true, data: null },
+    [repository, rideId, applies],
+  );
+  const { state, reload } = useFocusedResult<MeterRideState | null>(rideId, load);
+  return {
+    flow: applies && state.status === 'ready' && state.result.ok ? state.result.data : null,
+    error: applies && state.status === 'ready' && !state.result.ok ? state.result.error : null,
+    reload,
+  };
 }

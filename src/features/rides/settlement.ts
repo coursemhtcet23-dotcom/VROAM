@@ -325,6 +325,13 @@ export const paymentStatusCopy: Record<PaymentStatus, { label: string; tone: Sta
   disputed: { label: 'Disputed', tone: 'danger' },
 };
 
+/** The same on an auto paid for as people get off, where the creator may not be the one paid. */
+export const dueStatusCopy: typeof paymentStatusCopy = {
+  ...paymentStatusCopy,
+  confirmed: { label: 'Received', tone: 'success' },
+  disputed: { label: 'Not received', tone: 'danger' },
+};
+
 /** The rider still has to pay (and report) their share. */
 export const needsPayment = (status: PaymentStatus) =>
   status === 'unpaid' || status === 'pending' || status === 'cancelled' || status === 'disputed';

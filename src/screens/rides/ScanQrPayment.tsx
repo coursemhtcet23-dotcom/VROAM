@@ -6,7 +6,7 @@ import { upiCardStyle } from './ManualUpiPayment';
 
 /**
  * "Scan the creator's payment QR" (VROAM-20): the first way to pay by UPI. The creator shows a
- * QR with this rider's exact amount on their own phone (Payment status → Show payment QR), and
+ * QR with this rider's exact amount on their own phone (Show payment QR), and
  * the rider scans it with their UPI app's own scanner. A payment the rider starts inside their
  * UPI app is one UPI apps accept, unlike one opened from VROAM. Nothing here touches the
  * payment: the rider still reports it, and only the creator confirms.
@@ -14,9 +14,12 @@ import { upiCardStyle } from './ManualUpiPayment';
 export function ScanQrPayment({
   creatorName,
   amountPaise,
+  qrPlace,
 }: {
   creatorName: string;
   amountPaise: number;
+  /** What the payee does first to find their QR. */
+  qrPlace: string;
 }) {
   const amount = formatExactRupees(amountPaise);
   return (
@@ -25,8 +28,7 @@ export function ScanQrPayment({
         Scan {creatorName}’s payment QR
       </AppText>
       <AppText variant="subtitle" color="secondary">
-        Easiest when you’re together. Ask {creatorName} to open Payment status in VROAM and tap
-        “Show payment QR”.
+        Easiest when you’re together. Ask {creatorName} to {qrPlace} and tap “Show payment QR”.
       </AppText>
       <View style={upiCardStyle.steps} testID="scan-qr-steps">
         {[

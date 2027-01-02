@@ -38,7 +38,14 @@ export const canBookCab = (ride: Pick<RideDetail, 'viewerRole' | 'status'>) =>
  * the ride's creator while the ride is open, locked or in progress, and only when maps are
  * set up (the places come from the location functions). The database checks the same again.
  */
-export function BookCabEntry({ ride }: { ride: RideDetail }) {
+export function BookCabEntry({
+  ride,
+  onCabOpened,
+}: {
+  ride: RideDetail;
+  /** The cab app opened from here; VROAM never learns whether a cab was booked. */
+  onCabOpened?: () => void;
+}) {
   const maps = useLocationRepository() !== null;
   const [open, setOpen] = useState(false);
   if (!maps || !canBookCab(ride)) return null;
@@ -52,7 +59,12 @@ export function BookCabEntry({ ride }: { ride: RideDetail }) {
         onPress={() => setOpen(true)}
         testID="book-cab-button"
       />
-      <BookCabSheet rideId={ride.id} visible={open} onClose={() => setOpen(false)} />
+      <BookCabSheet
+        rideId={ride.id}
+        visible={open}
+        onClose={() => setOpen(false)}
+        onCabOpened={onCabOpened}
+      />
     </>
   );
 }
@@ -61,6 +73,7 @@ export interface BookCabSheetProps {
   rideId: string;
   visible: boolean;
   onClose: () => void;
+  onCabOpened?: () => void;
 }
 
 /**
@@ -69,15 +82,15 @@ export interface BookCabSheetProps {
  * one drop-off, or copies one place at a time for any cab app. VROAM doesn't book or pay and never learns whether a cab was booked, so the
  * ride is still started in VROAM. The places are read afresh each time the sheet opens.
  */
-export function BookCabSheet({ rideId, visible, onClose }: BookCabSheetProps) {
+export function BookCabSheet({ rideId, visible, onClose, onCabOpened }: BookCabSheetProps) {
   return (
     <BottomSheet visible={visible} title="Book a cab" onClose={onClose} testID="book-cab-sheet">
-      {visible ? <BookCabContent rideId={rideId} /> : null}
+      {visible ? <BookCabContent rideId={rideId} onCabOpened={onCabOpened} /> : null}
     </BottomSheet>
   );
 }
 
-function BookCabContent({ rideId }: { rideId: string }) {
+function BookCabContent({ rideId, onCabOpened }: { rideId: string; onCabOpened?: () => void }) {
   const { state, retry } = useCabLocations(rideId);
   return (
     <>
@@ -86,12 +99,20 @@ function BookCabContent({ rideId }: { rideId: string }) {
         message="VROAM doesn’t book or pay for the cab and can’t tell whether one was booked. When everyone’s in, start the ride here as usual."
         testID="book-cab-reminder"
       />
-      <CabBody state={state} onRetry={retry} />
+      <CabBody state={state} onRetry={retry} onCabOpened={onCabOpened} />
     </>
   );
 }
 
-function CabBody({ state, onRetry }: { state: CabLocationsState; onRetry: () => void }) {
+function CabBody({
+  state,
+  onRetry,
+  onCabOpened,
+}: {
+  state: CabLocationsState;
+  onRetry: () => void;
+  onCabOpened?: () => void;
+}) {
   switch (state.status) {
     case 'loading':
       return <LoadingState label="Loading places…" />;
@@ -120,15 +141,21 @@ function CabBody({ state, onRetry }: { state: CabLocationsState; onRetry: () => 
         />
       );
     case 'ready':
-      return <CabReady locations={state.locations} />;
+      return <CabReady locations={state.locations} onCabOpened={onCabOpened} />;
   }
 }
 
 /** "Open in Uber" with the places in the creator's order, then the copy buttons. */
-function CabReady({ locations }: { locations: CabLocations }) {
+function CabReady({
+  locations,
+  onCabOpened,
+}: {
+  locations: CabLocations;
+  onCabOpened?: () => void;
+}) {
   return (
     <>
-      <CabStopsSection locations={locations} provider={PROVIDER} />
+      <CabStopsSection locations={locations} provider={PROVIDER} onOpened={onCabOpened} />
       <CopyLocations locations={locations} />
     </>
   );

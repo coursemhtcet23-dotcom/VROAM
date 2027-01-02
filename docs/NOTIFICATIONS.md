@@ -30,8 +30,15 @@ Inbox messages never include those either, and the push copies the inbox text on
 | `fare_finalized`                                    | Riders               | Fare split         |
 | `payment_due`, `payment_confirmed`, `payment_disputed` | Rider             | Your payment       |
 | `payment_reported`                                  | Ride creator         | Settlement         |
+| `meter_due`, `meter_confirmed`, `meter_disputed`    | Person who owes      | Ride in progress   |
+| `meter_got_off`, `meter_reported`, `meter_answered` | Person paying the driver | Ride in progress |
+| `meter_collector`, `meter_asked`                    | New or proposed person paying the driver | Ride in progress |
+| `meter_corrected`                                   | People whose amount changed | Ride in progress |
 | `membership_approved`, `membership_rejected`        | Requester            | My communities     |
 | `ride_chat` (VROAM-21, no inbox item)               | Ride chat readers    | Ride chat          |
+
+The `meter_*` types belong to rides paid for as people get off
+([METER_SPLIT_SPEC.md](METER_SPLIT_SPEC.md)). Nobody is notified about their own action.
 
 **Ride chat pushes (VROAM-21)** are the one exception to “a push copies an inbox item”: they
 have **no inbox (bell) item**, so `notification_id` is empty, and they **never contain message

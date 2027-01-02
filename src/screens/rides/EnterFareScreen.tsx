@@ -1,5 +1,5 @@
-import { useId, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import {
   AppBar,
@@ -22,7 +22,8 @@ import {
 import { rideReference } from '../../features/rides/rideSummary';
 import { useRideFare } from '../../features/rides/useRideFare';
 import type { RootStackScreenProps } from '../../navigation/types';
-import { colors, radius, sizes, spacing, typography } from '../../theme';
+import { colors, radius, sizes, spacing } from '../../theme';
+import { AmountField } from './AmountField';
 
 /**
  * Actual fare entry, step 1 of 2 (Figma 2:54). The creator paid the driver in full and types
@@ -34,7 +35,6 @@ export function EnterFareScreen({ navigation, route }: RootStackScreenProps<'Ent
   const { state, reload } = useRideFare(rideId, null);
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const messageId = useId();
 
   const ride = state.status === 'ready' && state.ride.ok ? state.ride.data : null;
   const creator = ride?.viewerRole === 'creator';
@@ -100,41 +100,17 @@ export function EnterFareScreen({ navigation, route }: RootStackScreenProps<'Ent
             </View>
           </View>
           <Divider />
-          <View style={styles.field}>
-            <AppText variant="subtitle" color="secondary" nativeID={`${messageId}-label`}>
-              Actual total cab fare paid
-            </AppText>
-            <View style={[styles.amountBox, error ? styles.amountInvalid : null]}>
-              <AppText style={styles.amountText} accessibilityElementsHidden>
-                ₹
-              </AppText>
-              <TextInput
-                testID="fare-amount-input"
-                value={text}
-                onChangeText={(value) => {
-                  setText(value);
-                  if (error) setError(null);
-                }}
-                onSubmitEditing={next}
-                keyboardType="decimal-pad"
-                inputMode="decimal"
-                returnKeyType="next"
-                placeholder="0"
-                placeholderTextColor={colors.textSecondary}
-                maxLength={14}
-                maxFontSizeMultiplier={sizes.maxControlFontScale}
-                accessibilityLabel="Actual total cab fare paid, in rupees"
-                accessibilityHint={error ? `Error: ${error}` : undefined}
-                aria-invalid={Boolean(error)}
-                style={[styles.amountText, styles.amountInput]}
-              />
-            </View>
-            {error ? (
-              <AppText variant="caption" color="danger" accessibilityLiveRegion="polite">
-                {error}
-              </AppText>
-            ) : null}
-          </View>
+          <AmountField
+            testID="fare-amount-input"
+            label="Actual total cab fare paid"
+            value={text}
+            error={error}
+            onChangeText={(value) => {
+              setText(value);
+              if (error) setError(null);
+            }}
+            onSubmit={next}
+          />
           <AppText variant="caption" color="secondary">
             Pay the driver in full before entering the amount. Riders reimburse you for their
             shares.
@@ -190,20 +166,5 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primarySoft,
   },
   payerText: { flex: 1, gap: spacing.xxs },
-  field: { gap: spacing.md },
-  amountBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    minHeight: 60,
-    paddingHorizontal: spacing.xxl,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-  },
-  amountInvalid: { borderColor: colors.danger },
-  amountText: { ...typography.title, color: colors.textPrimary },
-  amountInput: { flex: 1, paddingVertical: spacing.md },
   notReady: { gap: spacing.lg },
 });

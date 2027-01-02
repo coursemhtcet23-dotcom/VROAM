@@ -49,6 +49,7 @@ const paymentRow = (overrides: Record<string, unknown> = {}) => ({
   method: 'upi',
   reported_at: '2026-12-22T10:00:00Z',
   confirmed_at: null,
+  source: 'fare',
   ...overrides,
 });
 
@@ -118,6 +119,7 @@ describe('parsePaymentHistoryItem', () => {
     ['a missing amount', { amount_paise: null }],
     ['an unknown status', { status: 'paid' }],
     ['an unknown method', { method: 'card' }],
+    ['an unknown source', { source: 'tip' }],
   ])('refuses %s', (_label, overrides) => {
     expect(parsePaymentHistoryItem(paymentRow(overrides))).toBeNull();
   });

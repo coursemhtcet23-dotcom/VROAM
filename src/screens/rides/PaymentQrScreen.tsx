@@ -32,10 +32,11 @@ const paiseOf = (amount: string) => Number(amount.replace('.', ''));
  * showing a QR changes no payment, the rider still reports paying, and only the creator
  * confirms on Payment status. The creator's UPI ID comes from get_payment_qr, stays in screen
  * memory and is drawn only inside the QR; it is never shown as text, stored or logged.
+ * On an auto paid for as people get off (`meter`), whoever pays the driver shows it instead.
  */
 export function PaymentQrScreen({ navigation, route }: RootStackScreenProps<'PaymentQr'>) {
-  const { rideId } = route.params;
-  const { state, reload } = usePaymentQr(rideId);
+  const { rideId, meter = false } = route.params;
+  const { state, reload } = usePaymentQr(rideId, meter);
   const [chosenId, setChosenId] = useState<string | null>(null);
   const { width } = useWindowDimensions();
 
@@ -79,7 +80,11 @@ export function PaymentQrScreen({ navigation, route }: RootStackScreenProps<'Pay
         <InfoPanel
           testID="payment-qr-none"
           title="Nobody needs to pay right now"
-          message="Every rider has reported paying or you’ve confirmed their payment. Check Payment status and confirm only what you received."
+          message={
+            meter
+              ? 'Everyone who got off has reported paying or you’ve confirmed their payment.'
+              : 'Every rider has reported paying or you’ve confirmed their payment. Check Payment status and confirm only what you received.'
+          }
         />
       ) : (
         <>
@@ -95,20 +100,22 @@ export function PaymentQrScreen({ navigation, route }: RootStackScreenProps<'Pay
               ))}
             </ChoiceChipGroup>
           ) : null}
-          <RiderQr row={selected} size={qrSize} />
+          <RiderQr row={selected} size={qrSize} meter={meter} />
         </>
       )}
     </Screen>
   );
 }
 
-function RiderQr({ row, size }: { row: PaymentQr; size: number }) {
+function RiderQr({ row, size, meter }: { row: PaymentQr; size: number; meter: boolean }) {
   const amount = formatExactRupees(paiseOf(row.amount));
   const steps = [
     `Ask ${row.riderName} to open their UPI app and tap Scan.`,
     `They scan this code. Their app fills in your UPI ID and ${amount}.`,
     'After paying, they tap “Report paid” in VROAM.',
-    'Confirm on Payment status only after you see the money arrive.',
+    meter
+      ? 'Go back and tap Received only after you see the money arrive.'
+      : 'Confirm on Payment status only after you see the money arrive.',
   ];
   return (
     <View style={styles.qr} testID={`payment-qr-${row.fareShareId}`}>

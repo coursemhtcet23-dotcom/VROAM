@@ -36,6 +36,9 @@ export function openNotificationTarget(
     case 'Settlement':
       navigation.navigate('Settlement', params);
       return;
+    case 'MeterRide':
+      navigation.navigate('MeterRide', params);
+      return;
     case 'RideDetail':
       navigation.navigate('RideDetail', params);
       return;

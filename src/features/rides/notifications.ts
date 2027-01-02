@@ -77,7 +77,8 @@ export type NotificationScreen =
   | 'RideLobby'
   | 'FareSplit'
   | 'RidePayment'
-  | 'Settlement';
+  | 'Settlement'
+  | 'MeterRide';
 
 const targets: Record<string, NotificationScreen> = {
   join_request_received: 'RideRequests',
@@ -95,6 +96,16 @@ const targets: Record<string, NotificationScreen> = {
   payment_confirmed: 'RidePayment',
   payment_disputed: 'RidePayment',
   payment_reported: 'Settlement',
+  // Pay when you get off (changelog 025): everything is on one screen.
+  meter_due: 'MeterRide',
+  meter_got_off: 'MeterRide',
+  meter_collector: 'MeterRide',
+  meter_asked: 'MeterRide',
+  meter_answered: 'MeterRide',
+  meter_corrected: 'MeterRide',
+  meter_reported: 'MeterRide',
+  meter_confirmed: 'MeterRide',
+  meter_disputed: 'MeterRide',
 };
 
 /** Community membership decisions (Task 11, changelog 012) open the communities list. */

@@ -58,6 +58,9 @@ describe('notificationTarget', () => {
     ['payment_confirmed', 'RidePayment'],
     ['payment_disputed', 'RidePayment'],
     ['payment_reported', 'Settlement'],
+    ['meter_due', 'MeterRide'],
+    ['meter_asked', 'MeterRide'],
+    ['meter_disputed', 'MeterRide'],
     ['something_new', 'RideDetail'],
   ])('opens %s on %s', (type, screen) => {
     expect(notificationTarget({ type, rideId: 'ride-1' })).toEqual({ screen, rideId: 'ride-1' });

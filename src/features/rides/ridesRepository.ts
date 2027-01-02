@@ -19,6 +19,15 @@ import {
   type RideRequest,
 } from './joinRequests';
 import { parseFareSplit, type FareSplit } from './fares';
+import {
+  parseMeterRide,
+  type CollectorAnswer,
+  type FareFlow,
+  type HandOverInput,
+  type MeterAmountInput,
+  type MeterRideState,
+  type MeterStopInput,
+} from './meter';
 import { dayWindow, normalizedSearch, type RideFilters } from './rideFilters';
 import {
   isRideMemberStatus,
@@ -175,6 +184,15 @@ export type RideErrorKind =
   | 'paymentMismatch'
   | 'paymentHistory'
   | 'notificationNotFound'
+  | 'meterNotActive'
+  | 'notCollector'
+  | 'rideChanged'
+  | 'meterAmount'
+  | 'meterPeople'
+  | 'meterCorrection'
+  | 'nextCollector'
+  | 'meterPayment'
+  | 'flowLocked'
   | 'accountRestricted'
   | 'otherAccountRestricted'
   | 'offline'
@@ -238,6 +256,17 @@ const messages: Record<RideErrorKind, string> = {
   paymentMismatch: 'This payment doesn’t match the ride’s rider and creator.',
   paymentHistory: 'Payment history can’t be changed.',
   notificationNotFound: 'This notification is no longer available.',
+  meterNotActive: 'This ride isn’t being paid for as people get off right now.',
+  notCollector: 'Only the person paying the driver can do this.',
+  rideChanged:
+    'Someone just updated this ride. Check the latest amount and people, then try again.',
+  meterAmount: 'The amount can’t be lower than the last one recorded on this ride.',
+  meterPeople: 'Those people can’t get on or off now. Check who’s in the auto and try again.',
+  meterCorrection:
+    'This stop can’t be corrected any more, because a payment from it was already received or someone else is paying the driver now.',
+  nextCollector: 'Choose someone who is still in the auto and agreed to pay the driver.',
+  meterPayment: 'This payment has moved on since you opened it. Check its status and try again.',
+  flowLocked: 'The way this ride is paid for can’t change any more.',
   accountRestricted:
     'Your account is restricted, so you can’t post rides or request seats. Rides you’re already on, and their payments, still work. Contact the VROAM team if you think this is a mistake.',
   otherAccountRestricted:
@@ -254,7 +283,7 @@ const messages: Record<RideErrorKind, string> = {
 /**
  * Error codes raised by changelogs 005 (creation), 006 (discovery), 007 (join requests),
  * 008 (lifecycle), 009 (fares), 010 (settlement), 011 (notifications and history) and 012
- * (account status), plus 016 (map locations).
+ * (account status), plus 016 (map locations) and 025 (pay when you get off).
  */
 const rideCodes: Record<string, RideErrorKind> = {
   VRR01: 'route',
@@ -296,6 +325,15 @@ const rideCodes: Record<string, RideErrorKind> = {
   VRP07: 'paymentMismatch',
   VRP08: 'paymentHistory',
   VRN01: 'notificationNotFound',
+  VRX01: 'meterNotActive',
+  VRX02: 'notCollector',
+  VRX03: 'rideChanged',
+  VRX04: 'meterAmount',
+  VRX05: 'meterPeople',
+  VRX06: 'meterCorrection',
+  VRX07: 'nextCollector',
+  VRX08: 'meterPayment',
+  VRX09: 'flowLocked',
   VRU01: 'accountRestricted',
   VRU02: 'otherAccountRestricted',
   VRG01: 'location',
@@ -344,6 +382,27 @@ const unexpected = <T>(): RideResult<T> => ({
   ok: false,
   error: { kind: 'unknown', message: messages.unknown },
 });
+
+/** Arguments every meter function that takes an amount shares (changelog 025). */
+const meterAmountArgs = (input: MeterAmountInput) => ({
+  p_ride_id: input.rideId,
+  p_client_id: input.requestKey,
+  p_version: input.version,
+  p_amount_paise: input.amountPaise,
+});
+const recorded = (data: unknown, error: DatabaseError | null): RideResult<null> =>
+  error ? fail(error) : data === 'recorded' ? { ok: true, data: null } : unexpected();
+const dueStatus = (data: unknown, error: DatabaseError | null): RideResult<PaymentStatus> =>
+  error ? fail(error) : isPaymentStatus(data) ? { ok: true, data } : unexpected();
+const collectorAnswer = (
+  data: unknown,
+  error: DatabaseError | null,
+): RideResult<CollectorAnswer> =>
+  error
+    ? fail(error)
+    : data === 'asked' || data === 'agreed' || data === 'moved' || data === 'declined'
+      ? { ok: true, data }
+      : unexpected();
 
 const rideTypes: readonly RideType[] = ['cab', 'auto', 'bike'];
 const storedRideTypes: readonly StoredRideType[] = [...rideTypes, 'other'];
@@ -585,11 +644,64 @@ export interface RidesRepository {
     scope: HistoryScope,
     cursor: HistoryCursor | null,
   ): Promise<RideResult<HistoryPage<HistoryRide>>>;
-  /** Fare shares the caller owes or is owed as creator, with their payment status. */
+  /**
+   * Everything the caller owes or is owed: fare shares, and on autos paid for as people get
+   * off, each amount between two people.
+   */
   listPaymentHistory(
     cursor: HistoryCursor | null,
   ): Promise<RideResult<HistoryPage<PaymentHistoryItem>>>;
   countCompletedRides(): Promise<RideResult<number>>;
+
+  // Pay when you get off (changelog 025, docs/METER_SPLIT_SPEC.md).
+  /** For people on the ride: how it is paid for and, on a metered auto, its state. */
+  getMeterRide(rideId: string): Promise<RideResult<MeterRideState>>;
+  /** Creator: they opened Uber for this ride. A hint for the default only; proves no booking. */
+  noteUberOpened(rideId: string): Promise<RideResult<null>>;
+  /** Creator, until someone gets off: pay as people get off, or one total fare. */
+  setFareFlow(rideId: string, flow: FareFlow): Promise<RideResult<FareFlow>>;
+  /** Collector, before the first stop: whether someone accepted is in the auto yet. */
+  setInAuto(
+    rideId: string,
+    version: number,
+    memberId: string,
+    inAuto: boolean,
+  ): Promise<RideResult<null>>;
+  /** People get off (or on) while the collector stays. Retrying with the same key is safe. */
+  recordMeterStop(input: MeterStopInput): Promise<RideResult<null>>;
+  /** Collector: changes the latest stop's amount, or undoes the stop (null). */
+  correctMeterStop(
+    rideId: string,
+    version: number,
+    amountPaise: number | null,
+  ): Promise<RideResult<null>>;
+  /** Collector: asks someone in the auto to pay the driver instead. */
+  proposeCollector(
+    rideId: string,
+    memberId: string,
+    agreedInPerson: boolean,
+  ): Promise<RideResult<CollectorAnswer>>;
+  respondToCollectorRole(rideId: string, accept: boolean): Promise<RideResult<CollectorAnswer>>;
+  /** The collector gets off and someone still in the auto pays the driver from here. */
+  handOverCollector(input: HandOverInput): Promise<RideResult<null>>;
+  /** Someone in the auto takes over from a collector who already got off. */
+  takeOverCollector(input: MeterAmountInput): Promise<RideResult<null>>;
+  /** Collector: the final amount. It can't be changed afterwards. */
+  finishMeterRide(
+    input: MeterAmountInput,
+  ): Promise<RideResult<'awaiting_settlement' | 'completed'>>;
+  /** Payer: says they paid. Not proof; the person owed confirms. */
+  reportMeterDue(dueId: string, method: PaymentMethod): Promise<RideResult<PaymentStatus>>;
+  /** Payer: withdraws an unconfirmed report. */
+  withdrawMeterReport(dueId: string): Promise<RideResult<PaymentStatus>>;
+  /** The person owed: received it in full. Final. */
+  confirmMeterDue(dueId: string): Promise<RideResult<PaymentStatus>>;
+  /** The person owed: a reported payment hasn't arrived. */
+  disputeMeterDue(dueId: string): Promise<RideResult<PaymentStatus>>;
+  /** Payer: the UPI ID and exact amount to pay. Changes nothing. */
+  startMeterUpiPayment(dueId: string): Promise<RideResult<UpiHandoff>>;
+  /** The person owed: their own UPI ID with each open amount, for a QR on their screen. */
+  getMeterQr(rideId: string): Promise<RideResult<PaymentQr[]>>;
 }
 
 /**
@@ -739,7 +851,7 @@ export function createRidesRepository(client: DatabaseFunctions): RidesRepositor
     },
 
     async startRide(rideId) {
-      const { data, error } = await client.rpc('start_ride', { p_ride_id: rideId });
+      const { data, error } = await client.rpc('start_ride_with_meter', { p_ride_id: rideId });
       if (error) return fail(error);
       return data === 'in_progress' ? { ok: true, data } : unexpected();
     },
@@ -863,15 +975,9 @@ export function createRidesRepository(client: DatabaseFunctions): RidesRepositor
     async getPaymentQr(rideId) {
       const { data, error } = await client.rpc('get_payment_qr', { p_ride_id: rideId });
       if (error) return fail(error);
-      if (!Array.isArray(data)) return unexpected();
-      const rows: PaymentQr[] = [];
-      for (const row of data) {
-        const qr = parsePaymentQr(row);
-        // A malformed payee or amount never becomes a QR.
-        if (!qr) return unexpected();
-        rows.push(qr);
-      }
-      return { ok: true, data: rows };
+      // A malformed payee or amount never becomes a QR.
+      const rows = parseRows(data, parsePaymentQr);
+      return rows ? { ok: true, data: rows } : unexpected();
     },
 
     async completeRide(rideId) {
@@ -947,7 +1053,7 @@ export function createRidesRepository(client: DatabaseFunctions): RidesRepositor
     },
 
     async listPaymentHistory(cursor) {
-      const { data, error } = await client.rpc('list_my_payment_history', {
+      const { data, error } = await client.rpc('list_my_ride_payments', {
         p_limit: HISTORY_PAGE_SIZE,
         p_before_departure: cursor?.beforeDeparture ?? null,
         p_before_id: cursor?.beforeId ?? null,
@@ -972,6 +1078,141 @@ export function createRidesRepository(client: DatabaseFunctions): RidesRepositor
       const { data, error } = await client.rpc('count_my_completed_rides');
       if (error) return fail(error);
       return isCount(data) ? { ok: true, data } : unexpected();
+    },
+
+    async getMeterRide(rideId) {
+      const { data, error } = await client.rpc('get_meter_ride', { p_ride_id: rideId });
+      if (error) return fail(error);
+      const ride = parseMeterRide(data);
+      return ride ? { ok: true, data: ride } : unexpected();
+    },
+
+    async noteUberOpened(rideId) {
+      const { error } = await client.rpc('note_uber_opened', { p_ride_id: rideId });
+      return error ? fail(error) : { ok: true, data: null };
+    },
+
+    async setFareFlow(rideId, flow) {
+      const { data, error } = await client.rpc('set_fare_flow', {
+        p_ride_id: rideId,
+        p_flow: flow,
+      });
+      if (error) return fail(error);
+      return data === flow ? { ok: true, data: flow } : unexpected();
+    },
+
+    async setInAuto(rideId, version, memberId, inAuto) {
+      const { error } = await client.rpc('set_in_auto', {
+        p_ride_id: rideId,
+        p_version: version,
+        p_member_id: memberId,
+        p_in_auto: inAuto,
+      });
+      return error ? fail(error) : { ok: true, data: null };
+    },
+
+    async recordMeterStop(input) {
+      const { data, error } = await client.rpc('record_meter_stop', {
+        ...meterAmountArgs(input),
+        p_off: input.offIds,
+        p_on: input.onIds,
+        p_estimated: input.estimated,
+      });
+      return recorded(data, error);
+    },
+
+    async correctMeterStop(rideId, version, amountPaise) {
+      const { error } = await client.rpc('correct_meter_stop', {
+        p_ride_id: rideId,
+        p_version: version,
+        p_amount_paise: amountPaise,
+      });
+      return error ? fail(error) : { ok: true, data: null };
+    },
+
+    async proposeCollector(rideId, memberId, agreedInPerson) {
+      const { data, error } = await client.rpc('propose_collector', {
+        p_ride_id: rideId,
+        p_member_id: memberId,
+        p_agreed_in_person: agreedInPerson,
+      });
+      return collectorAnswer(data, error);
+    },
+
+    async respondToCollectorRole(rideId, accept) {
+      const { data, error } = await client.rpc('respond_to_collector_role', {
+        p_ride_id: rideId,
+        p_accept: accept,
+      });
+      return collectorAnswer(data, error);
+    },
+
+    async handOverCollector(input) {
+      const { data, error } = await client.rpc('hand_over_collector', {
+        ...meterAmountArgs(input),
+        p_also_off: input.alsoOffIds,
+        p_next_member_id: input.nextMemberId,
+        p_agreed_in_person: input.agreedInPerson,
+      });
+      return recorded(data, error);
+    },
+
+    async takeOverCollector(input) {
+      const { data, error } = await client.rpc('take_over_collector', meterAmountArgs(input));
+      return recorded(data, error);
+    },
+
+    async finishMeterRide(input) {
+      const { data, error } = await client.rpc('finish_meter_ride', {
+        p_ride_id: input.rideId,
+        p_client_id: input.requestKey,
+        p_version: input.version,
+        p_fare_paise: input.amountPaise,
+      });
+      if (error) return fail(error);
+      return data === 'awaiting_settlement' || data === 'completed'
+        ? { ok: true, data }
+        : unexpected();
+    },
+
+    async reportMeterDue(dueId, method) {
+      const { data, error } = await client.rpc('report_meter_due', {
+        p_due_id: dueId,
+        p_method: method,
+      });
+      return dueStatus(data, error);
+    },
+
+    async withdrawMeterReport(dueId) {
+      const { data, error } = await client.rpc('withdraw_meter_report', { p_due_id: dueId });
+      return dueStatus(data, error);
+    },
+
+    async confirmMeterDue(dueId) {
+      const { data, error } = await client.rpc('confirm_meter_due', { p_due_id: dueId });
+      return dueStatus(data, error);
+    },
+
+    async disputeMeterDue(dueId) {
+      const { data, error } = await client.rpc('dispute_meter_due', { p_due_id: dueId });
+      return dueStatus(data, error);
+    },
+
+    async startMeterUpiPayment(dueId) {
+      const { data, error } = await client.rpc('start_meter_upi_payment', { p_due_id: dueId });
+      if (error) return fail(error);
+      const handoff = Array.isArray(data) && data.length === 1 ? parseUpiHandoff(data[0]) : null;
+      // A missing or malformed payee is never copied.
+      return handoff
+        ? { ok: true, data: handoff }
+        : { ok: false, error: toRideError({ code: 'VRP03', message: '' }) };
+    },
+
+    async getMeterQr(rideId) {
+      const { data, error } = await client.rpc('get_meter_qr', { p_ride_id: rideId });
+      if (error) return fail(error);
+      const rows = parseRows(data, parsePaymentQr);
+      return rows ? { ok: true, data: rows } : unexpected();
     },
 
     async getRideFare(rideId) {

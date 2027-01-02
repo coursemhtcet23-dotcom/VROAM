@@ -5,6 +5,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { AdminCommunity } from '../features/admin/admin';
 import type { SignInFailureReason } from '../features/auth/googleSignIn';
 import type { GeoPoint, PickedLocation } from '../features/location/places';
+import type { MeterAction } from '../features/rides/meter';
 
 /** Features reachable from the shell that later tasks will implement. */
 export type ComingSoonFeature = 'savedPlaces' | 'settings';
@@ -100,8 +101,17 @@ export type RootStackParamList = {
   PayShare: { rideId: string };
   /** The creator's settlement dashboard (2:70; all confirmed 2:74). */
   Settlement: { rideId: string };
-  /** The creator's payment QR for each rider who still has to pay (VROAM-20). */
-  PaymentQr: { rideId: string };
+  /**
+   * The payment QR of the person owed, one per person who still has to pay (VROAM-20). `meter`
+   * is set on an auto paid for as people get off, where that is whoever pays the driver.
+   */
+  PaymentQr: { rideId: string; meter?: true };
+  /** An auto paid for as people get off (docs/METER_SPLIT_SPEC.md): people, amounts, payments. */
+  MeterRide: { rideId: string };
+  /** Enter the amount on the meter for one of the things that can happen on that ride. */
+  MeterStop: { rideId: string; action: MeterAction };
+  /** Pay one amount on that ride to the person paying the driver, then report it. */
+  MeterPay: { rideId: string; dueId: string };
   /** The creator reviews one rider's payment: confirm or mark not received (layout 14:81). */
   PaymentReview: { rideId: string; fareShareId: string };
   /** The signed-in user's notification inbox, from the Home bell (2:26). */

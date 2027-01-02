@@ -2,6 +2,7 @@ import type { FareShare, FareSplit } from '../src/features/rides/fares';
 import type { MyJoinRequest, RideRequest } from '../src/features/rides/joinRequests';
 import type { LobbyMember, MyRideMembership } from '../src/features/rides/rideLifecycle';
 import type { FeedRide, RideDetail, RidesRepository } from '../src/features/rides/ridesRepository';
+import type { MeterDue, MeterPerson, MeterRide } from '../src/features/rides/meter';
 import type { AppNotification } from '../src/features/rides/notifications';
 import type { HistoryRide, PaymentHistoryItem } from '../src/features/rides/rideHistory';
 import type {
@@ -92,6 +93,26 @@ export const fakeRidesRepository = (
     .fn()
     .mockResolvedValue({ ok: true, data: { items: [], nextCursor: null } }),
   countCompletedRides: jest.fn().mockResolvedValue({ ok: true, data: 0 }),
+  getMeterRide: jest.fn().mockResolvedValue({
+    ok: true,
+    data: { flow: 'total', rideStatus: 'in_progress', canSwitch: false },
+  }),
+  noteUberOpened: jest.fn().mockResolvedValue({ ok: true, data: null }),
+  setFareFlow: jest.fn().mockResolvedValue({ ok: true, data: 'meter' }),
+  setInAuto: jest.fn().mockResolvedValue({ ok: true, data: null }),
+  recordMeterStop: jest.fn().mockResolvedValue({ ok: true, data: null }),
+  correctMeterStop: jest.fn().mockResolvedValue({ ok: true, data: null }),
+  proposeCollector: jest.fn().mockResolvedValue({ ok: true, data: 'asked' }),
+  respondToCollectorRole: jest.fn().mockResolvedValue({ ok: true, data: 'moved' }),
+  handOverCollector: jest.fn().mockResolvedValue({ ok: true, data: null }),
+  takeOverCollector: jest.fn().mockResolvedValue({ ok: true, data: null }),
+  finishMeterRide: jest.fn().mockResolvedValue({ ok: true, data: 'awaiting_settlement' }),
+  reportMeterDue: jest.fn().mockResolvedValue({ ok: true, data: 'payer_reported' }),
+  withdrawMeterReport: jest.fn().mockResolvedValue({ ok: true, data: 'unpaid' }),
+  confirmMeterDue: jest.fn().mockResolvedValue({ ok: true, data: 'confirmed' }),
+  disputeMeterDue: jest.fn().mockResolvedValue({ ok: true, data: 'disputed' }),
+  startMeterUpiPayment: jest.fn().mockResolvedValue({ ok: true, data: upiHandoff() }),
+  getMeterQr: jest.fn().mockResolvedValue({ ok: true, data: [paymentQr()] }),
   ...overrides,
 });
 
@@ -322,6 +343,7 @@ export const historyRide = (overrides: Partial<HistoryRide> = {}): HistoryRide =
 export const paymentHistoryItem = (
   overrides: Partial<PaymentHistoryItem> = {},
 ): PaymentHistoryItem => ({
+  source: 'fare',
   fareShareId: 'share-1',
   rideId: 'ride-1',
   origin: 'Borivali West',
@@ -336,3 +358,65 @@ export const paymentHistoryItem = (
   method: null,
   ...overrides,
 });
+
+export const meterPerson = (overrides: Partial<MeterPerson> = {}): MeterPerson => ({
+  memberId: 'm-a',
+  name: 'Asha Rao',
+  photoUrl: null,
+  state: 'on',
+  isMe: false,
+  isCreator: false,
+  isCollector: false,
+  isProposed: false,
+  sharePaise: null,
+  ...overrides,
+});
+
+export const meterDue = (overrides: Partial<MeterDue> = {}): MeterDue => ({
+  id: 'due-1',
+  direction: 'owed_to_you',
+  name: 'Asha Rao',
+  sharePaise: 3000,
+  passedOnPaise: 0,
+  status: 'unpaid',
+  method: null,
+  upiAvailable: false,
+  ...overrides,
+});
+
+/** Chirag (creator, paying the driver), Asha and Bina in an auto, seen by `me`. */
+export const meterRide = (
+  me: 'm-c' | 'm-a' | 'm-b' = 'm-c',
+  overrides: Partial<Omit<MeterRide, 'me' | 'collector'>> = {},
+): MeterRide => {
+  const people = (
+    overrides.people ?? [
+      meterPerson({ memberId: 'm-c', name: 'Chirag', isCreator: true, isCollector: true }),
+      meterPerson(),
+      meterPerson({ memberId: 'm-b', name: 'Bina' }),
+    ]
+  ).map((p) => ({ ...p, isMe: p.memberId === me }));
+  const mine = people.find((p) => p.isMe);
+  const collector = people.find((p) => p.isCollector);
+  if (!mine || !collector) throw new Error('The fixture needs you and a collector');
+  return {
+    flow: 'meter',
+    rideStatus: 'in_progress',
+    canSwitch: false,
+    version: 4,
+    lastPaise: 0,
+    previousPaise: 0,
+    started: false,
+    farePaise: null,
+    heldPaise: 0,
+    canCorrect: false,
+    canUndo: false,
+    proposalAccepted: false,
+    stops: [],
+    dues: [],
+    ...overrides,
+    people,
+    me: mine,
+    collector,
+  };
+};

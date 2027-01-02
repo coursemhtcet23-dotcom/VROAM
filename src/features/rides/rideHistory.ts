@@ -43,6 +43,8 @@ export interface HistoryPage<T> {
 }
 
 export interface PaymentHistoryItem {
+  /** 'meter': an amount on an auto paid for as people get off; its id is the due's. */
+  source: 'fare' | 'meter';
   fareShareId: string;
   rideId: string;
   origin: string;
@@ -145,7 +147,7 @@ export function parseHistoryRide(row: unknown): HistoryRide | null {
   };
 }
 
-/** Validates one list_my_payment_history row. Exported for tests. */
+/** Validates one list_my_ride_payments row. Exported for tests. */
 export function parsePaymentHistoryItem(row: unknown): PaymentHistoryItem | null {
   const r = asRecord(row);
   if (!r) return null;
@@ -164,11 +166,13 @@ export function parsePaymentHistoryItem(row: unknown): PaymentHistoryItem | null
     amount === null ||
     amount === undefined ||
     !isPaymentStatus(r.status) ||
-    (r.method !== null && r.method !== 'upi' && r.method !== 'cash')
+    (r.method !== null && r.method !== 'upi' && r.method !== 'cash') ||
+    (r.source !== 'fare' && r.source !== 'meter')
   ) {
     return null;
   }
   return {
+    source: r.source,
     fareShareId: r.fare_share_id,
     rideId: r.ride_id,
     origin: r.origin,

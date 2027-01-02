@@ -49,6 +49,7 @@ import {
   storedRideTypeLabel,
 } from '../../features/rides/rideSummary';
 import { useRidesRepository } from '../../features/rides/RidesProvider';
+import { useFareFlow } from '../../features/rides/useSettlement';
 import { useRideAndRequest } from '../../features/rides/useRideAndRequest';
 import { backToRides } from '../../navigation/rideNavigation';
 import { BookCabEntry } from './BookCabSheet';
@@ -118,6 +119,7 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
     navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Main', { screen: 'Home' });
 
   const ride = state.status === 'ready' && state.ride.ok ? state.ride.data : null;
+  const { flow, error: flowError, reload: reloadFare } = useFareFlow(rideId, ride);
   const seat: SeatState =
     state.status === 'ready' && state.request.ok && state.membership.ok
       ? seatState(ride?.status ?? null, state.request.data, state.membership.data)
@@ -211,7 +213,19 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
     if (result.error.kind === 'notOpen' || result.error.kind === 'notFound') void refresh();
   };
 
-  const footer = !ride ? undefined : ride.viewerRole === 'creator' ? (
+  const riding = ride?.viewerRole === 'rider';
+  const started = ride !== null && (ride.status === 'in_progress' || isFareEntered(ride.status));
+
+  const footer = !ride ? undefined : riding && started && flow?.flow === 'meter' ? (
+    <Button
+      label={ride.status === 'in_progress' ? 'Ride in progress' : 'Fare and payments'}
+      onPress={() => navigation.navigate('MeterRide', { rideId: ride.id })}
+    />
+  ) : riding && isFareEntered(ride.status) && !flow ? (
+    flowError ? (
+      <Button label="Load payment details again" variant="secondary" onPress={reloadFare} />
+    ) : undefined
+  ) : ride.viewerRole === 'creator' ? (
     <View style={styles.actions}>
       <Button
         label="Open ride lobby"
@@ -285,12 +299,20 @@ export function RideDetailScreen({ navigation, route }: RootStackScreenProps<'Ri
               refreshKey={pinKey}
             />
           ) : null}
-          <BookCabEntry ride={state.ride.data} />
+          <BookCabEntry
+            ride={state.ride.data}
+            onCabOpened={() => void repository.noteUberOpened(rideId)}
+          />
           <SummaryCard
             title="Ride details"
             testID="ride-detail-summary"
             rows={detailRows(state.ride.data, seat)}
           />
+          {state.ride.data.status === 'open' || state.ride.data.status === 'locked' ? (
+            <AppText variant="micro" color="secondary" testID="fare-hint">
+              In an auto, you pay for the part you travel. In an Uber, the fare is split equally.
+            </AppText>
+          ) : null}
           <RidePins
             ride={state.ride.data}
             locations={locations}
